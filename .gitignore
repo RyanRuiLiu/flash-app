@@ -1,0 +1,18 @@
+# Gradle
+.gradle/
+build/
+
+# Android Studio / IDE
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Kotlin
+.kotlin/
+
+# 本地 SDK 与签名材料（绝不提交）
+local.properties
+keystore/
+*.jks
+*.keystore
