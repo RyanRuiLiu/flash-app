@@ -2,7 +2,6 @@ package com.ryanliu.flash.penguinlife
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.ryanliu.flash.penguinlife.data.PenguinLifeTokenCoinRepository
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterHomeStats
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterRepository
 import com.ryanliu.flash.penguinlife.remote.penguinLifeUserMessage
@@ -18,8 +17,8 @@ import kotlinx.coroutines.launch
 data class PenguinLifeWaterCardUiState(
     val isLoggedIn: Boolean = false,
     val stats: PenguinLifeWaterHomeStats? = null,
-    val tokenCoinFen: Long? = null,
     val isLoading: Boolean = false,
+    val hasCompletedRefresh: Boolean = false,
     val refreshFailed: Boolean = false,
     val errorMessage: String? = null,
 )
@@ -32,7 +31,6 @@ class PenguinLifeWaterCardViewModel
     @Inject
     constructor(
         private val waterRepository: PenguinLifeWaterRepository,
-        private val tokenCoinRepository: PenguinLifeTokenCoinRepository,
         private val localSessionStore: PenguinLifeLocalSessionStore,
     ) : ViewModel() {
         private val _uiState = MutableStateFlow(PenguinLifeWaterCardUiState())
@@ -67,43 +65,22 @@ class PenguinLifeWaterCardViewModel
         private fun refresh() {
             viewModelScope.launch {
                 _uiState.value = _uiState.value.copy(isLoading = true, refreshFailed = false)
-                val waterDeferred =
-                    launch {
-                        waterRepository
-                            .refreshTodayYesterday()
-                            .fold(
-                                onSuccess = { stats ->
-                                    _uiState.value = _uiState.value.copy(stats = stats)
-                                },
-                                onFailure = { error ->
-                                    _uiState.value =
-                                        _uiState.value.copy(
-                                            refreshFailed = true,
-                                            errorMessage = error.penguinLifeUserMessage(),
-                                        )
-                                },
-                            )
-                    }
-                val coinDeferred =
-                    launch {
-                        tokenCoinRepository
-                            .fetchTokenCoinFen()
-                            .fold(
-                                onSuccess = { fen ->
-                                    _uiState.value = _uiState.value.copy(tokenCoinFen = fen)
-                                },
-                                onFailure = { error ->
-                                    _uiState.value =
-                                        _uiState.value.copy(
-                                            refreshFailed = true,
-                                            errorMessage = error.penguinLifeUserMessage(),
-                                        )
-                                },
-                            )
-                    }
-                waterDeferred.join()
-                coinDeferred.join()
-                _uiState.value = _uiState.value.copy(isLoading = false)
+                waterRepository
+                    .refreshTodayYesterday()
+                    .fold(
+                        onSuccess = { stats ->
+                            _uiState.value = _uiState.value.copy(stats = stats)
+                        },
+                        onFailure = { error ->
+                            _uiState.value =
+                                _uiState.value.copy(
+                                    refreshFailed = true,
+                                    errorMessage = error.penguinLifeUserMessage(),
+                                )
+                        },
+                    )
+                _uiState.value =
+                    _uiState.value.copy(isLoading = false, hasCompletedRefresh = true)
             }
         }
     }

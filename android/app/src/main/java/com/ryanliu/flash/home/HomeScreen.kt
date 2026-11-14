@@ -13,8 +13,10 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import com.ryanliu.flash.R
+import com.ryanliu.flash.penguinlife.PenguinLifeBalanceCard
+import com.ryanliu.flash.penguinlife.PenguinLifeWaterCard
+import com.ryanliu.flash.ui.theme.Tokens
 
 /**
  * 首页：功能卡片列表，卡片可由多个数据源共同提供。
@@ -38,8 +40,14 @@ fun HomeScreen(onNavigateToSettings: () -> Unit) {
         },
     ) { innerPadding ->
         Column(modifier = Modifier.padding(innerPadding)) {
+            PenguinLifeBalanceCard(
+                modifier = Modifier.padding(horizontal = Tokens.SpacingLarge),
+            )
             PenguinLifeWaterCard(
-                modifier = Modifier.padding(horizontal = 16.dp),
+                modifier =
+                    Modifier
+                        .padding(horizontal = Tokens.SpacingLarge)
+                        .padding(top = Tokens.SpacingMedium),
             )
         }
     }

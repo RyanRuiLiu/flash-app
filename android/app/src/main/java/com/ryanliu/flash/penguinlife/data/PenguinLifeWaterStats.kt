@@ -47,7 +47,6 @@ private val CREATE_TIME_FORMAT: DateTimeFormatter =
     )
 
 private const val ML_PER_LITER = 1000.0
-private const val FEN_PER_YUAN = 100.0
 private const val SEVEN_DAY_SPAN_DAYS = 6L
 
 /** 解析订单 createTime（`yyyy-MM-dd HH:mm:ss`）；格式不合法返回 null。 */
@@ -56,14 +55,11 @@ fun parseWaterCreateTime(raw: String?): LocalDateTime? =
         runCatching { LocalDateTime.parse(it, CREATE_TIME_FORMAT) }.getOrNull()
     }
 
-/** 水量 ml → L 文本（一位小数）。 */
-fun formatWaterVolumeLiter(volumeMl: Long): String = "%.1fL".format(volumeMl / ML_PER_LITER)
+/** 水量 ml → L 文本（两位小数）。 */
+fun formatWaterVolumeLiter(volumeMl: Long): String = "%.2fL".format(volumeMl / ML_PER_LITER)
 
 /** 金额元 → ￥文本（两位小数）。 */
 fun formatWaterAmountYuan(amountYuan: BigDecimal): String = "￥%.2f".format(amountYuan)
-
-/** 小票分 → ￥文本（两位小数）。 */
-fun formatTokenCoinYuan(fen: Long): String = "￥%.2f".format(fen / FEN_PER_YUAN)
 
 /**
  * 按窗口聚合订单：每个窗口独立判定与累加（近 7 天包含今日与昨日订单）。

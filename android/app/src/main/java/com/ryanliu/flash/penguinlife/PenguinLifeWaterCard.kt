@@ -1,0 +1,172 @@
+package com.ryanliu.flash.penguinlife
+
+import android.widget.Toast
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.hilt.navigation.compose.hiltViewModel
+import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterDayStats
+import com.ryanliu.flash.penguinlife.data.formatWaterAmountYuan
+import com.ryanliu.flash.penguinlife.data.formatWaterVolumeLiter
+import com.ryanliu.flash.ui.component.FlashElevatedCard
+import com.ryanliu.flash.ui.theme.Tokens
+
+/**
+ * 首页饮水统计卡片：共享表头 + 今日 / 昨日 / 近 7 天三行。
+ */
+@Composable
+fun PenguinLifeWaterCard(
+    modifier: Modifier = Modifier,
+    viewModel: PenguinLifeWaterCardViewModel = hiltViewModel(),
+) {
+    val uiState by viewModel.uiState.collectAsState()
+    val context = LocalContext.current
+    LaunchedEffect(uiState.isLoggedIn) {
+        viewModel.refreshOnEntry()
+    }
+    LaunchedEffect(uiState.errorMessage) {
+        uiState.errorMessage?.let { message ->
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    FlashElevatedCard(modifier = modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(Tokens.SpacingLarge)) {
+            if (!uiState.isLoggedIn) {
+                PenguinLifeStateMetric()
+                return@Column
+            }
+            WaterStatsGrid(uiState = uiState)
+        }
+    }
+}
+
+@Composable
+private fun WaterStatsGrid(uiState: PenguinLifeWaterCardUiState) {
+    val showValueLoading = uiState.isLoading || !uiState.hasCompletedRefresh
+    val stats = uiState.stats.takeUnless { uiState.refreshFailed }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        WaterGridHeaderRow()
+        WaterGridDataRow(
+            period = "今日",
+            stats = stats?.today,
+            showValueLoading = showValueLoading,
+            emphasized = true,
+            modifier = Modifier.padding(top = Tokens.SpacingXSmall),
+        )
+        WaterGridDataRow(
+            period = "昨日",
+            stats = stats?.yesterday,
+            showValueLoading = showValueLoading,
+            emphasized = false,
+            modifier = Modifier.padding(top = Tokens.SpacingTiny),
+        )
+        WaterGridDataRow(
+            period = "近7天",
+            stats = stats?.last7Days,
+            showValueLoading = showValueLoading,
+            emphasized = false,
+            modifier = Modifier.padding(top = Tokens.SpacingTiny),
+        )
+    }
+}
+
+@Composable
+private fun WaterGridHeaderRow(modifier: Modifier = Modifier) {
+    Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Spacer(modifier = Modifier.width(Tokens.StatPeriodColumnWidth))
+        listOf("次数", "水量", "金额").forEach { label ->
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .padding(horizontal = Tokens.MetricColumnHorizontalPadding),
+            )
+        }
+    }
+}
+
+@Composable
+private fun WaterGridDataRow(
+    period: String,
+    stats: PenguinLifeWaterDayStats?,
+    showValueLoading: Boolean,
+    emphasized: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = period,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.width(Tokens.StatPeriodColumnWidth),
+        )
+        WaterGridValue(
+            modifier = Modifier.weight(1f),
+            value = stats?.orderCount?.toString(),
+            showValueLoading = showValueLoading,
+            emphasized = emphasized,
+        )
+        WaterGridValue(
+            modifier = Modifier.weight(1f),
+            value = stats?.let { formatWaterVolumeLiter(it.volumeMl) },
+            showValueLoading = showValueLoading,
+            emphasized = emphasized,
+        )
+        WaterGridValue(
+            modifier = Modifier.weight(1f),
+            value = stats?.let { formatWaterAmountYuan(it.amountYuan) },
+            showValueLoading = showValueLoading,
+            emphasized = emphasized,
+        )
+    }
+}
+
+@Composable
+private fun WaterGridValue(
+    modifier: Modifier,
+    value: String?,
+    showValueLoading: Boolean,
+    emphasized: Boolean,
+) {
+    PenguinLifeMetricValue(
+        modifier =
+            modifier.padding(horizontal = Tokens.MetricColumnHorizontalPadding),
+        value = value,
+        isLoading = showValueLoading,
+        valueTextStyle =
+            if (emphasized) {
+                MaterialTheme.typography.titleMedium
+            } else {
+                MaterialTheme.typography.bodyMedium
+            },
+        valueColor =
+            if (emphasized) {
+                MaterialTheme.colorScheme.onSurface
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+    )
+}

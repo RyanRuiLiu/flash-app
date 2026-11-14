@@ -72,6 +72,19 @@ internal class PenguinLifeWaterStatsTest {
         assertNull(parseWaterCreateTime(null))
     }
 
+    @Test
+    fun formatWaterVolumeLiter_twoDecimals() {
+        assertEquals("0.30L", formatWaterVolumeLiter(300))
+        assertEquals("1.00L", formatWaterVolumeLiter(1000))
+    }
+
+    @Test
+    fun formatTokenCoinFen_yuanTwoDecimals() {
+        assertEquals("12.34", formatTokenCoinFen(1234))
+        assertEquals("0.00", formatTokenCoinFen(0))
+        assertEquals("-12.34", formatTokenCoinFen(-1234))
+    }
+
     private fun orderAt(
         time: java.time.LocalDateTime,
         volumeMl: Long,

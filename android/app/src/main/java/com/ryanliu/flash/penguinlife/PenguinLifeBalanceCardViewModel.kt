@@ -1,0 +1,86 @@
+package com.ryanliu.flash.penguinlife
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.ryanliu.flash.penguinlife.data.PenguinLifeBalanceRepository
+import com.ryanliu.flash.penguinlife.data.PenguinLifeBalanceSnapshot
+import com.ryanliu.flash.penguinlife.remote.penguinLifeUserMessage
+import com.ryanliu.flash.penguinlife.session.PenguinLifeLocalSessionStore
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+/** 账户余额卡片界面状态。 */
+data class PenguinLifeBalanceCardUiState(
+    val isLoggedIn: Boolean = false,
+    val balance: PenguinLifeBalanceSnapshot? = null,
+    val isLoading: Boolean = false,
+    val hasCompletedRefresh: Boolean = false,
+    val refreshFailed: Boolean = false,
+    val errorMessage: String? = null,
+)
+
+/**
+ * 账户余额卡片：进入首页刷新一次（登录态）；网络仅由该刷新触发。
+ */
+@HiltViewModel
+class PenguinLifeBalanceCardViewModel
+    @Inject
+    constructor(
+        private val balanceRepository: PenguinLifeBalanceRepository,
+        private val localSessionStore: PenguinLifeLocalSessionStore,
+    ) : ViewModel() {
+        private val _uiState = MutableStateFlow(PenguinLifeBalanceCardUiState())
+        val uiState: StateFlow<PenguinLifeBalanceCardUiState> = _uiState.asStateFlow()
+
+        init {
+            viewModelScope.launch {
+                localSessionStore.session.collect { session ->
+                    val wasLoggedIn = _uiState.value.isLoggedIn
+                    _uiState.value = _uiState.value.copy(isLoggedIn = session.isLoggedIn)
+                    // 未登录 → 登录跃迁时刷新一次；退出登录时清展示。
+                    if (!wasLoggedIn && session.isLoggedIn) {
+                        refresh()
+                    }
+                    if (!session.isLoggedIn) {
+                        _uiState.value =
+                            PenguinLifeBalanceCardUiState(isLoading = _uiState.value.isLoading)
+                    }
+                }
+            }
+        }
+
+        /**
+         * 进入首页触发一次刷新（登录态）。
+         */
+        fun refreshOnEntry() {
+            if (_uiState.value.isLoggedIn) {
+                refresh()
+            }
+        }
+
+        private fun refresh() {
+            viewModelScope.launch {
+                _uiState.value = _uiState.value.copy(isLoading = true, refreshFailed = false)
+                balanceRepository
+                    .fetchBalance()
+                    .fold(
+                        onSuccess = { balance ->
+                            _uiState.value = _uiState.value.copy(balance = balance)
+                        },
+                        onFailure = { error ->
+                            _uiState.value =
+                                _uiState.value.copy(
+                                    refreshFailed = true,
+                                    errorMessage = error.penguinLifeUserMessage(),
+                                )
+                        },
+                    )
+                _uiState.value =
+                    _uiState.value.copy(isLoading = false, hasCompletedRefresh = true)
+            }
+        }
+    }
