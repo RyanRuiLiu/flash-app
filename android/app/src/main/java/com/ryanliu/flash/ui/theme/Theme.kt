@@ -2,13 +2,16 @@ package com.ryanliu.flash.ui.theme
 
 import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 
 /*
@@ -99,6 +102,18 @@ private val DarkSurfaceContainerLowest = Color(0xFF050507)
 private val DarkSurfaceDim = Color(0xFF09090B)
 
 /**
+ * 应用形状：M3 Expressive 风格圆角序列（比默认 M3 略大更柔和）。
+ */
+internal val FlashShapes =
+    Shapes(
+        extraSmall = RoundedCornerShape(6.dp),
+        small = RoundedCornerShape(10.dp),
+        medium = RoundedCornerShape(16.dp),
+        large = RoundedCornerShape(22.dp),
+        extraLarge = RoundedCornerShape(32.dp),
+    )
+
+/**
  * 应用主题：Zinc 黑白灰品牌配色（静态，不启用动态颜色），深浅色跟随系统，
  * 并同步状态栏与导航栏图标明暗。
  */
@@ -117,7 +132,12 @@ fun FlashTheme(
             insetsController.isAppearanceLightNavigationBars = !darkTheme
         }
     }
-    MaterialTheme(colorScheme = colorScheme, typography = FlashTypography, content = content)
+    MaterialTheme(
+        colorScheme = colorScheme,
+        typography = FlashTypography,
+        shapes = FlashShapes,
+        content = content,
+    )
 }
 
 private fun flashDarkColorScheme() =

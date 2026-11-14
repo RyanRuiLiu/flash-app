@@ -11,6 +11,7 @@ internal object PenguinLifeDevices {
     val ALL: List<PenguinLifeDevice> =
         listOf(
             PenguinLifeDevice(goodsId = "1100953315", name = "28-2左"),
+            PenguinLifeDevice(goodsId = "1100953318", name = "28-2中"),
             PenguinLifeDevice(goodsId = "1100953319", name = "28-2右"),
         )
 }

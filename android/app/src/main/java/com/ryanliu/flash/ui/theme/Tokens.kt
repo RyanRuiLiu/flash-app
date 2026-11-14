@@ -36,6 +36,9 @@ internal object Tokens {
     /** 指标列水平内边距。 */
     val MetricColumnHorizontalPadding: Dp = 8.dp
 
+    /** 设备格网格横向间距。 */
+    val QuickGridSpacing: Dp = 6.dp
+
     /** 指标加载扫光条尺寸与圆角。 */
     val ShimmerBarWidth: Dp = 36.dp
     val ShimmerBarHeight: Dp = 12.dp

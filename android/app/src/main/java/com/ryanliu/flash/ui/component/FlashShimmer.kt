@@ -5,6 +5,7 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,7 +39,7 @@ fun FlashShimmerBar(modifier: Modifier = Modifier) {
 /** 填满父级约束的扫光底（设备出水中格子整格扫光）。 */
 @Composable
 fun FlashShimmerBlock(modifier: Modifier = Modifier) {
-    Box(modifier = modifier.flashShimmer())
+    Box(modifier = modifier.fillMaxSize().flashShimmer())
 }
 
 @Composable

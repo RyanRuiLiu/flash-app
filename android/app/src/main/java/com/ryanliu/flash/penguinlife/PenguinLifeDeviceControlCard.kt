@@ -27,6 +27,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.ryanliu.flash.R
@@ -61,7 +63,7 @@ fun PenguinLifeDeviceControlCard(
                 Modifier
                     .fillMaxWidth()
                     .padding(Tokens.SpacingLarge),
-            horizontalArrangement = Arrangement.spacedBy(Tokens.SpacingMedium),
+            horizontalArrangement = Arrangement.spacedBy(Tokens.QuickGridSpacing),
         ) {
             viewModel.devices.forEach { device ->
                 DeviceControlCell(
@@ -98,7 +100,10 @@ private fun DeviceControlCell(
                     } else {
                         Modifier
                     },
-                ).background(color = quickCellContainerColor(), shape = cellShape),
+                ).background(color = quickCellContainerColor(), shape = cellShape)
+                .semantics {
+                    contentDescription = cellA11yText(device = device, phase = phase)
+                },
     ) {
         if (phase == PenguinLifeDevicePhase.Running) {
             Box(modifier = Modifier.matchParentSize()) {
@@ -126,9 +131,18 @@ private fun DeviceControlCell(
 @Composable
 private fun CellIcon(phase: PenguinLifeDevicePhase) {
     when (phase) {
-        PenguinLifeDevicePhase.Starting, PenguinLifeDevicePhase.Stopping -> {
+        PenguinLifeDevicePhase.Starting -> {
             CircularProgressIndicator(
                 modifier = Modifier.size(20.dp),
+                color = MaterialTheme.colorScheme.primary,
+                strokeWidth = 2.dp,
+            )
+        }
+
+        PenguinLifeDevicePhase.Stopping -> {
+            CircularProgressIndicator(
+                modifier = Modifier.size(20.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 strokeWidth = 2.dp,
             )
         }
@@ -137,7 +151,7 @@ private fun CellIcon(phase: PenguinLifeDevicePhase) {
             Icon(
                 painter = painterResource(R.drawable.ic_device_opacity),
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(20.dp),
             )
         }
@@ -163,6 +177,11 @@ private fun cellLabel(
         PenguinLifeDevicePhase.Running -> LABEL_RUNNING
         PenguinLifeDevicePhase.Stopping -> LABEL_STOPPING
     }
+
+private fun cellA11yText(
+    device: PenguinLifeDevice,
+    phase: PenguinLifeDevicePhase,
+): String = "${device.name}，${cellLabel(device = device, phase = phase)}"
 
 /** 格子容器色：比卡片高一档（浅 surfaceContainerLow，深 surfaceContainerHigh）。 */
 @Composable
