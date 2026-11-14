@@ -40,6 +40,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.ryanliu.flash.ui.theme.Tokens
 
 private const val PHONE_LENGTH_MAX = 11
 
@@ -65,7 +66,11 @@ fun PenguinLifeSettingsSection() {
             text = "胖乖生活",
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier =
+                Modifier.padding(
+                    horizontal = Tokens.SpacingLarge,
+                    vertical = Tokens.SpacingXSmall,
+                ),
         )
         if (uiState.isLoggedIn) {
             PenguinLifeLoggedInRow(
@@ -134,7 +139,7 @@ private fun PenguinLifeLoginMethods(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = Tokens.SpacingLarge),
     ) {
         LoginMethod.entries.forEachIndexed { index, method ->
             SegmentedButton(
@@ -189,8 +194,8 @@ private fun PenguinLifeSmsForm(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = Tokens.SpacingLarge),
+        verticalArrangement = Arrangement.spacedBy(Tokens.SpacingXSmall),
     ) {
         OutlinedTextField(
             value = uiState.phoneInput,
@@ -280,8 +285,8 @@ private fun PenguinLifeTokenForm(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = Tokens.SpacingLarge),
+        verticalArrangement = Arrangement.spacedBy(Tokens.SpacingXSmall),
     ) {
         OutlinedTextField(
             value = uiState.tokenInput,
@@ -326,52 +331,40 @@ private fun LogoutConfirmSheet(
         return
     }
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        Text(
-            text = "退出登录",
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.padding(horizontal = 16.dp),
-        )
-        Text(
-            text =
-                "注销服务端会话并清除本地：本机登录信息将被清除，服务端 Token 一并失效。" +
-                    "仅清除本地登录信息：仅移除本机保存的登录信息，服务端 Token 仍可能有效。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-        )
-        Button(
-            onClick = {
-                onConfirmLogout()
-                onDismiss()
-            },
-            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
+        Column(
+            modifier = Modifier.padding(horizontal = Tokens.SpacingLarge),
+            verticalArrangement = Arrangement.spacedBy(Tokens.SpacingMedium),
         ) {
-            Text(text = "注销服务端会话并清除本地")
-        }
-        OutlinedButton(
-            onClick = {
+            Text(text = "退出登录", style = MaterialTheme.typography.titleMedium)
+            Text(
+                text =
+                    "注销服务端会话并清除本地：本机登录信息将被清除，服务端 Token 一并失效。" +
+                        "仅清除本地登录信息：仅移除本机保存的登录信息，服务端 Token 仍可能有效。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Button(
+                onClick = {
+                    onConfirmLogout()
+                    onDismiss()
+                },
+                colors =
+                    ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                    ),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(text = "注销服务端会话并清除本地")
+            }
+            OutlinedButton(onClick = {
                 onClearLocal()
                 onDismiss()
-            },
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-        ) {
-            Text(text = "仅清除本地登录信息")
-        }
-        TextButton(
-            onClick = onDismiss,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-        ) {
-            Text(text = "取消")
+            }, modifier = Modifier.fillMaxWidth()) {
+                Text(text = "仅清除本地登录信息")
+            }
+            TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
+                Text(text = "取消")
+            }
         }
     }
 }

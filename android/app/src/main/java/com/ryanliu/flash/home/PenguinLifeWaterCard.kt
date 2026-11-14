@@ -27,6 +27,7 @@ import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterDayStats
 import com.ryanliu.flash.penguinlife.data.formatTokenCoinYuan
 import com.ryanliu.flash.penguinlife.data.formatWaterAmountYuan
 import com.ryanliu.flash.penguinlife.data.formatWaterVolumeLiter
+import com.ryanliu.flash.ui.theme.Tokens
 
 /** 首列宽度：容纳时段名与小票值。 */
 private val PeriodColumnWidth: Dp = 88.dp
@@ -52,7 +53,7 @@ fun PenguinLifeWaterCard(
     }
 
     Card(modifier = modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(Tokens.SpacingLarge)) {
             if (!uiState.isLoggedIn) {
                 Text(
                     text = "状态：未登录",
@@ -133,7 +134,7 @@ private fun StatRow(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .padding(top = 8.dp),
+                .padding(top = Tokens.SpacingXSmall),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
