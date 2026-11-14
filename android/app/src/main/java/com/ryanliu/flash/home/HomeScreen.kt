@@ -19,7 +19,6 @@ import androidx.compose.material3.pulltorefresh.pullToRefresh
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,8 +47,6 @@ import com.ryanliu.flash.ui.theme.Tokens
 fun HomeScreen(onNavigateToSettings: () -> Unit) {
     val balanceViewModel: PenguinLifeBalanceCardViewModel = hiltViewModel()
     val waterViewModel: PenguinLifeWaterCardViewModel = hiltViewModel()
-    val balanceState by balanceViewModel.uiState.collectAsState()
-    val waterState by waterViewModel.uiState.collectAsState()
 
     Scaffold(
         topBar = {
@@ -71,7 +68,6 @@ fun HomeScreen(onNavigateToSettings: () -> Unit) {
             waterViewModel.refreshOnEntry()
         }
         HomePullToRefreshContent(
-            isRefreshing = balanceState.isLoading || waterState.isLoading,
             onRefresh = {
                 balanceViewModel.refreshOnEntry()
                 waterViewModel.refreshOnEntry()
@@ -81,19 +77,19 @@ fun HomeScreen(onNavigateToSettings: () -> Unit) {
     }
 }
 
-/** 首页下拉刷新容器：官方 pullToRefresh 修饰符（阈值旧版 48dp）+ 官方指示器。 */
+/** 首页下拉刷新容器：手势-only（刷新反馈由卡片内容承担），箭头随拉距出现，阈值旧版 48dp。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HomePullToRefreshContent(
-    isRefreshing: Boolean,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val state = rememberPullToRefreshState()
+    val showPullIndicator = !state.isAnimating && state.distanceFraction > 0f
     Box(
         modifier =
             modifier.pullToRefresh(
-                isRefreshing = isRefreshing,
+                isRefreshing = false,
                 state = state,
                 onRefresh = onRefresh,
                 threshold = Tokens.PullToRefreshThreshold,
@@ -107,11 +103,14 @@ private fun HomePullToRefreshContent(
             item { PenguinLifeBalanceCard() }
             item { PenguinLifeWaterCard() }
         }
-        PullToRefreshDefaults.Indicator(
-            modifier = Modifier.align(Alignment.TopCenter),
-            isRefreshing = isRefreshing,
-            state = state,
-        )
+        if (showPullIndicator) {
+            PullToRefreshDefaults.Indicator(
+                modifier = Modifier.align(Alignment.TopCenter),
+                isRefreshing = false,
+                state = state,
+                maxDistance = Tokens.PullToRefreshThreshold,
+            )
+        }
     }
 }
 
