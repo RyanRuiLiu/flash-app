@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:drawable="@drawable/ic_splash_screen_icon">
+    <target android:name="splash_screen_icon">
+        <aapt:attr name="android:animation">
+            <set android:ordering="together">
+                <objectAnimator
+                    android:duration="@integer/integer_splash_screen_icon_animation_duration"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="scaleX"
+                    android:valueFrom="0.140625"
+                    android:valueTo="0.1875"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="@integer/integer_splash_screen_icon_animation_duration"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="scaleY"
+                    android:valueFrom="0.140625"
+                    android:valueTo="0.1875"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="@integer/integer_splash_screen_icon_animation_duration"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="translateX"
+                    android:valueFrom="72"
+                    android:valueTo="48"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="@integer/integer_splash_screen_icon_animation_duration"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="translateY"
+                    android:valueFrom="80"
+                    android:valueTo="56"
+                    android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="splash_screen_icon_path">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="@integer/integer_splash_screen_icon_animation_duration"
+                android:interpolator="@android:interpolator/fast_out_slow_in"
+                android:propertyName="fillAlpha"
+                android:valueFrom="0.75"
+                android:valueTo="1"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+</animated-vector>
