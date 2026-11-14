@@ -8,10 +8,6 @@
 
 ### Added
 
-- Android 应用全新重写：单模块应用壳层，首页与设置页两目的地导航
+- 单模块应用壳层：首页与设置页两目的地导航
 - 深色主题，跟随系统设置
 - 质量门禁：Android Lint、ktlint、detekt
-
-### Changed
-
-- 版本号自旧版 1.0.3 接续（versionCode 5），可直接覆盖安装
