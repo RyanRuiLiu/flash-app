@@ -362,7 +362,7 @@ private fun LogoutConfirmSheet(
             }, modifier = Modifier.fillMaxWidth()) {
                 Text(text = "仅清除本地登录信息")
             }
-            TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
                 Text(text = "取消")
             }
         }
