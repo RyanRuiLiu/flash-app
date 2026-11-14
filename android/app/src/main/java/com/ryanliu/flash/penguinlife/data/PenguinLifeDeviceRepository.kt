@@ -1,0 +1,124 @@
+package com.ryanliu.flash.penguinlife.data
+
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiConfig
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiEnvelope
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeError
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeGoodsDetailDto
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeGoodsSkuDto
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeJson
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeRemoteDataSource
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeShopOutlineDto
+import com.ryanliu.flash.penguinlife.remote.decodeData
+import kotlinx.serialization.builtins.ListSerializer
+
+/** 设备域仓库：details / skus / 店铺轮廓 / 准入检查 / 后付渠道。 */
+class PenguinLifeDeviceRepository(
+    private val remote: PenguinLifeRemoteDataSource,
+) {
+    /** details 快照（个人流程不需要单飞去重：仅卡片管线顺序调用）。 */
+    suspend fun fetchGoodsDetail(goodsId: String): Result<PenguinLifeGoodsDetailSnapshot> =
+        remote
+            .goodsNormalDetails(mapOf(PenguinLifeApiConfig.FIELD_GOODS_ID to goodsId))
+            .mapCatching { envelope ->
+                envelope.requireSuccess()
+                envelope.decodeData<PenguinLifeGoodsDetailDto>().toGoodsDetailSnapshot()
+            }
+
+    /** 饮水 SKU 选型（`feature` 含「饮水」优先）；列表为空按停用处理。 */
+    suspend fun fetchWaterSku(goodsId: String): Result<PenguinLifeGoodsSkuSnapshot> =
+        remote
+            .goodsNormalSkus(mapOf(PenguinLifeApiConfig.FIELD_GOODS_ID to goodsId))
+            .mapCatching { envelope ->
+                val data = requireData(envelope)
+                val items =
+                    PenguinLifeJson.decodeFromJsonElement(
+                        ListSerializer(PenguinLifeGoodsSkuDto.serializer()),
+                        data,
+                    )
+                if (items.isEmpty()) {
+                    throw PenguinLifeError.Business(
+                        code = EMPTY_WATER_SKUS_CODE,
+                        message = EMPTY_WATER_SKUS_MSG,
+                    )
+                }
+                items.selectWaterSkuItem().toGoodsSkuSnapshot(goodsId = goodsId)
+            }
+
+    /** 店铺轮廓：开阀 risk 头的经纬度。 */
+    suspend fun fetchShopOutline(
+        orgId: String,
+        goodsId: String,
+    ): Result<PenguinLifeShopOutlineSnapshot> =
+        remote
+            .shopOutlineV2(
+                mapOf(
+                    PenguinLifeApiConfig.FIELD_ORG_ID to orgId,
+                    PenguinLifeApiConfig.FIELD_GOODS_ID to goodsId,
+                ),
+            ).mapCatching { envelope ->
+                envelope.requireSuccess()
+                envelope.decodeData<PenguinLifeShopOutlineDto>().toShopOutlineSnapshot()
+            }
+
+    /** 用户风控检查：data 布尔，true 表示风险用户。 */
+    suspend fun checkUserIsRisk(): Result<Boolean> =
+        remote.checkUserIsRisk(emptyMap()).mapCatching { envelope ->
+            envelope.requireSuccess()
+            envelope.decodeBooleanData() ?: false
+        }
+
+    /** 下单定位检查：data 布尔，true 表示需要定位校验。 */
+    suspend fun isCheckLocation(
+        imei: String,
+        orgId: String,
+    ): Result<Boolean> =
+        remote
+            .isCheckLocation(
+                mapOf(
+                    PenguinLifeApiConfig.FIELD_CATEGORY_CODE to
+                        PenguinLifeApiConfig.CATEGORY_CODE_WATER_DISPENSER,
+                    PenguinLifeApiConfig.FIELD_IMEI_LOWER to imei,
+                    PenguinLifeApiConfig.FIELD_ORG_ID to orgId,
+                ),
+            ).mapCatching { envelope ->
+                envelope.requireSuccess()
+                envelope.decodeBooleanData() ?: false
+            }
+
+    /** 后付渠道确认（列表空 / 缺 method 仍视为成功）。 */
+    suspend fun fetchAfterPayChannels(
+        imei: String,
+        orgId: String,
+    ): Result<Unit> =
+        remote
+            .afterPay(
+                mapOf(
+                    PenguinLifeApiConfig.FIELD_IMEI_LOWER to imei,
+                    PenguinLifeApiConfig.FIELD_USE_TICKET to "1",
+                    PenguinLifeApiConfig.FIELD_SHOP_ID to orgId,
+                    PenguinLifeApiConfig.FIELD_GOODS_CATEGORY to
+                        PenguinLifeApiConfig.CATEGORY_CODE_WATER_DISPENSER,
+                ),
+            ).mapCatching { envelope ->
+                envelope.requireSuccess()
+            }
+
+    /** 添加后付渠道（method 固定走设备后付）。 */
+    suspend fun addAfterPayChannel(method: Int): Result<Unit> =
+        remote
+            .addUserAfterPayChannel(
+                mapOf(PenguinLifeApiConfig.FIELD_METHOD to method.toString()),
+            ).mapCatching { envelope ->
+                envelope.requireSuccess()
+            }
+
+    private companion object {
+        const val EMPTY_WATER_SKUS_CODE = 4111
+        const val EMPTY_WATER_SKUS_MSG = "设备停用"
+    }
+}
+
+/** 信封 `data` 缺失时按业务失败处理。 */
+internal fun requireData(envelope: PenguinLifeApiEnvelope) =
+    envelope.data
+        ?: throw PenguinLifeError.Business(envelope.code, envelope.msg.orEmpty())

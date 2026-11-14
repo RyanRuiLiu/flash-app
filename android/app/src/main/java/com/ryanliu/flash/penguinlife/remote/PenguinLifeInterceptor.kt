@@ -7,7 +7,7 @@ import okhttp3.Response
 /**
  * 开阀/下单风控上下文：经 OkHttp 请求 tag 传入，触发风控六头附加。
  */
-internal data class PenguinLifeOrderRisk(
+data class PenguinLifeOrderRisk(
     val imei: String,
     val lat: String,
     val lng: String,

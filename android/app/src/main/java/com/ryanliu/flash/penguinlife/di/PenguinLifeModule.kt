@@ -5,8 +5,10 @@ import android.os.Build
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.ryanliu.flash.BuildConfig
 import com.ryanliu.flash.penguinlife.data.PenguinLifeBalanceRepository
+import com.ryanliu.flash.penguinlife.data.PenguinLifeDeviceRepository
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterDetailCache
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterRepository
+import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterSyncRepository
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiConfig
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiService
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeAuthInterceptor
@@ -206,6 +208,17 @@ internal object PenguinLifeDataModule {
     fun provideBalanceRepository(
         remote: PenguinLifeRemoteDataSource,
     ): PenguinLifeBalanceRepository = PenguinLifeBalanceRepository(remote)
+
+    @Provides
+    @Singleton
+    fun provideDeviceRepository(remote: PenguinLifeRemoteDataSource): PenguinLifeDeviceRepository =
+        PenguinLifeDeviceRepository(remote)
+
+    @Provides
+    @Singleton
+    fun provideWaterSyncRepository(
+        remote: PenguinLifeRemoteDataSource,
+    ): PenguinLifeWaterSyncRepository = PenguinLifeWaterSyncRepository(remote)
 
     private const val DATASTORE_FILE_NAME = "penguin_life"
 }

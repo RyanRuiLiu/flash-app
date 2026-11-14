@@ -12,6 +12,7 @@ import retrofit2.HttpException
  * 统一职责：body token 自动附加（调用方已传不覆盖）与传输错误包装（所有非取消
  * 异常 → [Result.failure]，含 Retrofit 对非 2xx 的 HttpException 与解析异常）。
  */
+@Suppress("TooManyFunctions")
 class PenguinLifeRemoteDataSource(
     private val api: PenguinLifeApiService,
     private val sessionHolder: PenguinLifeSessionHolder,
@@ -39,6 +40,48 @@ class PenguinLifeRemoteDataSource(
 
     suspend fun orderDetail(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
         call { api.orderDetail(withToken(fields)) }
+
+    suspend fun goodsNormalDetails(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
+        call { api.goodsNormalDetails(withToken(fields)) }
+
+    suspend fun goodsNormalSkus(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
+        call { api.goodsNormalSkus(withToken(fields)) }
+
+    suspend fun shopOutlineV2(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
+        call { api.shopOutlineV2(withToken(fields)) }
+
+    suspend fun checkUserIsRisk(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
+        call { api.checkUserIsRisk(withToken(fields)) }
+
+    suspend fun isCheckLocation(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
+        call { api.isCheckLocation(withToken(fields)) }
+
+    suspend fun afterPay(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
+        call { api.afterPay(withToken(fields)) }
+
+    suspend fun addUserAfterPayChannel(
+        fields: Map<String, String>,
+    ): Result<PenguinLifeApiEnvelope> = call { api.addUserAfterPayChannel(withToken(fields)) }
+
+    suspend fun goodsWaterUnlock(
+        fields: Map<String, String>,
+        risk: PenguinLifeOrderRisk,
+    ): Result<PenguinLifeApiEnvelope> = call { api.goodsWaterUnlock(withToken(fields), risk) }
+
+    suspend fun machineMsgSync(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
+        call { api.machineMsgSync(withToken(fields)) }
+
+    suspend fun goodsWaterSync(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
+        call { api.goodsWaterSync(withToken(fields)) }
+
+    suspend fun goodsEndWater(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
+        call { api.goodsEndWater(withToken(fields)) }
+
+    suspend fun orderAfterPayCreating(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
+        call { api.orderAfterPayCreating(withToken(fields)) }
+
+    suspend fun orderSync(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
+        call { api.orderSync(withToken(fields)) }
 
     private suspend fun call(
         block: suspend () -> PenguinLifeApiEnvelope,
