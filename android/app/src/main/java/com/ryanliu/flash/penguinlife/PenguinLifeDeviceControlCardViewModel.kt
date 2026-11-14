@@ -43,7 +43,7 @@ class PenguinLifeDeviceControlCardViewModel
             if (phase == PenguinLifeDevicePhase.Idle) {
                 controller.start(device = device, usePointsDiscount = usePointsDiscount.value)
             }
-            if (phase == PenguinLifeDevicePhase.Running) {
+            if (phase is PenguinLifeDevicePhase.Running) {
                 controller.stop(device.goodsId)
             }
         }
