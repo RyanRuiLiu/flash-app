@@ -6,6 +6,7 @@ hilt = "2.60.1"
 activityCompose = "1.13.0"
 coreKtx = "1.19.1"
 coreSplashscreen = "1.2.0"
+lifecycleProcess = "2.11.0"
 composeBom = "2026.09.00"
 composeShimmer = "1.5.0"
 navigationCompose = "2.10.2"
@@ -28,6 +29,7 @@ ktlintGradle = "14.2.0"
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 androidx-core-splashscreen = { group = "androidx.core", name = "core-splashscreen", version.ref = "coreSplashscreen" }
+androidx-lifecycle-process = { group = "androidx.lifecycle", name = "lifecycle-process", version.ref = "lifecycleProcess" }
 androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
 androidx-compose-material-icons-core = { group = "androidx.compose.material", name = "material-icons-core" }
 androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3" }

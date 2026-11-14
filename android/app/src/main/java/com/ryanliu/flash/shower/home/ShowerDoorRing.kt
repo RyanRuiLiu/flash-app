@@ -1,0 +1,341 @@
+package com.ryanliu.flash.shower.home
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.TweenSpec
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+
+private const val DOOR_RING_VISUAL_SIZE_DP = 38
+private const val DOOR_RING_STROKE_DP = 4
+private const val DOOR_RING_HOST_SIZE_DP = 40
+private const val MINE_STROKE_DP = 1
+private const val DISK_EDGE_RELATIVE_ALPHA = 0.7f
+private const val DISK_CENTER_RELATIVE_ALPHA = 0.5f
+private const val TRACK_RELATIVE_ALPHA = 0.7f
+private const val MINE_STROKE_COLOR_ALPHA = 0.7f
+private const val RING_MOTION_MILLIS = 250
+private const val INDETERMINATE_ROTATION_MILLIS = 700
+private const val FULL_CIRCLE_DEGREES = 360f
+private const val MINE_STROKE_ALPHA_EPSILON = 0.01f
+private const val ARC_START_DEGREES = -90f
+private const val INDETERMINATE_SWEEP_DEGREES = 90f
+
+/** 喷头进度环：38dp 进度可视 + 环外 error 描边宿主 + M3 圆形 ripple。 */
+@Composable
+internal fun ShowerDoorProgressRing(
+    doorNo: Int,
+    stateColor: Color,
+    progress: Float,
+    isMine: Boolean,
+    showIndeterminate: Boolean,
+    doorNumberColor: Color,
+    clickEnabled: Boolean,
+    contentDescription: String,
+    onClick: () -> Unit,
+) {
+    val density = LocalDensity.current
+    val visualSizeMinPx = with(density) { DOOR_RING_VISUAL_SIZE_DP.dp.toPx() }
+    val animated =
+        rememberAnimatedRingState(
+            stateColor = stateColor,
+            doorNumberColor = doorNumberColor,
+            progress = progress,
+            isMine = isMine,
+            showIndeterminate = showIndeterminate,
+        )
+    Box(
+        modifier = Modifier.size(DOOR_RING_HOST_SIZE_DP.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        ShowerDoorRingCanvas(
+            visualSizeMinPx = visualSizeMinPx,
+            state = animated,
+            showIndeterminate = showIndeterminate,
+        )
+        ShowerDoorNumberOverlay(
+            doorNo = doorNo,
+            doorNumberColor = animated.doorNumberColor,
+            clickEnabled = clickEnabled,
+            contentDescription = contentDescription,
+            onClick = onClick,
+        )
+    }
+}
+
+/** 环动画值快照。 */
+private data class RingAnimState(
+    val stateColor: Color,
+    val doorNumberColor: Color,
+    val mineStrokeColor: Color,
+    val progress: Float,
+    val mineStrokeAlpha: Float,
+    val rotationDegrees: Float,
+)
+
+@Composable
+private fun rememberAnimatedRingState(
+    stateColor: Color,
+    doorNumberColor: Color,
+    progress: Float,
+    isMine: Boolean,
+    showIndeterminate: Boolean,
+): RingAnimState {
+    val colorSpec = ringTween<Color>()
+    val floatSpec = ringTween<Float>()
+    val animatedStateColor by animateColorAsState(
+        targetValue = stateColor,
+        animationSpec = colorSpec,
+        label = "showerRingStateColor",
+    )
+    val animatedDoorNumberColor by animateColorAsState(
+        targetValue = doorNumberColor,
+        animationSpec = colorSpec,
+        label = "showerRingDoorNumberColor",
+    )
+    val animatedMineStrokeColor by animateColorAsState(
+        targetValue = MaterialTheme.colorScheme.error.copy(alpha = MINE_STROKE_COLOR_ALPHA),
+        animationSpec = colorSpec,
+        label = "showerRingMineStrokeColor",
+    )
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = floatSpec,
+        label = "showerRingProgress",
+    )
+    val animatedMineStrokeAlpha by animateFloatAsState(
+        targetValue = if (isMine) 1f else 0f,
+        animationSpec = floatSpec,
+        label = "showerRingMineStrokeAlpha",
+    )
+    val transition = rememberInfiniteTransition(label = "showerRing")
+    val animatedRotation by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = FULL_CIRCLE_DEGREES,
+        animationSpec =
+            infiniteRepeatable(
+                animation = ringTween<Float>(durationMillis = INDETERMINATE_ROTATION_MILLIS),
+                repeatMode = RepeatMode.Restart,
+            ),
+        label = "showerRingRotation",
+    )
+    return RingAnimState(
+        stateColor = animatedStateColor,
+        doorNumberColor = animatedDoorNumberColor,
+        mineStrokeColor = animatedMineStrokeColor,
+        progress = animatedProgress,
+        mineStrokeAlpha = animatedMineStrokeAlpha,
+        rotationDegrees = if (showIndeterminate) animatedRotation else 0f,
+    )
+}
+
+@Composable
+private fun ShowerDoorRingCanvas(
+    visualSizeMinPx: Float,
+    state: RingAnimState,
+    showIndeterminate: Boolean,
+) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val center = Offset(x = size.width / 2f, y = size.height / 2f)
+        val visualPx = visualSizeMinPx.coerceAtMost(size.minDimension).coerceAtLeast(0f)
+        val strokeRadius = (visualPx / 2f - DOOR_RING_STROKE_DP.dp.toPx() / 2f).coerceAtLeast(0f)
+        val diskRadius = (visualPx / 2f - DOOR_RING_STROKE_DP.dp.toPx()).coerceAtLeast(0f)
+        val mineRadius = (visualPx / 2f + MINE_STROKE_DP.dp.toPx() / 2f).coerceAtLeast(0f)
+        val arcTopLeft =
+            Offset(
+                x = center.x - strokeRadius,
+                y = center.y - strokeRadius,
+            )
+        val arcSize =
+            Size(
+                width = strokeRadius * 2f,
+                height = strokeRadius * 2f,
+            )
+        drawRingDisk(center = center, radius = diskRadius, state = state)
+        drawRingTrack(topLeft = arcTopLeft, ringSize = arcSize, state = state)
+        drawMineStroke(center = center, radius = mineRadius, state = state)
+        if (showIndeterminate) {
+            rotate(degrees = state.rotationDegrees, pivot = center) {
+                drawProgressArc(
+                    topLeft = arcTopLeft,
+                    ringSize = arcSize,
+                    color = state.stateColor,
+                    startAngle = ARC_START_DEGREES,
+                    sweepAngle = INDETERMINATE_SWEEP_DEGREES,
+                )
+            }
+        } else {
+            val sweep = state.progress * FULL_CIRCLE_DEGREES
+            if (sweep > 0f) {
+                drawProgressArc(
+                    topLeft = arcTopLeft,
+                    ringSize = arcSize,
+                    color = state.stateColor,
+                    startAngle = ARC_START_DEGREES,
+                    sweepAngle = sweep,
+                )
+            }
+        }
+    }
+}
+
+private fun DrawScope.drawRingDisk(
+    center: Offset,
+    radius: Float,
+    state: RingAnimState,
+) {
+    drawCircle(
+        brush =
+            Brush.radialGradient(
+                colors =
+                    listOf(
+                        state.stateColor.copy(alpha = DISK_CENTER_RELATIVE_ALPHA),
+                        state.stateColor.copy(alpha = DISK_EDGE_RELATIVE_ALPHA),
+                    ),
+                center = center,
+                radius = radius.coerceAtLeast(1f),
+            ),
+        radius = radius,
+        center = center,
+    )
+}
+
+private fun DrawScope.drawRingTrack(
+    topLeft: Offset,
+    ringSize: Size,
+    state: RingAnimState,
+) {
+    drawProgressArc(
+        topLeft = topLeft,
+        ringSize = ringSize,
+        color = state.stateColor.copy(alpha = TRACK_RELATIVE_ALPHA),
+        startAngle = 0f,
+        sweepAngle = FULL_CIRCLE_DEGREES,
+    )
+}
+
+private fun DrawScope.drawMineStroke(
+    center: Offset,
+    radius: Float,
+    state: RingAnimState,
+) {
+    val clampedAlpha = state.mineStrokeAlpha.coerceIn(0f, 1f)
+    if (clampedAlpha >= MINE_STROKE_ALPHA_EPSILON) {
+        drawCircle(
+            color = state.mineStrokeColor.copy(alpha = state.mineStrokeColor.alpha * clampedAlpha),
+            radius = radius,
+            center = center,
+            style =
+                Stroke(
+                    width = MINE_STROKE_DP.dp.toPx(),
+                    cap = StrokeCap.Round,
+                ),
+        )
+    }
+}
+
+private fun DrawScope.drawProgressArc(
+    topLeft: Offset,
+    ringSize: Size,
+    color: Color,
+    startAngle: Float,
+    sweepAngle: Float,
+) {
+    drawArc(
+        color = color,
+        startAngle = startAngle,
+        sweepAngle = sweepAngle,
+        useCenter = false,
+        topLeft = topLeft,
+        size = ringSize,
+        style =
+            Stroke(
+                width = DOOR_RING_STROKE_DP.dp.toPx(),
+                cap = StrokeCap.Round,
+            ),
+    )
+}
+
+@Composable
+private fun ShowerDoorNumberOverlay(
+    doorNo: Int,
+    doorNumberColor: Color,
+    clickEnabled: Boolean,
+    contentDescription: String,
+    onClick: () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val doorNumberStyle =
+        MaterialTheme.typography.titleMedium.copy(
+            lineHeight = MaterialTheme.typography.titleMedium.fontSize,
+            platformStyle = PlatformTextStyle(includeFontPadding = false),
+            lineHeightStyle =
+                LineHeightStyle(
+                    alignment = LineHeightStyle.Alignment.Center,
+                    trim = LineHeightStyle.Trim.Both,
+                ),
+        )
+    Box(
+        modifier =
+            Modifier
+                .size(DOOR_RING_VISUAL_SIZE_DP.dp)
+                .clip(CircleShape)
+                .semantics { this.contentDescription = contentDescription }
+                .clickable(
+                    enabled = clickEnabled,
+                    interactionSource = interactionSource,
+                    indication = ripple(bounded = true),
+                    onClick = onClick,
+                ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = doorNo.toString(),
+            style = doorNumberStyle,
+            color = doorNumberColor,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+private inline fun <reified T> ringTween(durationMillis: Int = RING_MOTION_MILLIS): TweenSpec<T> =
+    tween(
+        durationMillis = durationMillis,
+        easing = FastOutSlowInEasing,
+    )

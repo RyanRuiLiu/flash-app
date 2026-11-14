@@ -43,7 +43,7 @@ fun PenguinLifeWasherCard(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Icon(
-                        painter = painterResource(R.drawable.ic_device_water_drop),
+                        painter = painterResource(R.drawable.ic_device_washer),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp),

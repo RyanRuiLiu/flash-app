@@ -1,0 +1,178 @@
+package com.ryanliu.flash.shower.data.source.remote
+
+import java.io.IOException
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.HttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+
+/**
+ * 浴室状态远端数据源。
+ *
+ * GET 返回原始响应体由调用方解析；POST 返回解析后的命令结果。传输与 HTTP 失败均返回
+ * [Result.failure]，失败消息优先取 problem+json 的 `detail`。
+ *
+ * @param client 已挂载身份拦截器的客户端。
+ * @param baseUrl 须以 `/` 结尾。
+ * @param ioDispatcher IO 调度器。
+ */
+class ShowerRemoteDataSource(
+    private val client: OkHttpClient,
+    private val baseUrl: HttpUrl,
+    private val ioDispatcher: CoroutineDispatcher,
+) {
+    /** 发送 GET 并返回原始响应体；传输与 HTTP 失败返回 failure。 */
+    suspend fun getJson(path: String): Result<String> =
+        withContext(ioDispatcher) {
+            try {
+                Result.success(executeGet(path))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: IOException) {
+                Result.failure(error)
+            } catch (error: IllegalStateException) {
+                Result.failure(error)
+            } catch (error: IllegalArgumentException) {
+                Result.failure(error)
+            }
+        }
+
+    private suspend fun executeGet(path: String): String {
+        require(!path.startsWith("/")) { "path 不得带前导斜杠: $path" }
+        val url = checkNotNull(baseUrl.resolve(path)) { "无法解析 path: $path" }
+        val request =
+            Request
+                .Builder()
+                .url(url)
+                .get()
+                .build()
+        val response = client.newCall(request).await()
+        return response.use { bodyResponse ->
+            val raw = bodyResponse.body.string()
+            if (!bodyResponse.isSuccessful) {
+                error(problemDetail(raw) ?: "HTTP ${bodyResponse.code}")
+            }
+            raw
+        }
+    }
+
+    /** 发送 JSON POST 并返回解析后的命令结果。 */
+    suspend fun postJson(
+        path: String,
+        jsonBody: Map<String, Any?>,
+    ): Result<ShowerApiEnvelope> =
+        withContext(ioDispatcher) {
+            try {
+                Result.success(executePost(path, jsonBody))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: IOException) {
+                Result.failure(error)
+            } catch (error: IllegalStateException) {
+                Result.failure(error)
+            } catch (error: IllegalArgumentException) {
+                Result.failure(error)
+            }
+        }
+
+    private suspend fun executePost(
+        path: String,
+        jsonBody: Map<String, Any?>,
+    ): ShowerApiEnvelope {
+        require(!path.startsWith("/")) { "path 不得带前导斜杠: $path" }
+        val url = checkNotNull(baseUrl.resolve(path)) { "无法解析 path: $path" }
+        val payload =
+            buildMap<String, Any?> {
+                jsonBody.forEach { (key, value) ->
+                    when (value) {
+                        null -> put(key, null)
+                        is Int -> put(key, value.toDouble())
+                        is Number -> put(key, value.toDouble())
+                        else -> put(key, value.toString())
+                    }
+                }
+            }
+        val body =
+            Json
+                .encodeToString(
+                    kotlinx.serialization.json.JsonObject
+                        .serializer(),
+                    kotlinx.serialization.json.JsonObject(
+                        payload.mapValues { (_, value) ->
+                            when (value) {
+                                null -> kotlinx.serialization.json.JsonNull
+                                is Double -> kotlinx.serialization.json.JsonPrimitive(value)
+                                else -> kotlinx.serialization.json.JsonPrimitive(value.toString())
+                            }
+                        },
+                    ),
+                ).toRequestBody(ShowerApiConfig.CONTENT_TYPE_JSON.toMediaType())
+        val request =
+            Request
+                .Builder()
+                .url(url)
+                .post(body)
+                .header(ShowerApiConfig.HEADER_CONTENT_TYPE, ShowerApiConfig.CONTENT_TYPE_JSON)
+                .build()
+        val response = client.newCall(request).await()
+        return response.use { bodyResponse ->
+            val raw = bodyResponse.body.string()
+            if (!bodyResponse.isSuccessful) {
+                error(problemDetail(raw) ?: "HTTP ${bodyResponse.code}")
+            }
+            ShowerApiEnvelope.parse(raw)
+        }
+    }
+
+    private fun problemDetail(raw: String): String? =
+        runCatching {
+            Json
+                .parseToJsonElement(raw)
+                .jsonObject["detail"]
+                ?.jsonPrimitive
+                ?.contentOrNull
+        }.getOrNull()
+
+    private suspend fun Call.await(): Response =
+        suspendCancellableCoroutine { continuation ->
+            continuation.invokeOnCancellation { cancel() }
+            enqueue(
+                object : Callback {
+                    override fun onFailure(
+                        call: Call,
+                        e: IOException,
+                    ) {
+                        if (continuation.isActive) {
+                            continuation.resumeWithException(e)
+                        }
+                    }
+
+                    override fun onResponse(
+                        call: Call,
+                        response: Response,
+                    ) {
+                        if (continuation.isActive) {
+                            continuation.resume(response)
+                        } else {
+                            response.close()
+                        }
+                    }
+                },
+            )
+        }
+}
