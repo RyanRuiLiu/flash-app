@@ -3,7 +3,9 @@ package com.ryanliu.flash.shower.data
 import com.ryanliu.flash.shower.data.source.local.ShowerLocalDataSource
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -22,7 +24,7 @@ class ShowerRepositoryImpl
         private val hasCompletedLiveRefreshState = MutableStateFlow(false)
         private val isLiveRefreshInFlightState = MutableStateFlow(false)
         private val liveRefreshFailedState = MutableStateFlow(false)
-        private val liveRefreshErrorMessageState = MutableStateFlow<String?>(null)
+        private val liveRefreshErrorsFlow = MutableSharedFlow<String>(extraBufferCapacity = 1)
 
         override val preferences: StateFlow<ShowerPreferences> = localDataSource.preferences
 
@@ -47,8 +49,7 @@ class ShowerRepositoryImpl
 
         override val liveRefreshFailed: StateFlow<Boolean> = liveRefreshFailedState.asStateFlow()
 
-        override val liveRefreshErrorMessage: StateFlow<String?> =
-            liveRefreshErrorMessageState.asStateFlow()
+        override val liveRefreshErrors: SharedFlow<String> = liveRefreshErrorsFlow
 
         override suspend fun setEnabled(enabled: Boolean) {
             localDataSource.setEnabled(enabled)
@@ -94,11 +95,10 @@ class ShowerRepositoryImpl
         ) {
             if (result.isSuccess) {
                 liveRefreshFailedState.value = false
-                liveRefreshErrorMessageState.value = null
             } else {
                 liveRefreshFailedState.value = true
-                if (errorMessage != null) {
-                    liveRefreshErrorMessageState.value = errorMessage
+                if (!errorMessage.isNullOrBlank()) {
+                    liveRefreshErrorsFlow.tryEmit(errorMessage.trim())
                 }
             }
         }

@@ -66,7 +66,6 @@ internal fun ShowerDoorProgressRing(
     isMine: Boolean,
     showIndeterminate: Boolean,
     doorNumberColor: Color,
-    clickEnabled: Boolean,
     contentDescription: String,
     onClick: () -> Unit,
 ) {
@@ -92,7 +91,6 @@ internal fun ShowerDoorProgressRing(
         ShowerDoorNumberOverlay(
             doorNo = doorNo,
             doorNumberColor = animated.doorNumberColor,
-            clickEnabled = clickEnabled,
             contentDescription = contentDescription,
             onClick = onClick,
         )
@@ -296,7 +294,6 @@ private fun DrawScope.drawProgressArc(
 private fun ShowerDoorNumberOverlay(
     doorNo: Int,
     doorNumberColor: Color,
-    clickEnabled: Boolean,
     contentDescription: String,
     onClick: () -> Unit,
 ) {
@@ -318,7 +315,6 @@ private fun ShowerDoorNumberOverlay(
                 .clip(CircleShape)
                 .semantics { this.contentDescription = contentDescription }
                 .clickable(
-                    enabled = clickEnabled,
                     interactionSource = interactionSource,
                     indication = ripple(bounded = true),
                     onClick = onClick,

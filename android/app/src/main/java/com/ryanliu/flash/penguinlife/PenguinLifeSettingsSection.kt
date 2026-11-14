@@ -26,7 +26,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
@@ -44,7 +43,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ryanliu.flash.ui.theme.Tokens
+import com.ryanliu.flash.ui.theme.flashSwitchColors
 import kotlinx.coroutines.launch
 
 private const val PHONE_LENGTH_MAX = 11
@@ -56,7 +57,7 @@ private const val PHONE_LENGTH_MAX = 11
 @Composable
 fun PenguinLifeSettingsSection() {
     val viewModel: PenguinLifeSettingsViewModel = hiltViewModel()
-    val uiState by viewModel.uiState.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     LaunchedEffect(uiState.userMessage) {
@@ -133,13 +134,14 @@ private fun PenguinLifeLoggedInRow(
                 viewModel.showMessage("已复制")
             },
     )
-    val usePoints by viewModel.usePointsDiscount.collectAsState()
+    val usePoints by viewModel.usePointsDiscount.collectAsStateWithLifecycle()
     ListItem(
         headlineContent = { Text(text = "使用积分抵扣") },
         trailingContent = {
             Switch(
                 checked = usePoints,
                 onCheckedChange = { viewModel.setUsePointsDiscount(it) },
+                colors = flashSwitchColors(),
             )
         },
     )

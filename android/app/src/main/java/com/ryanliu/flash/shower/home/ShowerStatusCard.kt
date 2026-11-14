@@ -30,6 +30,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ryanliu.flash.shower.data.ShowerDoor
 import com.ryanliu.flash.ui.component.FlashElevatedCard
 import com.ryanliu.flash.ui.component.FlashShimmerBlock
+import com.ryanliu.flash.ui.theme.Tokens
 import kotlin.math.floor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.asFlow
@@ -39,10 +40,7 @@ private const val TICK_INTERVAL_MS = 1_000L
 private const val MILLIS_PER_SECOND = 1000.0
 private const val DOOR_CONTENT_SLOT_HEIGHT_DP = 40
 private const val LEGEND_DOT_SIZE_DP = 8
-private const val LEGEND_ITEM_GAP_DP = 8
 private const val LEGEND_DOT_LABEL_GAP_DP = 2
-private const val LEGEND_GRID_GAP_DP = 8
-private const val DOOR_GRID_GAP_DP = 6
 
 /** 浴室状态主页卡（纯展示 + 圆环点击；刷新由协调器编排）。 */
 @Composable
@@ -78,11 +76,9 @@ fun ShowerStatusCard(
         viewModel.refresh()
     }
 
-    LaunchedEffect(repository.liveRefreshErrorMessage) {
-        repository.liveRefreshErrorMessage.collect { text ->
-            text?.let { message ->
-                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-            }
+    LaunchedEffect(repository.liveRefreshErrors) {
+        repository.liveRefreshErrors.collect { message ->
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
         }
     }
     LaunchedEffect(viewModel.messageBus) {
@@ -92,7 +88,12 @@ fun ShowerStatusCard(
     }
 
     FlashElevatedCard(modifier = modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(Tokens.SpacingLarge),
+        ) {
             ShowerStatusLegend()
             ShowerStatusContentSlot(
                 displayPhase = displayPhase,
@@ -101,7 +102,6 @@ fun ShowerStatusCard(
                 studentId = credentials.studentId.trim(),
                 isCommandInFlight = isCommandInFlight,
                 pendingDoorNo = pendingDoorNo,
-                clickEnabled = true,
                 onDoorClick = viewModel.commandCoordinator::onDoorClick,
             )
         }
@@ -116,7 +116,6 @@ private fun ShowerStatusContentSlot(
     studentId: String,
     isCommandInFlight: Boolean,
     pendingDoorNo: Int?,
-    clickEnabled: Boolean,
     onDoorClick: (ShowerDoor) -> Unit,
 ) {
     Box(
@@ -150,7 +149,6 @@ private fun ShowerStatusContentSlot(
                     studentId = studentId,
                     isCommandInFlight = isCommandInFlight,
                     pendingDoorNo = pendingDoorNo,
-                    clickEnabled = clickEnabled,
                     onDoorClick = onDoorClick,
                 )
             }
@@ -164,9 +162,9 @@ private fun ShowerStatusLegend() {
         modifier =
             Modifier
                 .fillMaxWidth()
-                .padding(bottom = LEGEND_GRID_GAP_DP.dp),
+                .padding(bottom = Tokens.SpacingXSmall),
         horizontalArrangement =
-            Arrangement.spacedBy(LEGEND_ITEM_GAP_DP.dp, Alignment.CenterHorizontally),
+            Arrangement.spacedBy(Tokens.SpacingXSmall, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ShowerDoorStatePresentation.legendStates.forEach { state ->
@@ -196,7 +194,6 @@ private fun ShowerDoorGrid(
     studentId: String,
     isCommandInFlight: Boolean,
     pendingDoorNo: Int?,
-    clickEnabled: Boolean,
     onDoorClick: (ShowerDoor) -> Unit,
 ) {
     var tickEpoch by remember { mutableLongStateOf(0L) }
@@ -212,7 +209,7 @@ private fun ShowerDoorGrid(
         }
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(DOOR_GRID_GAP_DP.dp),
+        horizontalArrangement = Arrangement.spacedBy(Tokens.QuickGridSpacing),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         doors.forEach { door ->
@@ -222,7 +219,6 @@ private fun ShowerDoorGrid(
                 studentId = studentId,
                 isCommandInFlight = isCommandInFlight,
                 pendingDoorNo = pendingDoorNo,
-                clickEnabled = clickEnabled,
                 onClick = { onDoorClick(door) },
                 modifier = Modifier.weight(1f),
             )
@@ -237,7 +233,6 @@ private fun ShowerDoorCell(
     studentId: String,
     isCommandInFlight: Boolean,
     pendingDoorNo: Int?,
-    clickEnabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -281,7 +276,6 @@ private fun ShowerDoorCell(
             isMine = isMine,
             showIndeterminate = isCommandInFlight && pendingDoorNo == door.doorNo,
             doorNumberColor = doorNumberColor,
-            clickEnabled = clickEnabled,
             contentDescription = cellContentDescription,
             onClick = onClick,
         )

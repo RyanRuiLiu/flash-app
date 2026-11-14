@@ -1,5 +1,6 @@
 package com.ryanliu.flash.shower.data
 
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /** 浴室状态模块内偏好、账密与实时喷头 SSOT 的唯一仓库入口。 */
@@ -34,8 +35,8 @@ interface ShowerRepository {
     /** 最近一次 bootstrap 刷新是否失败。 */
     val liveRefreshFailed: StateFlow<Boolean>
 
-    /** bootstrap 失败用户文案。 */
-    val liveRefreshErrorMessage: StateFlow<String?>
+    /** bootstrap 失败的一次性用户文案流（Toast 通道，不回放）。 */
+    val liveRefreshErrors: SharedFlow<String>
 
     suspend fun setEnabled(enabled: Boolean)
 

@@ -26,6 +26,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ryanliu.flash.ui.theme.Tokens
+import com.ryanliu.flash.ui.theme.flashSwitchColors
 
 /** 浴室状态设置分区：启用开关 + 账密三字段 + 清除本地凭据。 */
 @Composable
@@ -60,6 +61,7 @@ fun ShowerSettingsSection(
                     onCheckedChange = {
                         viewModel.onAction(ShowerSettingsAction.EnabledChange(it))
                     },
+                    colors = flashSwitchColors(),
                 )
             },
         )

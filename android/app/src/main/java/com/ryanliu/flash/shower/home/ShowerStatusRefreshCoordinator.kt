@@ -124,7 +124,7 @@ class ShowerStatusRefreshCoordinator
                 result.exceptionOrNull()?.let { error ->
                     repository.applyLiveRefreshOutcome(
                         result = result,
-                        errorMessage = failureToastText(error),
+                        errorMessage = showerFailureMessage(error),
                     )
                 }
                 result
@@ -132,10 +132,6 @@ class ShowerStatusRefreshCoordinator
                 repository.setLiveRefreshInFlight(inFlight = false)
             }
         }
-
-        private fun failureToastText(error: Throwable): String =
-            error.message?.takeIf { text -> text.isNotBlank() }
-                ?: ShowerApiConfig.NETWORK_FAILURE_MESSAGE
 
         private suspend fun claimSharedRefresh(): SharedRefreshClaim {
             mutex.withLock {

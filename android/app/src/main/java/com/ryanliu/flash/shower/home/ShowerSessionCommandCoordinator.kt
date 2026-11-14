@@ -123,7 +123,7 @@ class ShowerSessionCommandCoordinator
                     )
                 },
                 onFailure = { error ->
-                    messageBus.post(failureToastText(error))
+                    messageBus.post(showerFailureMessage(error))
                 },
             )
         }
@@ -131,9 +131,5 @@ class ShowerSessionCommandCoordinator
         private companion object {
             const val UNCONFIGURED_TOAST = "请先在设置中填写账密"
             const val FALLBACK_OK = "操作成功"
-
-            fun failureToastText(error: Throwable): String =
-                error.message?.takeIf { text -> text.isNotBlank() }
-                    ?: ShowerApiConfig.NETWORK_FAILURE_MESSAGE
         }
     }

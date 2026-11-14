@@ -39,6 +39,12 @@ internal object Tokens {
     /** 设备格网格横向间距。 */
     val QuickGridSpacing: Dp = 6.dp
 
+    /** 设备格图标尺寸（设备控制卡、洗衣机卡）。 */
+    val QuickCellIconSize: Dp = 20.dp
+
+    /** 设备格进行中指示环粗细。 */
+    val QuickCellProgressStroke: Dp = 2.dp
+
     /** 指标加载扫光条尺寸与圆角。 */
     val ShimmerBarWidth: Dp = 36.dp
     val ShimmerBarHeight: Dp = 12.dp
