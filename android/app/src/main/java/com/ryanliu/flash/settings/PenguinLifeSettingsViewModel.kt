@@ -2,6 +2,7 @@ package com.ryanliu.flash.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ryanliu.flash.penguinlife.remote.penguinLifeUserMessage
 import com.ryanliu.flash.penguinlife.session.PenguinLifeSession
 import com.ryanliu.flash.penguinlife.session.PenguinLifeSessionHolder
 import com.ryanliu.flash.penguinlife.session.PenguinLifeSessionRepository
@@ -18,9 +19,12 @@ import kotlinx.coroutines.launch
 data class PenguinLifeSettingsUiState(
     val session: PenguinLifeSession = PenguinLifeSession(),
     val sendCodeCooldownSeconds: Int = 0,
-    val isLoading: Boolean = false,
+    val isSendingCode: Boolean = false,
+    val isLoggingIn: Boolean = false,
+    val isImporting: Boolean = false,
     val userMessage: String? = null,
     val isLogoutConfirmVisible: Boolean = false,
+    val lastToken: String = "",
 ) {
     val isLoggedIn: Boolean
         get() = session.isLoggedIn
@@ -28,7 +32,7 @@ data class PenguinLifeSettingsUiState(
 
 /**
  * 设置页胖乖生活分区：仅读本地会话，进入页面零网络请求；
- * 网络只发生在用户主动操作（登录 / Token 导入 / 退出登录）时。
+ * 每个异步操作只作用于自己的控件，互不阻塞。
  */
 @HiltViewModel
 class PenguinLifeSettingsViewModel
@@ -43,41 +47,41 @@ class PenguinLifeSettingsViewModel
 
         private var cooldownJob: Job? = null
 
-        /**
-         * 发送登录验证码并开始 60 秒冷却。
-         */
+        /** 发送登录验证码并开始 60 秒冷却；仅作用于发送按钮。 */
         fun sendLoginCode(phone: String) {
             if (phone.isBlank()) {
-                _uiState.update { it.copy(userMessage = "请输入手机号") }
+                showMessage("请输入手机号")
                 return
             }
             viewModelScope.launch {
-                setLoading(true)
+                _uiState.update { it.copy(isSendingCode = true) }
                 sessionRepository
                     .sendLoginCode(phone)
                     .fold(
                         onSuccess = { startCooldown() },
                         onFailure = { error ->
-                            _uiState.update { it.copy(userMessage = error.userFacingMessage()) }
+                            _uiState.update {
+                                it.copy(
+                                    userMessage = error.penguinLifeUserMessage(),
+                                )
+                            }
                         },
                     )
-                setLoading(false)
+                _uiState.update { it.copy(isSendingCode = false) }
             }
         }
 
-        /**
-         * 短信验证码登录；成功后同步本地会话状态。
-         */
+        /** 短信验证码登录；成功后同步本地会话状态。 */
         fun login(
             phone: String,
             verify: String,
         ) {
             if (phone.isBlank() || verify.isBlank()) {
-                _uiState.update { it.copy(userMessage = "请输入手机号与验证码") }
+                showMessage("请输入手机号与验证码")
                 return
             }
             viewModelScope.launch {
-                setLoading(true)
+                _uiState.update { it.copy(isLoggingIn = true) }
                 sessionRepository
                     .login(phone, verify)
                     .fold(
@@ -85,23 +89,25 @@ class PenguinLifeSettingsViewModel
                             _uiState.update { it.copy(session = sessionHolder.session) }
                         },
                         onFailure = { error ->
-                            _uiState.update { it.copy(userMessage = error.userFacingMessage()) }
+                            _uiState.update {
+                                it.copy(
+                                    userMessage = error.penguinLifeUserMessage(),
+                                )
+                            }
                         },
                     )
-                setLoading(false)
+                _uiState.update { it.copy(isLoggingIn = false) }
             }
         }
 
-        /**
-         * 导入既有 token 登录；成功后同步本地会话状态。
-         */
+        /** 导入既有 token 登录；成功后同步本地会话状态。 */
         fun importToken(token: String) {
             if (token.isBlank()) {
-                _uiState.update { it.copy(userMessage = "请输入 Token") }
+                showMessage("请输入 Token")
                 return
             }
             viewModelScope.launch {
-                setLoading(true)
+                _uiState.update { it.copy(isImporting = true) }
                 sessionRepository
                     .importSession(token.trim())
                     .fold(
@@ -109,10 +115,14 @@ class PenguinLifeSettingsViewModel
                             _uiState.update { it.copy(session = sessionHolder.session) }
                         },
                         onFailure = { error ->
-                            _uiState.update { it.copy(userMessage = error.userFacingMessage()) }
+                            _uiState.update {
+                                it.copy(
+                                    userMessage = error.penguinLifeUserMessage(),
+                                )
+                            }
                         },
                     )
-                setLoading(false)
+                _uiState.update { it.copy(isImporting = false) }
             }
         }
 
@@ -126,7 +136,7 @@ class PenguinLifeSettingsViewModel
             _uiState.update { it.copy(isLogoutConfirmVisible = false) }
         }
 
-        /** 确认：注销服务端会话并清除本地。 */
+        /** 确认：注销服务端会话并清除本地；token 已作废，不保留。 */
         fun confirmLogout() {
             viewModelScope.launch {
                 val releaseFailed = sessionRepository.logout().isFailure
@@ -137,11 +147,16 @@ class PenguinLifeSettingsViewModel
             }
         }
 
-        /** 确认：仅清除本地登录信息。 */
+        /** 确认：仅清除本地登录信息；服务端 token 仍有效，保留供 Token 登录预填。 */
         fun confirmClearLocalSession() {
             viewModelScope.launch {
+                val token = _uiState.value.session.token
                 sessionRepository.clearLocalSession()
-                _uiState.value = PenguinLifeSettingsUiState(userMessage = "已清除本地登录信息")
+                _uiState.value =
+                    PenguinLifeSettingsUiState(
+                        lastToken = token,
+                        userMessage = "已清除本地登录信息",
+                    )
             }
         }
 
@@ -149,7 +164,7 @@ class PenguinLifeSettingsViewModel
             _uiState.update { it.copy(userMessage = null) }
         }
 
-        /** 复制成功等瞬时提示，复用 Snackbar 通道。 */
+        /** 复制成功等瞬时提示，复用 Toast 通道。 */
         fun showMessage(message: String) {
             _uiState.update { it.copy(userMessage = message) }
         }
@@ -166,10 +181,6 @@ class PenguinLifeSettingsViewModel
                 }
         }
 
-        private fun setLoading(isLoading: Boolean) {
-            _uiState.update { it.copy(isLoading = isLoading) }
-        }
-
         private companion object {
             const val COOLDOWN_SECONDS = 60
             const val COOLDOWN_TICK_MILLIS = 1_000L
@@ -181,11 +192,3 @@ private fun MutableStateFlow<PenguinLifeSettingsUiState>.update(
 ) {
     value = transform(value)
 }
-
-private fun Throwable.userFacingMessage(): String =
-    when (this) {
-        is com.ryanliu.flash.penguinlife.remote.PenguinLifeError.NotLoggedIn -> "登录已失效，请重新登录"
-        is com.ryanliu.flash.penguinlife.remote.PenguinLifeError.InvalidSmsCode -> "验证码错误"
-        is com.ryanliu.flash.penguinlife.remote.PenguinLifeError.Business -> message ?: "操作失败"
-        else -> "网络异常"
-    }
