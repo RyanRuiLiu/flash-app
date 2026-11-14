@@ -52,6 +52,7 @@ class PenguinLifeSettingsViewModel
                 return
             }
             viewModelScope.launch {
+                setLoading(true)
                 sessionRepository
                     .sendLoginCode(phone)
                     .fold(
@@ -60,6 +61,7 @@ class PenguinLifeSettingsViewModel
                             _uiState.update { it.copy(userMessage = error.userFacingMessage()) }
                         },
                     )
+                setLoading(false)
             }
         }
 
