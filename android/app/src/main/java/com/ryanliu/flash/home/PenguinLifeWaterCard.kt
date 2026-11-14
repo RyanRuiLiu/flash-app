@@ -1,6 +1,7 @@
 package com.ryanliu.flash.home
 
 import android.widget.Toast
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -42,6 +43,7 @@ fun PenguinLifeWaterCard(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
+    val darkTheme = isSystemInDarkTheme()
 
     LaunchedEffect(uiState.isLoggedIn) {
         viewModel.refreshOnEntry()
@@ -52,7 +54,19 @@ fun PenguinLifeWaterCard(
         }
     }
 
-    Card(modifier = modifier.fillMaxWidth()) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        colors =
+            androidx.compose.material3.CardDefaults.cardColors(
+                // 卡片容器比页面底亮一档：浅色=白（surfaceContainerLowest），深色=surfaceContainer（对齐参考公式）
+                containerColor =
+                    if (darkTheme) {
+                        MaterialTheme.colorScheme.surfaceContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLowest
+                    },
+            ),
+    ) {
         Column(modifier = Modifier.padding(Tokens.SpacingLarge)) {
             if (!uiState.isLoggedIn) {
                 Text(
