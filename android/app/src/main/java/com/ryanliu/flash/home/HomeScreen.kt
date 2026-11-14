@@ -34,6 +34,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.ryanliu.flash.R
 import com.ryanliu.flash.penguinlife.PenguinLifeBalanceCard
 import com.ryanliu.flash.penguinlife.PenguinLifeBalanceCardViewModel
+import com.ryanliu.flash.penguinlife.PenguinLifeDeviceControlCard
 import com.ryanliu.flash.penguinlife.PenguinLifeWaterCard
 import com.ryanliu.flash.penguinlife.PenguinLifeWaterCardViewModel
 import com.ryanliu.flash.ui.theme.Tokens
@@ -101,6 +102,7 @@ private fun HomePullToRefreshContent(
         ) {
             item { PenguinLifeBalanceCard() }
             item { PenguinLifeWaterCard() }
+            item { PenguinLifeDeviceControlCard() }
         }
         if (showPullIndicator) {
             PullToRefreshDefaults.Indicator(

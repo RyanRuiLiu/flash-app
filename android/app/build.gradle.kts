@@ -65,6 +65,17 @@ android {
         compose = true
         buildConfig = true
     }
+
+    lint {
+        warningsAsErrors = true
+    }
+}
+
+// Kotlin 警告即错误（AGP 内置 Kotlin 的官方 compilerOptions DSL）
+kotlin {
+    compilerOptions {
+        allWarningsAsErrors = true
+    }
 }
 
 dependencies {

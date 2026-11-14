@@ -186,14 +186,9 @@ internal suspend fun runDispenseAdmission(
         if (!snapshot.isWaterDispenser()) {
             throw PenguinLifeAdmissionBlockedException(UNSUPPORTED_DEVICE_TYPE)
         }
-        when (val route = snapshot.resolveGoodsRoute()) {
-            is PenguinLifeDeviceGoodsRoute.BlockedTip -> {
-                throw PenguinLifeAdmissionBlockedException(route.message)
-            }
-
-            PenguinLifeDeviceGoodsRoute.Available -> {
-                Unit
-            }
+        val route = snapshot.resolveGoodsRoute()
+        if (route is PenguinLifeDeviceGoodsRoute.BlockedTip) {
+            throw PenguinLifeAdmissionBlockedException(route.message)
         }
         val identity = validateAfterPaymentIdentity(snapshot).getOrThrow()
         val sku = deviceRepository.fetchWaterSku(device.goodsId).getOrThrow()
