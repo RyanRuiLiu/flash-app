@@ -44,7 +44,10 @@ import com.ryanliu.flash.ui.theme.Tokens
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(onNavigateToSettings: () -> Unit) {
+fun HomeScreen(
+    onNavigateToSettings: () -> Unit,
+    onOpenWasher: (goodsId: String, deviceName: String) -> Unit,
+) {
     val balanceViewModel: PenguinLifeBalanceCardViewModel = hiltViewModel()
     val waterViewModel: PenguinLifeWaterCardViewModel = hiltViewModel()
 
@@ -68,6 +71,7 @@ fun HomeScreen(onNavigateToSettings: () -> Unit) {
             waterViewModel.refreshOnEntry()
         }
         HomePullToRefreshContent(
+            onOpenWasher = onOpenWasher,
             onRefresh = {
                 balanceViewModel.refreshOnEntry()
                 waterViewModel.refreshOnEntry()
@@ -81,6 +85,7 @@ fun HomeScreen(onNavigateToSettings: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HomePullToRefreshContent(
+    onOpenWasher: (goodsId: String, deviceName: String) -> Unit,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -103,6 +108,11 @@ private fun HomePullToRefreshContent(
             item { PenguinLifeBalanceCard() }
             item { PenguinLifeWaterCard() }
             item { PenguinLifeDeviceControlCard() }
+            item {
+                com.ryanliu.flash.penguinlife.washer.PenguinLifeWasherCard(
+                    onOpenDevice = onOpenWasher,
+                )
+            }
         }
         if (showPullIndicator) {
             PullToRefreshDefaults.Indicator(

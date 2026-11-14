@@ -133,4 +133,89 @@ interface PenguinLifeApiService {
     suspend fun orderSync(
         @retrofit2.http.FieldMap fields: Map<String, String>,
     ): PenguinLifeApiEnvelope
+
+    @retrofit2.http.FormUrlEncoded
+    @retrofit2.http.POST(PenguinLifeApiConfig.PATH_GOODS_ATTACH_LIST_V3)
+    suspend fun goodsAttachListV3(
+        @retrofit2.http.FieldMap fields: Map<String, String>,
+    ): PenguinLifeApiEnvelope
+
+    @retrofit2.http.FormUrlEncoded
+    @retrofit2.http.POST(PenguinLifeApiConfig.PATH_TRADE_PREVIEW_V4)
+    suspend fun tradePreviewV4(
+        @retrofit2.http.FieldMap fields: Map<String, String>,
+    ): PenguinLifeApiEnvelope
+
+    @retrofit2.http.FormUrlEncoded
+    @retrofit2.http.POST(PenguinLifeApiConfig.PATH_TRADE_CREATE)
+    suspend fun tradeCreate(
+        @retrofit2.http.FieldMap fields: Map<String, String>,
+        @retrofit2.http.Tag risk: PenguinLifeOrderRisk,
+    ): PenguinLifeApiEnvelope
+
+    @retrofit2.http.FormUrlEncoded
+    @retrofit2.http.POST(PenguinLifeApiConfig.PATH_PAY_CHANNEL_PREPAY)
+    suspend fun payChannelPrePay(
+        @retrofit2.http.FieldMap fields: Map<String, String>,
+    ): PenguinLifeApiEnvelope
+
+    @retrofit2.http.FormUrlEncoded
+    @retrofit2.http.POST(PenguinLifeApiConfig.PATH_PAY_CHANNEL_AGAIN_PAY)
+    suspend fun payChannelAgainPay(
+        @retrofit2.http.FieldMap fields: Map<String, String>,
+    ): PenguinLifeApiEnvelope
+
+    @retrofit2.http.FormUrlEncoded
+    @retrofit2.http.POST(PenguinLifeApiConfig.PATH_PAY_UNIFY_PREPAY)
+    suspend fun payUnifyPrepay(
+        @retrofit2.http.FieldMap fields: Map<String, String>,
+    ): PenguinLifeApiEnvelope
+
+    @retrofit2.http.FormUrlEncoded
+    @retrofit2.http.POST(PenguinLifeApiConfig.PATH_ORDER_PAY_STATUS)
+    suspend fun orderPayStatus(
+        @retrofit2.http.FieldMap fields: Map<String, String>,
+    ): PenguinLifeApiEnvelope
+
+    @retrofit2.http.FormUrlEncoded
+    @retrofit2.http.POST(PenguinLifeApiConfig.PATH_MACHINE_SYNC)
+    suspend fun machineSync(
+        @retrofit2.http.FieldMap fields: Map<String, String>,
+    ): PenguinLifeApiEnvelope
+
+    @retrofit2.http.FormUrlEncoded
+    @retrofit2.http.POST(PenguinLifeApiConfig.PATH_MACHINE_DEVICE_IS_START)
+    suspend fun machineDeviceIsStart(
+        @retrofit2.http.FieldMap fields: Map<String, String>,
+    ): PenguinLifeApiEnvelope
+
+    @retrofit2.http.FormUrlEncoded
+    @retrofit2.http.POST(PenguinLifeApiConfig.PATH_COMBINE_DETAIL)
+    suspend fun tradeCombineDetail(
+        @retrofit2.http.FieldMap fields: Map<String, String>,
+    ): PenguinLifeApiEnvelope
+
+    @retrofit2.http.FormUrlEncoded
+    @retrofit2.http.POST(PenguinLifeApiConfig.PATH_TRADE_COMBINE_CANCEL)
+    suspend fun tradeCombineCancel(
+        @retrofit2.http.FieldMap fields: Map<String, String>,
+    ): PenguinLifeApiEnvelope
+
+    @retrofit2.http.FormUrlEncoded
+    @retrofit2.http.POST(PenguinLifeApiConfig.PATH_ORDER_CANCEL)
+    suspend fun orderCancel(
+        @retrofit2.http.FieldMap fields: Map<String, String>,
+    ): PenguinLifeApiEnvelope
+
+    @retrofit2.http.FormUrlEncoded
+    @retrofit2.http.POST(PenguinLifeApiConfig.PATH_TRADE_CHECK_DEVICE_STATUS)
+    suspend fun tradeCheckDeviceStatus(
+        @retrofit2.http.FieldMap fields: Map<String, String>,
+    ): PenguinLifeApiEnvelope
+
+    @retrofit2.http.FormUrlEncoded
+    @retrofit2.http.POST(PenguinLifeApiConfig.PATH_TRADE_DEVICE_FIND_FAULT)
+    suspend fun tradeDeviceFindFault(
+        @retrofit2.http.FieldMap fields: Map<String, String>,
+    ): PenguinLifeApiEnvelope
 }

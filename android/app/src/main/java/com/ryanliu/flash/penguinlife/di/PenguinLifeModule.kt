@@ -243,5 +243,28 @@ internal object PenguinLifeDataModule {
             scope = scope,
         )
 
+    @Provides
+    @Singleton
+    fun provideWasherLastSkuStore(
+        @PenguinLifeDataStore dataStore:
+            androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>,
+    ): com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherLastSkuStore =
+        com.ryanliu.flash.penguinlife.data.washer
+            .PenguinLifeWasherLastSkuStoreImpl(dataStore)
+
+    @Provides
+    @Singleton
+    fun provideWasherOrderRepository(
+        remote: PenguinLifeRemoteDataSource,
+    ): com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherOrderRepository =
+        com.ryanliu.flash.penguinlife.data.washer
+            .PenguinLifeWasherOrderRepositoryImpl(remote)
+
+    @Provides
+    @Singleton
+    fun provideWasherPaymentGateway(
+        alipayGateway: com.ryanliu.flash.penguinlife.payment.PenguinLifeAlipayGateway,
+    ): com.ryanliu.flash.penguinlife.payment.PenguinLifeWasherPaymentGateway = alipayGateway
+
     private const val DATASTORE_FILE_NAME = "penguin_life"
 }

@@ -8,7 +8,9 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import com.ryanliu.flash.home.HomeScreen
+import com.ryanliu.flash.penguinlife.washer.PenguinLifeWasherScreen
 import com.ryanliu.flash.settings.SettingsScreen
 import kotlinx.serialization.Serializable
 
@@ -23,6 +25,15 @@ data object Home
  */
 @Serializable
 data object Settings
+
+/**
+ * 洗衣机详情页目的地。
+ */
+@Serializable
+data class Washer(
+    val goodsId: String,
+    val deviceName: String,
+)
 
 /**
  * 仅当当前目的地生命周期处于 RESUMED（转场已结束）时执行导航操作。
@@ -53,10 +64,21 @@ fun FlashNavHost() {
         composable<Home> {
             HomeScreen(
                 onNavigateToSettings = { navController.performIfResumed { navigate(Settings) } },
+                onOpenWasher = { goodsId, deviceName ->
+                    navController.performIfResumed { navigate(Washer(goodsId, deviceName)) }
+                },
             )
         }
         composable<Settings> {
             SettingsScreen(
+                onNavigateBack = { navController.performIfResumed { popBackStack() } },
+            )
+        }
+        composable<Washer> { entry ->
+            val route = entry.toRoute<Washer>()
+            PenguinLifeWasherScreen(
+                goodsId = route.goodsId,
+                deviceName = route.deviceName,
                 onNavigateBack = { navController.performIfResumed { popBackStack() } },
             )
         }

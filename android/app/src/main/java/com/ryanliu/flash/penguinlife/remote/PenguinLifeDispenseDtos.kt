@@ -33,7 +33,7 @@ internal object PenguinLifeFlexibleNullableStringSerializer : KSerializer<String
     }
 }
 
-/** `POST /goods/normal/details` 成功 `data`（仅保留个人出水流程使用的字段）。 */
+/** `POST /goods/normal/details` 成功 `data`（设备域共用）。 */
 @Serializable
 internal data class PenguinLifeGoodsDetailDto(
     val goodsId: Long,
@@ -42,21 +42,33 @@ internal data class PenguinLifeGoodsDetailDto(
     val orgId: Long? = null,
     val imei: String? = null,
     val shopId: String? = null,
+    val machineId: String? = null,
     val payment: String? = null,
     @Serializable(with = PenguinLifeFlexibleNullableStringSerializer::class)
     val deviceErrorCode: String? = null,
     val deviceErrorMsg: String? = null,
     val extAttr: String? = null,
     val supportAppUserFinish: Boolean = false,
+    val payTypes: List<Int>? = null,
+    val tradeMain: Int? = null,
+    val announcementContent: String? = null,
 )
 
-/** `POST /goods/normal/skus` 成功 `data[]` 单项（仅保留个人流程使用的字段）。 */
+/** `POST /goods/normal/skus` 成功 `data[]` 单项（设备域共用）。 */
 @Serializable
 internal data class PenguinLifeGoodsSkuDto(
     val skuId: Long,
     val name: String? = null,
     val feature: String? = null,
+    val price: String? = null,
+    val discountPrice: String? = null,
+    val vipDiscountPrice: String? = null,
+    val unit: String? = null,
     val extAttr: String? = null,
+    val attach: Int? = null,
+    val defaultModel: Boolean? = null,
+    val scanAvailable: Boolean? = null,
+    val stockState: Int? = null,
 )
 
 /** `POST /shop/outline/v2` 成功 `data`。 */

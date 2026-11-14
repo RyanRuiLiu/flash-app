@@ -1,5 +1,9 @@
 package com.ryanliu.flash.penguinlife.data
 
+import com.ryanliu.flash.penguinlife.data.PenguinLifeShopOutlineSnapshot
+import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherAttachItem
+import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherDevice
+import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherSku
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiConfig
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiEnvelope
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeError
@@ -8,10 +12,14 @@ import com.ryanliu.flash.penguinlife.remote.PenguinLifeGoodsSkuDto
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeJson
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeRemoteDataSource
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeShopOutlineDto
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherAttachItemDto
 import com.ryanliu.flash.penguinlife.remote.decodeData
+import com.ryanliu.flash.penguinlife.remote.toDomain
+import com.ryanliu.flash.penguinlife.remote.toWasherDevice
+import com.ryanliu.flash.penguinlife.remote.toWasherSku
 import kotlinx.serialization.builtins.ListSerializer
 
-/** 设备域仓库：details / skus / 店铺轮廓 / 准入检查 / 后付渠道。 */
+/** 设备域仓库：details / skus / 店铺轮廓 / 准入检查 / 后付渠道 / 洗衣机加载。 */
 class PenguinLifeDeviceRepository(
     private val remote: PenguinLifeRemoteDataSource,
 ) {
@@ -22,6 +30,48 @@ class PenguinLifeDeviceRepository(
             .mapCatching { envelope ->
                 envelope.requireSuccess()
                 envelope.decodeData<PenguinLifeGoodsDetailDto>().toGoodsDetailSnapshot()
+            }
+
+    /** 洗衣机设备快照（`goods/normal/details`，categoryCode=00）。 */
+    suspend fun fetchWasherDevice(goodsId: String): Result<PenguinLifeWasherDevice> =
+        remote
+            .goodsNormalDetails(mapOf(PenguinLifeApiConfig.FIELD_GOODS_ID to goodsId))
+            .mapCatching { envelope ->
+                envelope.requireSuccess()
+                envelope.decodeData<PenguinLifeGoodsDetailDto>().toWasherDevice()
+            }
+
+    /** 洗衣机 SKU 列表；列表为空按停用处理。 */
+    suspend fun fetchWasherSkus(goodsId: String): Result<List<PenguinLifeWasherSku>> =
+        remote
+            .goodsNormalSkus(mapOf(PenguinLifeApiConfig.FIELD_GOODS_ID to goodsId))
+            .mapCatching { envelope ->
+                val data = requireData(envelope)
+                val items =
+                    PenguinLifeJson.decodeFromJsonElement(
+                        ListSerializer(PenguinLifeGoodsSkuDto.serializer()),
+                        data,
+                    )
+                if (items.isEmpty()) {
+                    throw PenguinLifeError.Business(
+                        code = EMPTY_WASHER_SKUS_CODE,
+                        message = EMPTY_WASHER_SKUS_MSG,
+                    )
+                }
+                items.map { sku -> sku.toWasherSku() }
+            }
+
+    /** 附加商品列表（`goods/attachList/v3`）。 */
+    suspend fun fetchWasherAttachItems(goodsId: String): Result<List<PenguinLifeWasherAttachItem>> =
+        remote
+            .goodsAttachListV3(mapOf(PenguinLifeApiConfig.FIELD_GOODS_ID to goodsId))
+            .mapCatching { envelope ->
+                val data = requireData(envelope)
+                PenguinLifeJson
+                    .decodeFromJsonElement(
+                        ListSerializer(PenguinLifeWasherAttachItemDto.serializer()),
+                        data,
+                    ).map { item -> item.toDomain() }
             }
 
     /** 饮水 SKU 选型（`feature` 含「饮水」优先）；列表为空按停用处理。 */
@@ -115,6 +165,8 @@ class PenguinLifeDeviceRepository(
     private companion object {
         const val EMPTY_WATER_SKUS_CODE = 4111
         const val EMPTY_WATER_SKUS_MSG = "设备停用"
+        const val EMPTY_WASHER_SKUS_CODE = 4111
+        const val EMPTY_WASHER_SKUS_MSG = "设备停用"
     }
 }
 

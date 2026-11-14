@@ -1,0 +1,119 @@
+package com.ryanliu.flash.penguinlife.data.washer
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
+/**
+ * `order/list` 单项的弱 schema 解析视图（洗衣机待支付/运行订单共用）。
+ *
+ * 与 `PenguinLifeFieldMap` 同语义：null 与空串区分，嵌套 `tradeOrderItem` 白名单抽取。
+ */
+internal class PenguinLifeWasherOrderListItem(
+    val fields: Map<String, String?>,
+    val tradeOrderItems: List<Map<String, String?>>,
+) {
+    fun field(key: String): String? = fields[key]
+
+    fun intValue(key: String): Int? = fields[key]?.toIntOrNull()
+}
+
+/** 订单列表项的 goodsId 候选（`goodsId` 落在 `tradeOrderItem` 内）。 */
+internal data class PenguinLifeWasherGoodsPick(
+    val goodsId: String,
+)
+
+/** `order/list` 的 `data.list[]` 单项 → 弱 schema 视图；非对象丢弃。 */
+internal fun JsonObject.toWasherOrderListItem(): PenguinLifeWasherOrderListItem? {
+    val fields = entries.associate { (key, element) -> key to (element as? JsonPrimitive)?.content }
+    val items =
+        (this["tradeOrderItem"] as? JsonArray)
+            ?.mapNotNull { entry -> entry as? JsonObject }
+            ?.map { entry ->
+                entry.entries.associate { (key, element) ->
+                    key to
+                        (element as? JsonPrimitive)?.content
+                }
+            }.orEmpty()
+    return PenguinLifeWasherOrderListItem(fields = fields, tradeOrderItems = items)
+}
+
+/** 订单导航 id：`id` → `orderId` → `orderNo` 第一个非空。 */
+internal fun PenguinLifeWasherOrderListItem.navigationId(): String? =
+    listOf("id", "orderId", "orderNo").firstNotNullOfOrNull { key ->
+        field(key)?.takeIf { it.isNotBlank() }
+    }
+
+/** 订单项内全部 goodsId 候选。 */
+internal fun PenguinLifeWasherOrderListItem.goodsPicks(): List<PenguinLifeWasherGoodsPick> =
+    tradeOrderItems.mapNotNull { item ->
+        item["goodsId"]?.trim()?.takeIf { it.isNotBlank() }?.let { PenguinLifeWasherGoodsPick(it) }
+    }
+
+/** `order/list` 中的洗衣机待支付订单摘要。 */
+data class PenguinLifeWasherPendingOrder(
+    val orderId: String,
+    val orderNo: String,
+    val combineNo: String?,
+    val goodsId: String,
+    val machineName: String?,
+    val machineFunctionName: String?,
+)
+
+/**
+ * 从订单列表项映射当前设备的待支付订单；状态不是 0 或 goodsId 不匹配时返回 null。
+ */
+internal fun PenguinLifeWasherOrderListItem.toWasherPendingOrder(
+    goodsId: String,
+): PenguinLifeWasherPendingOrder? {
+    val orderId = navigationId()?.takeIf { it.isNotBlank() }
+    if (intValue("orderStatus") != PenguinLifeWasherOrderStatus.PENDING ||
+        orderId == null ||
+        goodsPicks().none { pick -> pick.goodsId == goodsId }
+    ) {
+        return null
+    }
+    return PenguinLifeWasherPendingOrder(
+        orderId = orderId,
+        orderNo = field("orderNo") ?: orderId,
+        combineNo = field("combineNo")?.takeIf { it.isNotBlank() },
+        goodsId = goodsId,
+        machineName = field("machineName"),
+        machineFunctionName = field("machineFunctionName"),
+    )
+}
+
+/** 服务端 `order/list` 中当前用户正在使用的洗衣机订单摘要。 */
+data class PenguinLifeWasherRunningOrder(
+    val goodsId: String,
+    val orderNo: String,
+    val orderId: String?,
+    val completeTimeEpochMs: Long?,
+    val faultSolution: String? = null,
+    val machineFunctionName: String?,
+    val markMinutes: Int?,
+    val payPrice: String?,
+)
+
+/** 从订单列表项映射正在使用的洗衣机订单；状态不是使用中或 goodsId 不匹配时返回 null。 */
+internal fun PenguinLifeWasherOrderListItem.toWasherRunningOrder(
+    goodsIds: Set<String>,
+): PenguinLifeWasherRunningOrder? {
+    val goodsId = goodsPicks().map { pick -> pick.goodsId }.firstOrNull { id -> id in goodsIds }
+    val orderId = navigationId()?.takeIf { it.isNotBlank() }
+    if (intValue("orderStatus") != PenguinLifeWasherOrderStatus.RUNNING ||
+        goodsId == null ||
+        orderId == null
+    ) {
+        return null
+    }
+    return PenguinLifeWasherRunningOrder(
+        goodsId = goodsId,
+        orderNo = field("orderNo") ?: orderId,
+        orderId = orderId,
+        completeTimeEpochMs = null,
+        machineFunctionName = field("machineFunctionName"),
+        markMinutes = intValue("markMinutes"),
+        payPrice = field("payPrice"),
+    )
+}

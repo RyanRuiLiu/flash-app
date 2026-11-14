@@ -98,6 +98,15 @@ internal object PenguinLifeApiConfig {
     const val FIELD_PROMOTIONS = "promotions"
     const val FIELD_MSG_ID = "msgId"
     const val FIELD_PAY_TYPE = "payType"
+    const val FIELD_COMBINE_NO = "combineNo"
+    const val FIELD_COMBINE_ORDER_STATUS = "combineOrderStatus"
+    const val FIELD_CONFIRM_SELECTED_STATUS = "confirmSelectedStatus"
+    const val FIELD_AGAIN_FLAG = "againFlag"
+    const val FIELD_HIT_AD = "hitAd"
+    const val FIELD_PAY_PRICE = "payPrice"
+    const val FIELD_FORBIDDEN_PROMOTIONS = "forbiddenPromotions"
+    const val FIELD_IS_AUTO_SELECT_PROMOTION = "isAutoSelectPromotion"
+    const val FIELD_ITEMS = "items"
 
     const val TEMPLATE_REG = "reg"
 

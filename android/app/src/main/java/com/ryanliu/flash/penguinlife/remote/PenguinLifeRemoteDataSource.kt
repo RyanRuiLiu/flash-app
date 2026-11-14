@@ -83,6 +83,51 @@ class PenguinLifeRemoteDataSource(
     suspend fun orderSync(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
         call { api.orderSync(withToken(fields)) }
 
+    suspend fun goodsAttachListV3(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
+        call { api.goodsAttachListV3(withToken(fields)) }
+
+    suspend fun tradePreviewV4(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
+        call { api.tradePreviewV4(withToken(fields)) }
+
+    suspend fun tradeCreate(
+        fields: Map<String, String>,
+        risk: PenguinLifeOrderRisk,
+    ): Result<PenguinLifeApiEnvelope> = call { api.tradeCreate(withToken(fields), risk) }
+
+    suspend fun payChannelPrePay(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
+        call { api.payChannelPrePay(withToken(fields)) }
+
+    suspend fun payChannelAgainPay(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
+        call { api.payChannelAgainPay(withToken(fields)) }
+
+    suspend fun payUnifyPrepay(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
+        call { api.payUnifyPrepay(withToken(fields)) }
+
+    suspend fun orderPayStatus(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
+        call { api.orderPayStatus(withToken(fields)) }
+
+    suspend fun machineSync(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
+        call { api.machineSync(withToken(fields)) }
+
+    suspend fun machineDeviceIsStart(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
+        call { api.machineDeviceIsStart(withToken(fields)) }
+
+    suspend fun tradeCombineDetail(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
+        call { api.tradeCombineDetail(withToken(fields)) }
+
+    suspend fun tradeCombineCancel(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
+        call { api.tradeCombineCancel(withToken(fields)) }
+
+    suspend fun orderCancel(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
+        call { api.orderCancel(withToken(fields)) }
+
+    suspend fun tradeCheckDeviceStatus(
+        fields: Map<String, String>,
+    ): Result<PenguinLifeApiEnvelope> = call { api.tradeCheckDeviceStatus(withToken(fields)) }
+
+    suspend fun tradeDeviceFindFault(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
+        call { api.tradeDeviceFindFault(withToken(fields)) }
+
     private suspend fun call(
         block: suspend () -> PenguinLifeApiEnvelope,
     ): Result<PenguinLifeApiEnvelope> =

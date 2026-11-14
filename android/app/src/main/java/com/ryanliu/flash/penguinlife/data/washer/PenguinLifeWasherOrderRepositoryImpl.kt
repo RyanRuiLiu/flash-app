@@ -1,0 +1,280 @@
+package com.ryanliu.flash.penguinlife.data.washer
+
+import com.ryanliu.flash.penguinlife.data.PenguinLifeShopOutlineSnapshot
+import com.ryanliu.flash.penguinlife.data.toShopOutlineSnapshot
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiConfig
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeOrderRisk
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeRemoteDataSource
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeShopOutlineDto
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherAttachItemDto
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherCombineDetailDto
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherCreateDto
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherHealthDto
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherOrderDto
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherPayChannelDto
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherPrePayDto
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherPreviewDto
+import com.ryanliu.flash.penguinlife.remote.toCombineDetail
+import com.ryanliu.flash.penguinlife.remote.toDomain
+import com.ryanliu.flash.penguinlife.remote.toHealth
+import com.ryanliu.flash.penguinlife.remote.toOrderSnapshot
+import com.ryanliu.flash.penguinlife.remote.toPayChannel
+import com.ryanliu.flash.penguinlife.remote.toPrePay
+import com.ryanliu.flash.penguinlife.remote.toWasherCreatedOrder
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.serialization.builtins.ListSerializer
+
+/** 洗衣机订单/支付 HTTP 命令。 */
+@Suppress("TooManyFunctions")
+@Singleton
+internal class PenguinLifeWasherOrderRepositoryImpl
+    @Inject
+    constructor(
+        private val remote: PenguinLifeRemoteDataSource,
+    ) : PenguinLifeWasherOrderRepository {
+        override suspend fun preview(
+            itemsJson: String,
+            isAutoSelectPromotion: String,
+            forbiddenPromotionsJson: String,
+        ): Result<PenguinLifeWasherPreview> =
+            remote
+                .tradePreviewV4(
+                    mapOf(
+                        PenguinLifeApiConfig.FIELD_PROMOTIONS to "[]",
+                        PenguinLifeApiConfig.FIELD_ITEMS to itemsJson,
+                        PenguinLifeApiConfig.FIELD_IS_AUTO_SELECT_PROMOTION to
+                            isAutoSelectPromotion,
+                        PenguinLifeApiConfig.FIELD_FORBIDDEN_PROMOTIONS to
+                            forbiddenPromotionsJson,
+                    ),
+                ).mapCatching { envelope ->
+                    envelope.requireSuccess()
+                    envelope.requireData(PenguinLifeWasherPreviewDto.serializer()).toDomain()
+                }
+
+        override suspend fun fetchPayChannels(
+            imei: String,
+            goodsId: String,
+            payPrice: String,
+            orgId: String,
+            combineOrderStatus: Boolean,
+        ): Result<List<PenguinLifeWasherPayChannel>> =
+            remote
+                .payChannelPrePay(
+                    mapOf(
+                        PenguinLifeApiConfig.FIELD_IMEI_LOWER to imei,
+                        PenguinLifeApiConfig.FIELD_GOODS_ID to goodsId,
+                        PenguinLifeApiConfig.FIELD_HIT_AD to "0",
+                        PenguinLifeApiConfig.FIELD_PAY_PRICE to payPrice,
+                        PenguinLifeApiConfig.FIELD_USE_TICKET to "0",
+                        PenguinLifeApiConfig.FIELD_SHOP_ID to orgId,
+                        PenguinLifeApiConfig.FIELD_COMBINE_ORDER_STATUS to
+                            combineOrderStatus.toString(),
+                        PenguinLifeApiConfig.FIELD_CONFIRM_SELECTED_STATUS to "false",
+                    ),
+                ).mapCatching { envelope ->
+                    envelope.requireSuccess()
+                    envelope
+                        .requireData(ListSerializer(PenguinLifeWasherPayChannelDto.serializer()))
+                        .map { channel -> channel.toPayChannel() }
+                }
+
+        override suspend fun fetchAgainPayChannels(
+            orderNo: String,
+            shopId: String,
+        ): Result<List<PenguinLifeWasherPayChannel>> =
+            remote
+                .payChannelAgainPay(
+                    mapOf(
+                        PenguinLifeApiConfig.FIELD_ORDER_NO to orderNo,
+                        PenguinLifeApiConfig.FIELD_CONFIRM_SELECTED_STATUS to "false",
+                        PenguinLifeApiConfig.FIELD_SHOP_ID to shopId,
+                    ),
+                ).mapCatching { envelope ->
+                    envelope.requireSuccess()
+                    envelope
+                        .requireData(ListSerializer(PenguinLifeWasherPayChannelDto.serializer()))
+                        .map { channel -> channel.toPayChannel() }
+                }
+
+        override suspend fun checkDevice(goodsId: String): Result<PenguinLifeWasherHealth> =
+            remote
+                .tradeCheckDeviceStatus(
+                    mapOf(PenguinLifeApiConfig.FIELD_GOODS_ID to goodsId),
+                ).mapCatching { envelope ->
+                    envelope.requireSuccess()
+                    envelope.requireData(PenguinLifeWasherHealthDto.serializer()).toHealth()
+                }
+
+        override suspend fun syncMachine(msgId: String): Result<Boolean> =
+            remote
+                .machineSync(
+                    mapOf(PenguinLifeApiConfig.FIELD_MSG_ID to msgId),
+                ).mapCatching { envelope ->
+                    envelope.requireSuccess()
+                    envelope.decodeBooleanData() ?: false
+                }
+
+        override suspend fun checkLocation(
+            imei: String,
+            orgId: String,
+        ): Result<Boolean> =
+            remote
+                .isCheckLocation(
+                    mapOf(
+                        PenguinLifeApiConfig.FIELD_CATEGORY_CODE to CATEGORY_CODE_WASHER,
+                        PenguinLifeApiConfig.FIELD_IMEI_LOWER to imei,
+                        PenguinLifeApiConfig.FIELD_ORG_ID to orgId,
+                    ),
+                ).mapCatching { envelope ->
+                    envelope.requireSuccess()
+                    envelope.decodeBooleanData() ?: false
+                }
+
+        override suspend fun createOrder(
+            imei: String,
+            categoryCode: String,
+            lat: String,
+            lng: String,
+            itemsJson: String,
+            promotionsJson: String,
+        ): Result<PenguinLifeWasherCreatedOrder> =
+            remote
+                .tradeCreate(
+                    fields =
+                        mapOf(
+                            PenguinLifeApiConfig.FIELD_PROMOTIONS to promotionsJson,
+                            PenguinLifeApiConfig.FIELD_ITEMS to itemsJson,
+                        ),
+                    risk =
+                        PenguinLifeOrderRisk(
+                            imei = imei,
+                            lat = lat,
+                            lng = lng,
+                            categoryCode = categoryCode,
+                        ),
+                ).mapCatching { envelope ->
+                    envelope.requireSuccess()
+                    envelope
+                        .requireData(
+                            PenguinLifeWasherCreateDto.serializer(),
+                        ).toWasherCreatedOrder()
+                }
+
+        override suspend fun prepay(
+            orderNo: String,
+            payType: String,
+            againFlag: String,
+        ): Result<PenguinLifeWasherPrePay> =
+            remote
+                .payUnifyPrepay(
+                    mapOf(
+                        PenguinLifeApiConfig.FIELD_ORDER_NO to orderNo,
+                        PenguinLifeApiConfig.FIELD_PAY_TYPE to payType,
+                        PenguinLifeApiConfig.FIELD_AGAIN_FLAG to againFlag,
+                    ),
+                ).mapCatching { envelope ->
+                    envelope.requireSuccess()
+                    envelope.requireData(PenguinLifeWasherPrePayDto.serializer()).toPrePay()
+                }
+
+        override suspend fun payStatus(
+            orderNo: String,
+            payType: String,
+        ): Result<Boolean> =
+            remote
+                .orderPayStatus(
+                    mapOf(
+                        PenguinLifeApiConfig.FIELD_ORDER_NO to orderNo,
+                        PenguinLifeApiConfig.FIELD_PAY_TYPE to payType,
+                    ),
+                ).mapCatching { envelope ->
+                    envelope.requireSuccess()
+                    envelope.decodeBooleanData() ?: false
+                }
+
+        override suspend fun deviceIsStart(orderNo: String): Result<Boolean> =
+            remote
+                .machineDeviceIsStart(
+                    mapOf(PenguinLifeApiConfig.FIELD_ORDER_NO to orderNo),
+                ).mapCatching { envelope ->
+                    envelope.requireSuccess()
+                    envelope.decodeBooleanData() ?: false
+                }
+
+        override suspend fun fetchOrderDetail(
+            orderId: String,
+        ): Result<PenguinLifeWasherOrderSnapshot> =
+            remote
+                .orderDetail(
+                    mapOf(PenguinLifeApiConfig.FIELD_ORDER_ID to orderId),
+                ).mapCatching { envelope ->
+                    envelope.requireSuccess()
+                    envelope.requireData(PenguinLifeWasherOrderDto.serializer()).toOrderSnapshot()
+                }
+
+        override suspend fun fetchShopOutline(
+            orgId: Long,
+            goodsId: String,
+        ): Result<PenguinLifeShopOutlineSnapshot> =
+            remote
+                .shopOutlineV2(
+                    mapOf(
+                        PenguinLifeApiConfig.FIELD_ORG_ID to orgId.toString(),
+                        PenguinLifeApiConfig.FIELD_GOODS_ID to goodsId,
+                    ),
+                ).mapCatching { envelope ->
+                    envelope.requireSuccess()
+                    envelope
+                        .requireData(
+                            PenguinLifeShopOutlineDto.serializer(),
+                        ).toShopOutlineSnapshot()
+                }
+
+        override suspend fun fetchCombineDetail(
+            combineNo: String,
+        ): Result<PenguinLifeWasherCombineDetail> =
+            remote
+                .tradeCombineDetail(
+                    mapOf(PenguinLifeApiConfig.FIELD_COMBINE_NO to combineNo),
+                ).mapCatching { envelope ->
+                    envelope.requireSuccess()
+                    envelope
+                        .requireData(
+                            PenguinLifeWasherCombineDetailDto.serializer(),
+                        ).toCombineDetail(combineNo)
+                }
+
+        override suspend fun fetchFaultSolution(orderNo: String): String? =
+            remote
+                .tradeDeviceFindFault(
+                    mapOf(PenguinLifeApiConfig.FIELD_ORDER_NO to orderNo),
+                ).mapCatching { envelope ->
+                    envelope.requireSuccess()
+                    envelope
+                        .requireData(PenguinLifeWasherDeviceFaultDto.serializer())
+                        .solution
+                        ?.takeIf { solution -> solution.isNotBlank() }
+                }.getOrNull()
+
+        override suspend fun cancelOrder(orderId: String): Result<Unit> =
+            remote
+                .orderCancel(
+                    mapOf(PenguinLifeApiConfig.FIELD_ORDER_ID to orderId),
+                ).mapCatching { envelope ->
+                    envelope.requireSuccess()
+                }
+
+        override suspend fun cancelCombine(combineNo: String): Result<Unit> =
+            remote
+                .tradeCombineCancel(
+                    mapOf(PenguinLifeApiConfig.FIELD_COMBINE_NO to combineNo),
+                ).mapCatching { envelope ->
+                    envelope.requireSuccess()
+                }
+
+        private companion object {
+            const val CATEGORY_CODE_WASHER = "00"
+        }
+    }
