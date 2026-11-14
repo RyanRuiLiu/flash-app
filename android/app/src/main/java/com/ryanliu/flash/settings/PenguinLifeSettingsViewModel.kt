@@ -100,6 +100,31 @@ class PenguinLifeSettingsViewModel
         }
 
         /**
+         * 导入既有 token 登录；成功后同步会话状态并拉取账户信息。
+         */
+        fun importToken(token: String) {
+            if (token.isBlank()) {
+                _uiState.update { it.copy(userMessage = "请输入 Token") }
+                return
+            }
+            viewModelScope.launch {
+                setLoading(true)
+                sessionRepository
+                    .importSession(token.trim())
+                    .fold(
+                        onSuccess = {
+                            _uiState.update { it.copy(session = sessionHolder.session) }
+                            refreshAccountInfo()
+                        },
+                        onFailure = { error ->
+                            _uiState.update { it.copy(userMessage = error.userFacingMessage()) }
+                        },
+                    )
+                setLoading(false)
+            }
+        }
+
+        /**
          * 退出登录。
          */
         fun logout() {

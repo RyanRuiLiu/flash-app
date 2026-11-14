@@ -17,6 +17,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -25,8 +28,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -34,8 +39,14 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.ryanliu.flash.R
 
+/** 登录方式：短信验证码 / Token 填充。 */
+private enum class LoginMethod {
+    SMS,
+    TOKEN,
+}
+
 /**
- * 设置页：配置平铺展示，含胖乖生活账户登录与状态分区。
+ * 设置页：配置平铺展示，含胖乖生活登录配置分区。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -90,69 +101,83 @@ private fun PenguinLifeSection(
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
     )
     if (uiState.isLoggedIn) {
-        PenguinLifeAccountRows(uiState = uiState)
-        Button(
-            onClick = viewModel::refreshAccountInfo,
-            enabled = !uiState.isLoading,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-        ) {
-            Text(text = if (uiState.isLoading) "刷新中…" else "刷新")
-        }
-        OutlinedButton(
-            onClick = viewModel::logout,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-        ) {
-            Text(text = "退出登录")
-        }
+        PenguinLifeLoggedInRow(uiState = uiState, onLogout = viewModel::logout)
     } else {
-        PenguinLifeLoginForm(
-            uiState = uiState,
-            onSendCode = viewModel::sendLoginCode,
-            onLogin = viewModel::login,
-        )
+        PenguinLifeLoginMethods(uiState = uiState, viewModel = viewModel)
     }
     HorizontalDivider()
 }
 
+/** 登录态单行：当前账号 + 退出登录；不做余额等信息展示。 */
 @Composable
-private fun PenguinLifeAccountRows(uiState: PenguinLifeSettingsUiState) {
-    val info = uiState.accountInfo
+private fun PenguinLifeLoggedInRow(
+    uiState: PenguinLifeSettingsUiState,
+    onLogout: () -> Unit,
+) {
+    val accountLabel =
+        uiState.accountInfo?.phone?.takeIf { it.isNotBlank() }
+            ?: uiState.session.phone.ifBlank { "已登录" }
     ListItem(
-        headlineContent = { Text(text = "用户") },
-        supportingContent = {
-            Text(
-                text = info?.userName ?: uiState.session.phone.ifBlank { "—" },
-            )
+        headlineContent = { Text(text = "当前账号") },
+        supportingContent = { Text(text = accountLabel) },
+        trailingContent = {
+            OutlinedButton(
+                onClick = onLogout,
+                enabled = !uiState.isLoading,
+            ) {
+                Text(text = "退出登录")
+            }
         },
-    )
-    ListItem(
-        headlineContent = { Text(text = "手机号") },
-        supportingContent = { Text(text = info?.phone ?: uiState.session.phone.ifBlank { "—" }) },
-    )
-    ListItem(
-        headlineContent = { Text(text = "余额") },
-        supportingContent = { Text(text = info?.balanceYuan?.let { "¥$it" } ?: "—") },
-    )
-    ListItem(
-        headlineContent = { Text(text = "小票余额") },
-        supportingContent = { Text(text = info?.tokenCoinYuan?.let { "¥$it" } ?: "—") },
     )
 }
 
+/** 未登录态：Segmented 切换两种登录方式，各自表单输入互不丢失。 */
 @Composable
-private fun PenguinLifeLoginForm(
+private fun PenguinLifeLoginMethods(
     uiState: PenguinLifeSettingsUiState,
-    onSendCode: (String) -> Unit,
-    onLogin: (String, String) -> Unit,
+    viewModel: PenguinLifeSettingsViewModel,
 ) {
-    var phone by remember { mutableStateOf("") }
-    var verify by remember { mutableStateOf("") }
+    var selectedMethod by rememberSaveable { mutableIntStateOf(LoginMethod.SMS.ordinal) }
+
+    SingleChoiceSegmentedButtonRow(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+    ) {
+        LoginMethod.entries.forEachIndexed { index, method ->
+            SegmentedButton(
+                shape =
+                    SegmentedButtonDefaults.itemShape(
+                        index = index,
+                        count = LoginMethod.entries.size,
+                    ),
+                onClick = { selectedMethod = index },
+                selected = selectedMethod == index,
+                label = { Text(text = method.label()) },
+            )
+        }
+    }
+    when (LoginMethod.entries[selectedMethod]) {
+        LoginMethod.SMS -> PenguinLifeSmsForm(uiState = uiState, viewModel = viewModel)
+        LoginMethod.TOKEN -> PenguinLifeTokenForm(uiState = uiState, viewModel = viewModel)
+    }
+}
+
+private fun LoginMethod.label(): String =
+    when (this) {
+        LoginMethod.SMS -> "短信登录"
+        LoginMethod.TOKEN -> "Token 填充"
+    }
+
+/** 短信验证码登录表单：手机号 + 发码（60s 冷却）+ 验证码。 */
+@Composable
+private fun PenguinLifeSmsForm(
+    uiState: PenguinLifeSettingsUiState,
+    viewModel: PenguinLifeSettingsViewModel,
+) {
+    var phone by rememberSaveable { mutableStateOf("") }
+    var verify by rememberSaveable { mutableStateOf("") }
 
     Column(
         modifier =
@@ -179,7 +204,7 @@ private fun PenguinLifeLoginForm(
                 modifier = Modifier.weight(1f),
             )
             Button(
-                onClick = { onSendCode(phone) },
+                onClick = { viewModel.sendLoginCode(phone) },
                 enabled =
                     phone.length == PHONE_LENGTH_MAX &&
                         uiState.sendCodeCooldownSeconds == 0 &&
@@ -196,11 +221,51 @@ private fun PenguinLifeLoginForm(
             }
         }
         Button(
-            onClick = { onLogin(phone, verify) },
+            onClick = { viewModel.login(phone, verify) },
             enabled = phone.length == PHONE_LENGTH_MAX && verify.isNotBlank() && !uiState.isLoading,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(text = if (uiState.isLoading) "登录中…" else "登录")
+        }
+    }
+}
+
+/** Token 填充登录表单：粘贴既有 token，经服务端校验后保存会话。 */
+@Composable
+private fun PenguinLifeTokenForm(
+    uiState: PenguinLifeSettingsUiState,
+    viewModel: PenguinLifeSettingsViewModel,
+) {
+    var token by rememberSaveable { mutableStateOf("") }
+
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        OutlinedTextField(
+            value = token,
+            onValueChange = { token = it.trim() },
+            label = { Text(text = "Token") },
+            singleLine = true,
+            enabled = !uiState.isLoading,
+            trailingIcon = {
+                if (token.isNotEmpty()) {
+                    androidx.compose.material3.TextButton(onClick = { token = "" }) {
+                        Text(text = "清除")
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Button(
+            onClick = { viewModel.importToken(token) },
+            enabled = token.isNotBlank() && !uiState.isLoading,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(text = if (uiState.isLoading) "登录中…" else "填充登录")
         }
     }
 }
