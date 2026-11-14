@@ -4,6 +4,9 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 
 /** 会话本地存储的键。 */
@@ -28,6 +31,11 @@ class PenguinLifeLocalSessionStore(
     private val sessionHolder: PenguinLifeSessionHolder,
     private val secretCipher: PenguinLifeSecretCipher,
 ) {
+    private val sessionStateFlow = MutableStateFlow(sessionHolder.session)
+
+    /** 当前会话的响应式流：登录态变化实时发布。 */
+    val session: StateFlow<PenguinLifeSession> = sessionStateFlow.asStateFlow()
+
     /**
      * 用磁盘偏好同步内存会话；明文迁移与损坏清理都在此发生。
      */
@@ -41,7 +49,7 @@ class PenguinLifeLocalSessionStore(
                 if (decoded.needsMigration) {
                     saveSession(decoded.session)
                 } else {
-                    sessionHolder.set(decoded.session)
+                    publishSession(decoded.session)
                 }
             }
         }
@@ -52,11 +60,16 @@ class PenguinLifeLocalSessionStore(
             preferences[TOKEN_KEY] = encryptField(session.token)
             preferences[PHONE_KEY] = encryptField(session.phone)
         }
-        sessionHolder.set(session)
+        publishSession(session)
     }
 
     suspend fun clearSession() {
         saveSession(PenguinLifeSession())
+    }
+
+    private fun publishSession(session: PenguinLifeSession) {
+        sessionHolder.set(session)
+        sessionStateFlow.value = session
     }
 
     private fun encryptField(plaintext: String): String =

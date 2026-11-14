@@ -6,7 +6,7 @@ import com.ryanliu.flash.penguinlife.data.PenguinLifeTokenCoinRepository
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterHomeStats
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterRepository
 import com.ryanliu.flash.penguinlife.remote.penguinLifeUserMessage
-import com.ryanliu.flash.penguinlife.session.PenguinLifeSessionHolder
+import com.ryanliu.flash.penguinlife.session.PenguinLifeLocalSessionStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,25 +33,35 @@ class PenguinLifeWaterCardViewModel
     constructor(
         private val waterRepository: PenguinLifeWaterRepository,
         private val tokenCoinRepository: PenguinLifeTokenCoinRepository,
-        private val sessionHolder: PenguinLifeSessionHolder,
+        private val localSessionStore: PenguinLifeLocalSessionStore,
     ) : ViewModel() {
-        private val _uiState =
-            MutableStateFlow(
-                PenguinLifeWaterCardUiState(isLoggedIn = sessionHolder.session.isLoggedIn),
-            )
+        private val _uiState = MutableStateFlow(PenguinLifeWaterCardUiState())
         val uiState: StateFlow<PenguinLifeWaterCardUiState> = _uiState.asStateFlow()
 
-        private var hasStartedRefresh = false
+        init {
+            viewModelScope.launch {
+                localSessionStore.session.collect { session ->
+                    val wasLoggedIn = _uiState.value.isLoggedIn
+                    _uiState.value = _uiState.value.copy(isLoggedIn = session.isLoggedIn)
+                    // 未登录 → 登录跃迁时刷新一次；退出登录时清展示。
+                    if (!wasLoggedIn && session.isLoggedIn) {
+                        refresh()
+                    }
+                    if (!session.isLoggedIn) {
+                        _uiState.value =
+                            PenguinLifeWaterCardUiState(isLoading = _uiState.value.isLoading)
+                    }
+                }
+            }
+        }
 
         /**
-         * 进入首页触发一次刷新；重复调用在同一页面生命周期内忽略。
+         * 进入首页触发一次刷新（登录态）。
          */
         fun refreshOnEntry() {
-            if (hasStartedRefresh || !_uiState.value.isLoggedIn) {
-                return
+            if (_uiState.value.isLoggedIn) {
+                refresh()
             }
-            hasStartedRefresh = true
-            refresh()
         }
 
         private fun refresh() {
