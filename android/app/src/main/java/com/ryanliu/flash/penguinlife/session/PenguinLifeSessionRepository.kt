@@ -95,19 +95,30 @@ class PenguinLifeSessionRepository(
     }
 
     /**
+     * 仅清除本地登录信息；服务端 token 不注销，仍可经 Token 导入复用。
+     */
+    suspend fun clearLocalSession() {
+        localStore.clearSession()
+    }
+
+    /**
      * 退出登录：有 token 时先请求服务端注销，随后清本地会话。
      */
-    suspend fun logout() {
+    suspend fun logout(): Result<Unit> {
         val token = sessionHolder.session.token
-        if (token.isNotBlank()) {
+        if (token.isBlank()) {
+            localStore.clearSession()
+            return Result.success(Unit)
+        }
+        val releaseResult =
             remote.userRelease(
                 fields =
                     mapOf(
                         PenguinLifeApiConfig.FIELD_CHANNEL to PenguinLifeApiConfig.CHANNEL_RELEASE,
                     ),
             )
-        }
         localStore.clearSession()
+        return releaseResult.mapCatching { it.requireSuccess() }
     }
 
     /**

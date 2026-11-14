@@ -20,6 +20,7 @@ data class PenguinLifeSettingsUiState(
     val sendCodeCooldownSeconds: Int = 0,
     val isLoading: Boolean = false,
     val userMessage: String? = null,
+    val isLogoutConfirmVisible: Boolean = false,
 ) {
     val isLoggedIn: Boolean
         get() = session.isLoggedIn
@@ -113,13 +114,32 @@ class PenguinLifeSettingsViewModel
             }
         }
 
-        /**
-         * 退出登录。
-         */
-        fun logout() {
+        /** 请求退出登录：弹出确认底部弹层。 */
+        fun requestLogout() {
+            _uiState.update { it.copy(isLogoutConfirmVisible = true) }
+        }
+
+        /** 取消退出登录。 */
+        fun dismissLogout() {
+            _uiState.update { it.copy(isLogoutConfirmVisible = false) }
+        }
+
+        /** 确认：注销服务端会话并清除本地。 */
+        fun confirmLogout() {
             viewModelScope.launch {
-                sessionRepository.logout()
-                _uiState.value = PenguinLifeSettingsUiState()
+                val releaseFailed = sessionRepository.logout().isFailure
+                _uiState.value =
+                    PenguinLifeSettingsUiState(
+                        userMessage = if (releaseFailed) "网络异常（已清除本地登录信息）" else "已退出登录",
+                    )
+            }
+        }
+
+        /** 确认：仅清除本地登录信息。 */
+        fun confirmClearLocalSession() {
+            viewModelScope.launch {
+                sessionRepository.clearLocalSession()
+                _uiState.value = PenguinLifeSettingsUiState(userMessage = "已清除本地登录信息")
             }
         }
 

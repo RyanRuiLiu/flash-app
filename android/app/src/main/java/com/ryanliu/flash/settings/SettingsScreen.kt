@@ -8,15 +8,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -24,6 +27,7 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -41,6 +45,8 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -110,12 +116,85 @@ private fun PenguinLifeSection(
         PenguinLifeLoggedInRow(
             uiState = uiState,
             viewModel = viewModel,
-            onLogout = viewModel::logout,
+            onLogout = viewModel::requestLogout,
         )
     } else {
         PenguinLifeLoginMethods(uiState = uiState, viewModel = viewModel)
     }
     HorizontalDivider()
+    LogoutConfirmSheet(
+        visible = uiState.isLogoutConfirmVisible,
+        isLoading = uiState.isLoading,
+        onConfirmLogout = viewModel::confirmLogout,
+        onClearLocal = viewModel::confirmClearLocalSession,
+        onDismiss = viewModel::dismissLogout,
+    )
+}
+
+/** 退出登录确认底部弹层：注销服务端 / 仅清本地 / 取消。 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LogoutConfirmSheet(
+    visible: Boolean,
+    isLoading: Boolean,
+    onConfirmLogout: () -> Unit,
+    onClearLocal: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    if (!visible) {
+        return
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Text(
+            text = "退出登录",
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.padding(horizontal = 16.dp),
+        )
+        Text(
+            text =
+                "注销服务端会话并清除本地：本机登录信息将被清除，服务端 Token 一并失效。" +
+                    "仅清除本地登录信息：仅移除本机保存的登录信息，服务端 Token 仍可能有效。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+        Button(
+            onClick = {
+                onConfirmLogout()
+                onDismiss()
+            },
+            enabled = !isLoading,
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+        ) {
+            Text(text = "注销服务端会话并清除本地")
+        }
+        OutlinedButton(
+            onClick = {
+                onClearLocal()
+                onDismiss()
+            },
+            enabled = !isLoading,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+        ) {
+            Text(text = "仅清除本地登录信息")
+        }
+        TextButton(
+            onClick = onDismiss,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+        ) {
+            Text(text = "取消")
+        }
+    }
 }
 
 /** 登录态：当前账号 + Token（点击复制）+ 退出登录；不做余额等信息展示。 */
@@ -218,29 +297,36 @@ private fun PenguinLifeSmsForm(
             label = { Text(text = "手机号") },
             singleLine = true,
             enabled = !uiState.isLoading,
+            keyboardOptions =
+                KeyboardOptions(
+                    keyboardType = KeyboardType.Phone,
+                    imeAction = ImeAction.Next,
+                ),
             modifier = Modifier.fillMaxWidth(),
         )
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            OutlinedTextField(
-                value = verify,
-                onValueChange = { verify = it.filter { ch -> ch.isDigit() } },
-                label = { Text(text = "验证码") },
-                singleLine = true,
-                enabled = !uiState.isLoading,
-                modifier = Modifier.weight(1f),
-            )
-            SendCodeButton(
-                cooldownSeconds = uiState.sendCodeCooldownSeconds,
-                enabled =
-                    phone.length == PHONE_LENGTH_MAX &&
-                        uiState.sendCodeCooldownSeconds == 0 &&
-                        !uiState.isLoading,
-                onClick = { viewModel.sendLoginCode(phone) },
-            )
-        }
+        OutlinedTextField(
+            value = verify,
+            onValueChange = { verify = it.filter { ch -> ch.isDigit() } },
+            label = { Text(text = "验证码") },
+            singleLine = true,
+            enabled = !uiState.isLoading,
+            keyboardOptions =
+                KeyboardOptions(
+                    keyboardType = KeyboardType.Number,
+                    imeAction = ImeAction.Done,
+                ),
+            trailingIcon = {
+                SendCodeAction(
+                    cooldownSeconds = uiState.sendCodeCooldownSeconds,
+                    enabled =
+                        phone.length == PHONE_LENGTH_MAX &&
+                            uiState.sendCodeCooldownSeconds == 0 &&
+                            !uiState.isLoading,
+                    onClick = { viewModel.sendLoginCode(phone) },
+                )
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
         Button(
             onClick = { viewModel.login(phone, verify) },
             enabled = phone.length == PHONE_LENGTH_MAX && verify.isNotBlank() && !uiState.isLoading,
@@ -300,20 +386,20 @@ private fun PenguinLifeTokenForm(
 
 /** 发送验证码按钮：宽度以最宽文案锚定，冷却倒计时切换时按钮与输入框不抖动。 */
 @Composable
-private fun SendCodeButton(
+private fun SendCodeAction(
     cooldownSeconds: Int,
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    Button(onClick = onClick, enabled = enabled) {
+    TextButton(onClick = onClick, enabled = enabled) {
         Box(contentAlignment = Alignment.Center) {
             Text(
-                text = "发送验证码",
+                text = "获取验证码",
                 modifier = Modifier.alpha(0f),
                 maxLines = 1,
             )
             Text(
-                text = if (cooldownSeconds > 0) "${cooldownSeconds}s" else "发送验证码",
+                text = if (cooldownSeconds > 0) "${cooldownSeconds}s" else "获取验证码",
                 maxLines = 1,
             )
         }

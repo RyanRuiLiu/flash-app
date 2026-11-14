@@ -17,8 +17,8 @@ import kotlinx.serialization.json.JsonPrimitive
 
 /** 饮水订单分页拉取常量。 */
 internal object PenguinLifeWaterPaging {
-    const val PAGE_SIZE = 10
-    const val MAX_PAGES = 50
+    const val PAGE_SIZE = 40
+    const val MAX_PAGES = 20
     const val DETAIL_CONCURRENCY = 10
     const val DETAIL_CACHE_MAX_ENTRIES = 64
     const val DETAIL_RETRY = 1
