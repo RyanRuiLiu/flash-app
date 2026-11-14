@@ -3,6 +3,7 @@ package com.ryanliu.flash
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.core.view.WindowCompat
 import com.ryanliu.flash.navigation.FlashNavHost
 import com.ryanliu.flash.ui.theme.FlashTheme
 import dagger.hilt.android.AndroidEntryPoint
@@ -13,6 +14,7 @@ import dagger.hilt.android.AndroidEntryPoint
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        WindowCompat.enableEdgeToEdge(window)
         super.onCreate(savedInstanceState)
         setContent {
             FlashTheme {
