@@ -1,5 +1,7 @@
 package com.ryanliu.flash.navigation
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.Lifecycle
 import androidx.navigation.NavHostController
@@ -35,12 +37,19 @@ private fun NavHostController.performIfResumed(action: NavHostController.() -> U
 }
 
 /**
- * 应用导航宿主：首页与设置页两个目的地。
+ * 应用导航宿主：首页与设置页两个目的地，顶级页面间瞬时切换（零转场动画）。
  */
 @Composable
 fun FlashNavHost() {
     val navController = rememberNavController()
-    NavHost(navController = navController, startDestination = Home) {
+    NavHost(
+        navController = navController,
+        startDestination = Home,
+        enterTransition = { EnterTransition.None },
+        exitTransition = { ExitTransition.None },
+        popEnterTransition = { EnterTransition.None },
+        popExitTransition = { ExitTransition.None },
+    ) {
         composable<Home> {
             HomeScreen(
                 onNavigateToSettings = { navController.performIfResumed { navigate(Settings) } },
