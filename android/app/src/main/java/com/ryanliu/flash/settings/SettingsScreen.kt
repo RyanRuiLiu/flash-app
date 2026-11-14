@@ -33,6 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -166,8 +167,8 @@ private fun PenguinLifeLoginMethods(
 
 private fun LoginMethod.label(): String =
     when (this) {
-        LoginMethod.SMS -> "短信登录"
-        LoginMethod.TOKEN -> "Token 填充"
+        LoginMethod.SMS -> "验证码登录"
+        LoginMethod.TOKEN -> "Token 登录"
     }
 
 /** 短信验证码登录表单：手机号 + 发码（60s 冷却）+ 验证码。 */
@@ -194,7 +195,10 @@ private fun PenguinLifeSmsForm(
             enabled = !uiState.isLoading,
             modifier = Modifier.fillMaxWidth(),
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             OutlinedTextField(
                 value = verify,
                 onValueChange = { verify = it.filter { ch -> ch.isDigit() } },
@@ -265,7 +269,7 @@ private fun PenguinLifeTokenForm(
             enabled = token.isNotBlank() && !uiState.isLoading,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Text(text = if (uiState.isLoading) "登录中…" else "填充登录")
+            Text(text = if (uiState.isLoading) "登录中…" else "登录")
         }
     }
 }
