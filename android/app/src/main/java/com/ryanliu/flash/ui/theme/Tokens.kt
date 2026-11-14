@@ -21,6 +21,12 @@ internal object Tokens {
     /** 页面与卡片水平边距。 */
     val SpacingLarge: Dp = 16.dp
 
+    /** 弹层与说明文案边距。 */
+    val SpacingXLarge: Dp = 24.dp
+
+    /** 弹层内容底部留白。 */
+    val SheetContentBottomPadding: Dp = 32.dp
+
     /** 统计表首列宽（时段名）。 */
     val StatPeriodColumnWidth: Dp = 36.dp
 

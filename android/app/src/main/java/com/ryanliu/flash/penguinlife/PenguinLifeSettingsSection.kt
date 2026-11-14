@@ -32,13 +32,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.ryanliu.flash.ui.theme.Tokens
 
@@ -332,40 +333,72 @@ private fun LogoutConfirmSheet(
     }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
-            modifier = Modifier.padding(horizontal = Tokens.SpacingLarge),
-            verticalArrangement = Arrangement.spacedBy(Tokens.SpacingMedium),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Tokens.SpacingXLarge)
+                    .padding(bottom = Tokens.SheetContentBottomPadding),
         ) {
-            Text(text = "退出登录", style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = "退出登录",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(bottom = Tokens.SpacingXSmall),
+            )
             Text(
                 text =
                     "注销服务端会话并清除本地：本机登录信息将被清除，服务端 Token 一并失效。" +
                         "仅清除本地登录信息：仅移除本机保存的登录信息，服务端 Token 仍可能有效。",
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = Tokens.SpacingXLarge),
             )
-            Button(
+            LogoutSheetButton(
+                label = "注销服务端会话并清除本地",
+                containerColor = MaterialTheme.colorScheme.error,
+                contentColor = MaterialTheme.colorScheme.onError,
                 onClick = {
                     onConfirmLogout()
                     onDismiss()
                 },
-                colors =
-                    ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                    ),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(text = "注销服务端会话并清除本地")
-            }
-            OutlinedButton(onClick = {
-                onClearLocal()
-                onDismiss()
-            }, modifier = Modifier.fillMaxWidth()) {
-                Text(text = "仅清除本地登录信息")
-            }
+            )
+            LogoutSheetButton(
+                label = "仅清除本地登录信息",
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                onClick = {
+                    onClearLocal()
+                    onDismiss()
+                },
+            )
             OutlinedButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
                 Text(text = "取消")
             }
         }
+    }
+}
+
+/** 弹层实心操作按钮：容器/内容色由调用方给定，全宽。 */
+@Composable
+private fun LogoutSheetButton(
+    label: String,
+    containerColor: Color,
+    contentColor: Color,
+    onClick: () -> Unit,
+) {
+    Button(
+        onClick = onClick,
+        colors =
+            ButtonDefaults.buttonColors(
+                containerColor = containerColor,
+                contentColor = contentColor,
+            ),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(bottom = Tokens.SpacingXSmall),
+    ) {
+        Text(text = label)
     }
 }
 

@@ -117,7 +117,7 @@ fun FlashTheme(
             insetsController.isAppearanceLightNavigationBars = !darkTheme
         }
     }
-    MaterialTheme(colorScheme = colorScheme, content = content)
+    MaterialTheme(colorScheme = colorScheme, typography = FlashTypography, content = content)
 }
 
 private fun flashDarkColorScheme() =
