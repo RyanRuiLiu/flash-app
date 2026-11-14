@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="pdd_identity_code"
+        android:enabled="true"
+        android:icon="@mipmap/pdd_identity"
+        android:shortcutShortLabel="@string/shortcut_pdd_identity_short"
+        android:shortcutLongLabel="@string/shortcut_pdd_identity_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="pinduoduo://com.xunmeng.pinduoduo/https://mdkd.pinduoduo.com/weixin/package?station_code=A015811964" />
+    </shortcut>
+</shortcuts>

@@ -3,4 +3,6 @@
     <string name="app_name">Flash</string>
     <string name="settings">设置</string>
     <string name="navigate_back">返回</string>
+    <string name="shortcut_pdd_identity_short">身份码</string>
+    <string name="shortcut_pdd_identity_long">打开多多买菜身份码</string>
 </resources>
