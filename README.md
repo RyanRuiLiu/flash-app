@@ -1,20 +1,19 @@
 # Flash
 
-个人自用的跨平台工具集，主张轻量极速。
+个人自用的 Android 工具集：集成胖乖生活（洗衣机控制、饮水、账户）与浴室状态等功能，主张轻量极速。
 
 ## 仓库结构
 
 | 目录 | 内容 |
 | --- | --- |
-| `android/` | Android 端（Kotlin + Jetpack Compose），应用展示名 Flash |
-| `windows/` | Windows 端（规划中，尚未创建） |
+| `android/` | Android 端应用工程（Kotlin + Jetpack Compose） |
 
-## Android 端
+## 快速开始
 
 ### 环境要求
 
 - JDK 21
-- Android SDK 37（compileSdk / targetSdk 37，minSdk 36）
+- Android SDK 37
 
 ### 构建与门禁
 
@@ -32,8 +31,13 @@ cd android
 gradlew assembleRelease
 ```
 
-产出签名 APK 于 `android/app/build/outputs/apk/release/`，侧载安装。签名材料为本机文件 `keystore.properties` 与 `release.jks`（不入库）。
+产出签名 APK 于 `android/app/build/outputs/apk/release/`，侧载安装。签名材料为本机文件 `keystore.properties` 与 `release.jks`，不入库。
 
-## 开发约定
+## 维护
 
-见 [AGENTS.md](AGENTS.md)；变更记录见 [android/CHANGELOG.md](android/CHANGELOG.md)。
+个人项目，由 Ryan Liu 开发维护，不接收外部贡献。
+
+## 相关文档
+
+- [AGENTS.md](AGENTS.md)：AI 协作约定
+- [android/CHANGELOG.md](android/CHANGELOG.md)：变更记录

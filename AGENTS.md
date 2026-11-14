@@ -1,29 +1,35 @@
 # AGENTS.md — Flash
 
-本文件是 AI 协作约定的权威来源，适用于仓库内全部工作。
+面向 AI 编码代理的仓库工作约定。人类读者请看 [README.md](README.md)。
 
-## 项目
+## 项目概述
 
-- `flash-app` 为 Flash 产品仓库；`android/` 为 Android 端（展示名 Flash），后续平台按需新增顶级目录
-- 定位：个人自用，轻量极速；界面文案、代码注释、文档使用中文，代码标识符使用英文
+- 本仓库为 Flash 产品仓库：`android/` 为 Android 端应用工程；新增平台时按惯例创建新的顶级目录
+- 个人自用项目，实现倾向轻量；界面文案、代码注释、文档使用中文，代码标识符使用英文
 - 旧仓库 `flash-android/` 已归档：仅其逆向协议知识（接口、签名、指令链）与 `integration/penguin-life/docs/` 文档可作为技术参考；其代码结构与设计不作为参考
 
-## Android 端命令（在 `android/` 目录执行）
+## 构建与命令（在 `android/` 目录执行）
 
 | 命令 | 用途 |
 | --- | --- |
 | `gradlew build` | 全量门禁：变体构建 + Android Lint + 单元测试 + detekt + ktlint |
-| `gradlew assembleRelease` | 发布 APK（R8 + release 签名） |
+| `gradlew assembleRelease` | 发布 APK（release 签名） |
 | `gradlew ktlintFormat` | 格式自动修复 |
 
 - 签名材料：`android/keystore.properties` + `android/release.jks`（本机文件，绝不入库）
-- 每次代码变更：构建门禁通过后提交（Conventional Commits），并自动安装到调试设备（用户已授权）
+- 每次代码变更：构建门禁通过后提交（Conventional Commits），并自动安装到调试设备 `192.168.1.3:40721`（用户已授权）
 
-## 架构
+## 代码风格与结构
 
 - 单模块 `:app`，两层架构（UI 层 → 数据层），无 domain 层
 - 包按数据源划分：`home/`、`settings/`、`penguinlife/`、`xinghuo/`、`shower/`，新增后台即新增包；`ui/theme/` 与 `navigation/` 为壳层公共部分
 - 依赖注入 Hilt；导航 Navigation Compose 类型安全路由；UI 为 Material 3，静态默认配色跟随系统深浅色
+- 转场期间导航与弹栈操作经 RESUMED 守卫阻断（防出屏页残留交互清空内容树）
+
+## 安全事项
+
+- 签名材料与 `local.properties` 绝不提交
+- 不绕过任何质量门禁
 
 ## 协作规则
 
