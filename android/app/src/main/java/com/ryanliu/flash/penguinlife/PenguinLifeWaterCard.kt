@@ -18,7 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterDayStats
 import com.ryanliu.flash.penguinlife.data.formatWaterAmountYuan
 import com.ryanliu.flash.penguinlife.data.formatWaterVolumeLiter

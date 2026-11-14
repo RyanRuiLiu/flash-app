@@ -26,11 +26,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.ryanliu.flash.R
 import com.ryanliu.flash.penguinlife.PenguinLifeBalanceCard
 import com.ryanliu.flash.penguinlife.PenguinLifeBalanceCardViewModel
@@ -123,21 +123,12 @@ private fun HomeForegroundRefreshEffect(onRefresh: () -> Unit) {
     DisposableEffect(lifecycle) {
         val observer =
             LifecycleEventObserver { _, event ->
-                when (event) {
-                    Lifecycle.Event.ON_STOP -> {
-                        wasStopped.value = true
-                    }
-
-                    Lifecycle.Event.ON_START -> {
-                        if (wasStopped.value) {
-                            wasStopped.value = false
-                            latestOnRefresh()
-                        }
-                    }
-
-                    else -> {
-                        Unit
-                    }
+                if (event == Lifecycle.Event.ON_STOP) {
+                    wasStopped.value = true
+                }
+                if (event == Lifecycle.Event.ON_START && wasStopped.value) {
+                    wasStopped.value = false
+                    latestOnRefresh()
                 }
             }
         lifecycle.addObserver(observer)
