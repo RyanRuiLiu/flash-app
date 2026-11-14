@@ -59,18 +59,6 @@ private val LightSurfaceContainerHighest = Color(0xFFBABAC1)
 private val LightSurfaceContainerLow = Color(0xFFF4F4F5)
 private val LightSurfaceContainerLowest = Color(0xFFFFFFFF)
 private val LightSurfaceDim = Color(0xFFD4D4D8)
-private val LightPrimaryFixed = Color(0xFFE4E4E7)
-private val LightPrimaryFixedDim = Color(0xFFD4D4D8)
-private val LightOnPrimaryFixed = Color(0xFF18181B)
-private val LightOnPrimaryFixedVariant = Color(0xFF27272A)
-private val LightSecondaryFixed = Color(0xFFE4E4E7)
-private val LightSecondaryFixedDim = Color(0xFFD4D4D8)
-private val LightOnSecondaryFixed = Color(0xFF18181B)
-private val LightOnSecondaryFixedVariant = Color(0xFF27272A)
-private val LightTertiaryFixed = Color(0xFFE4E4E7)
-private val LightTertiaryFixedDim = Color(0xFFD4D4D8)
-private val LightOnTertiaryFixed = Color(0xFF18181B)
-private val LightOnTertiaryFixedVariant = Color(0xFF3F3F46)
 
 // ---- Dark ColorScheme ----
 private val DarkPrimary = Color(0xFFFAFAFA)
@@ -109,20 +97,6 @@ private val DarkSurfaceContainerHighest = Color(0xFF3F3F46)
 private val DarkSurfaceContainerLow = Color(0xFF0F0F11)
 private val DarkSurfaceContainerLowest = Color(0xFF050507)
 private val DarkSurfaceDim = Color(0xFF09090B)
-
-// Fixed 系列：与 Light 主题完全相同的取值
-private val DarkPrimaryFixed = Color(0xFFE4E4E7)
-private val DarkPrimaryFixedDim = Color(0xFFD4D4D8)
-private val DarkOnPrimaryFixed = Color(0xFF18181B)
-private val DarkOnPrimaryFixedVariant = Color(0xFF3F3F46)
-private val DarkSecondaryFixed = Color(0xFFE4E4E7)
-private val DarkSecondaryFixedDim = Color(0xFFD4D4D8)
-private val DarkOnSecondaryFixed = Color(0xFF18181B)
-private val DarkOnSecondaryFixedVariant = Color(0xFF52525B)
-private val DarkTertiaryFixed = Color(0xFFE4E4E7)
-private val DarkTertiaryFixedDim = Color(0xFFD4D4D8)
-private val DarkOnTertiaryFixed = Color(0xFF18181B)
-private val DarkOnTertiaryFixedVariant = Color(0xFF71717A)
 
 /**
  * 应用主题：Zinc 黑白灰品牌配色（静态，不启用动态颜色），深浅色跟随系统，
@@ -184,18 +158,6 @@ private fun flashDarkColorScheme() =
         surfaceContainerLow = DarkSurfaceContainerLow,
         surfaceContainerLowest = DarkSurfaceContainerLowest,
         surfaceDim = DarkSurfaceDim,
-        primaryFixed = DarkPrimaryFixed,
-        primaryFixedDim = DarkPrimaryFixedDim,
-        onPrimaryFixed = DarkOnPrimaryFixed,
-        onPrimaryFixedVariant = DarkOnPrimaryFixedVariant,
-        secondaryFixed = DarkSecondaryFixed,
-        secondaryFixedDim = DarkSecondaryFixedDim,
-        onSecondaryFixed = DarkOnSecondaryFixed,
-        onSecondaryFixedVariant = DarkOnSecondaryFixedVariant,
-        tertiaryFixed = DarkTertiaryFixed,
-        tertiaryFixedDim = DarkTertiaryFixedDim,
-        onTertiaryFixed = DarkOnTertiaryFixed,
-        onTertiaryFixedVariant = DarkOnTertiaryFixedVariant,
     )
 
 private fun flashLightColorScheme() =
@@ -236,16 +198,4 @@ private fun flashLightColorScheme() =
         surfaceContainerLow = LightSurfaceContainerLow,
         surfaceContainerLowest = LightSurfaceContainerLowest,
         surfaceDim = LightSurfaceDim,
-        primaryFixed = LightPrimaryFixed,
-        primaryFixedDim = LightPrimaryFixedDim,
-        onPrimaryFixed = LightOnPrimaryFixed,
-        onPrimaryFixedVariant = LightOnPrimaryFixedVariant,
-        secondaryFixed = LightSecondaryFixed,
-        secondaryFixedDim = LightSecondaryFixedDim,
-        onSecondaryFixed = LightOnSecondaryFixed,
-        onSecondaryFixedVariant = LightOnSecondaryFixedVariant,
-        tertiaryFixed = LightTertiaryFixed,
-        tertiaryFixedDim = LightTertiaryFixedDim,
-        onTertiaryFixed = LightOnTertiaryFixed,
-        onTertiaryFixedVariant = LightOnTertiaryFixedVariant,
     )
