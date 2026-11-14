@@ -39,5 +39,6 @@ gradlew assembleRelease
 
 ## 相关文档
 
-- [AGENTS.md](AGENTS.md)：AI 协作约定
+- [AGENTS.md](AGENTS.md)：AI 协作约定（Android 端：[android/AGENTS.md](android/AGENTS.md)）
+- [android/docs/architecture.md](android/docs/architecture.md)：Android 端架构文档（arc42 裁剪模板）
 - [android/CHANGELOG.md](android/CHANGELOG.md)：变更记录
