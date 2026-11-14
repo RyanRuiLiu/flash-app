@@ -20,7 +20,7 @@ class PenguinLifeTokenCoinRepository(
                     (envelope.data as? JsonObject)?.toInspectDocument()
                         ?: throw com.ryanliu.flash.penguinlife.remote.PenguinLifeError.Business(
                             envelope.code,
-                            envelope.msg,
+                            envelope.msg.orEmpty(),
                         )
                 document.fieldMap.valueOf("tokenCoin")?.toLongOrNull()
             }

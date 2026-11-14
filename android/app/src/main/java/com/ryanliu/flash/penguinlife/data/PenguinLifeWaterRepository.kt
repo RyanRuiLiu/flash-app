@@ -167,7 +167,7 @@ class PenguinLifeWaterRepository(
                 envelope.requireSuccess()
                 val detail =
                     envelope.data as? JsonObject
-                        ?: throw PenguinLifeError.Business(envelope.code, envelope.msg)
+                        ?: throw PenguinLifeError.Business(envelope.code, envelope.msg.orEmpty())
                 detailCache[orderId] = detail
                 return detail
             }.onFailure { error ->

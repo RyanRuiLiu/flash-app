@@ -27,7 +27,7 @@ data class PenguinLifeApiEnvelope(
     /** 解码 `data`；缺载荷视为业务错误。 */
     fun <T> requireData(deserializer: DeserializationStrategy<T>): T =
         decodeData(deserializer)
-            ?: throw PenguinLifeError.Business(code, msg)
+            ?: throw PenguinLifeError.Business(code, msg.orEmpty())
 
     /** 从成功信封解析布尔 `data`（JSON true/false 或 "true"/"false" 字符串）。 */
     fun decodeBooleanData(): Boolean? =
@@ -49,18 +49,22 @@ data class PenguinLifeApiEnvelope(
         }
 }
 
-/** 胖乖生活错误分类：传输失败与业务失败统一收口。 */
+/** 胖乖生活错误分类：传输失败与业务失败统一收口。业务类错误的 message 即服务端 msg 原文。 */
 internal sealed class PenguinLifeError : Exception() {
     /** token 无效或已失效（信封 `code = 2`）。 */
-    class NotLoggedIn : PenguinLifeError()
+    class NotLoggedIn(
+        override val message: String,
+    ) : PenguinLifeError()
 
     /** 短信验证码错误（信封 `code = 1001`）。 */
-    class InvalidSmsCode : PenguinLifeError()
+    class InvalidSmsCode(
+        override val message: String,
+    ) : PenguinLifeError()
 
     /** 其余业务错误；`code = 200` 等非 0 成功码也归此类。 */
     class Business(
         val code: Int,
-        message: String?,
+        override val message: String,
     ) : PenguinLifeError()
 
     /** HTTP 传输失败或响应不可解析。 */
@@ -75,22 +79,22 @@ internal fun Throwable.toPenguinLifeError(): PenguinLifeError =
         else -> PenguinLifeError.NetworkError(this)
     }
 
-/** 信封业务码到错误类型的映射。 */
+/** 信封业务码到错误类型的映射（msg 原文随错误携带）。 */
 internal fun PenguinLifeApiEnvelope.toPenguinLifeError(): PenguinLifeError =
     when (code) {
-        CODE_NOT_LOGGED_IN -> PenguinLifeError.NotLoggedIn()
-        CODE_INVALID_SMS -> PenguinLifeError.InvalidSmsCode()
-        else -> PenguinLifeError.Business(code, msg)
+        CODE_NOT_LOGGED_IN -> PenguinLifeError.NotLoggedIn(msg.orEmpty())
+        CODE_INVALID_SMS -> PenguinLifeError.InvalidSmsCode(msg.orEmpty())
+        else -> PenguinLifeError.Business(code, msg.orEmpty())
     }
 
 private const val CODE_INVALID_SMS = 1001
 private const val CODE_NOT_LOGGED_IN = 2
 
-/** 统一的用户可读错误文案。 */
+/** 统一的用户可读文案：业务错误透传服务端 msg 原文；传输失败为「网络异常」。 */
 fun Throwable.penguinLifeUserMessage(): String =
     when (val error = toPenguinLifeError()) {
-        is PenguinLifeError.NotLoggedIn -> "登录已失效，请重新登录"
-        is PenguinLifeError.InvalidSmsCode -> "验证码错误"
-        is PenguinLifeError.Business -> error.message ?: "操作失败"
+        is PenguinLifeError.NotLoggedIn -> error.message
+        is PenguinLifeError.InvalidSmsCode -> error.message
+        is PenguinLifeError.Business -> error.message
         is PenguinLifeError.NetworkError -> "网络异常"
     }

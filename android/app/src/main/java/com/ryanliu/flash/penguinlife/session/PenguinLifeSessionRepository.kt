@@ -61,7 +61,7 @@ class PenguinLifeSessionRepository(
                 envelope.requireSuccess()
                 val token = decodeToken(envelope)
                 if (token.isBlank()) {
-                    throw PenguinLifeError.Business(envelope.code, envelope.msg)
+                    throw PenguinLifeError.Business(envelope.code, envelope.msg.orEmpty())
                 }
                 localStore.saveSession(PenguinLifeSession(token = token, phone = phone))
             }
