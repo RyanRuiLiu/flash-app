@@ -63,6 +63,9 @@ class PenguinLifeWaterCardViewModel
         }
 
         private fun refresh() {
+            if (_uiState.value.isLoading) {
+                return
+            }
             viewModelScope.launch {
                 _uiState.value = _uiState.value.copy(isLoading = true, refreshFailed = false)
                 waterRepository
