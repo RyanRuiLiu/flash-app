@@ -35,9 +35,6 @@ fun PenguinLifeWaterCard(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
-    LaunchedEffect(uiState.isLoggedIn) {
-        viewModel.refreshOnEntry()
-    }
     LaunchedEffect(uiState.errorMessage) {
         uiState.errorMessage?.let { message ->
             Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
