@@ -13,6 +13,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import com.ryanliu.flash.R
 
 /**
@@ -36,6 +37,10 @@ fun HomeScreen(onNavigateToSettings: () -> Unit) {
             )
         },
     ) { innerPadding ->
-        Column(modifier = Modifier.padding(innerPadding)) {}
+        Column(modifier = Modifier.padding(innerPadding)) {
+            PenguinLifeWaterCard(
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+        }
     }
 }

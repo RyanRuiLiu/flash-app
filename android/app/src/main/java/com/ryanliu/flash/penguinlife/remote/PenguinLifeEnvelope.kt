@@ -85,3 +85,12 @@ internal fun PenguinLifeApiEnvelope.toPenguinLifeError(): PenguinLifeError =
 
 private const val CODE_INVALID_SMS = 1001
 private const val CODE_NOT_LOGGED_IN = 2
+
+/** 统一的用户可读错误文案。 */
+fun Throwable.penguinLifeUserMessage(): String =
+    when (val error = toPenguinLifeError()) {
+        is PenguinLifeError.NotLoggedIn -> "登录已失效，请重新登录"
+        is PenguinLifeError.InvalidSmsCode -> "验证码错误"
+        is PenguinLifeError.Business -> error.message ?: "操作失败"
+        is PenguinLifeError.NetworkError -> "网络异常"
+    }

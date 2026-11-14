@@ -32,7 +32,7 @@ internal class PenguinLifeWaterPaginationIncomplete : Exception("饮水订单过
  *
  * 分页未完成或任一详情最终失败时整次失败，不产生部分统计。
  */
-internal class PenguinLifeWaterRepository(
+class PenguinLifeWaterRepository(
     private val remote: PenguinLifeRemoteDataSource,
 ) {
     private val detailCache =
