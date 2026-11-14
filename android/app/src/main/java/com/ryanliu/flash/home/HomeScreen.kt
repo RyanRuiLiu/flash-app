@@ -2,6 +2,7 @@ package com.ryanliu.flash.home
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
@@ -73,9 +74,12 @@ fun HomeScreen(onNavigateToSettings: () -> Unit) {
             },
         ) {
             LazyColumn(
-                modifier = Modifier.padding(innerPadding),
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
                 verticalArrangement = Arrangement.spacedBy(Tokens.SpacingMedium),
-                contentPadding = PaddingValues(horizontal = Tokens.SpacingLarge),
+                contentPadding = PaddingValues(Tokens.SpacingLarge),
             ) {
                 item { PenguinLifeBalanceCard() }
                 item { PenguinLifeWaterCard() }
