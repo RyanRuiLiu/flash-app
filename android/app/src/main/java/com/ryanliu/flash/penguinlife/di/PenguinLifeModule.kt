@@ -1,0 +1,180 @@
+package com.ryanliu.flash.penguinlife.di
+
+import android.content.Context
+import android.os.Build
+import androidx.datastore.preferences.preferencesDataStoreFile
+import com.ryanliu.flash.BuildConfig
+import com.ryanliu.flash.penguinlife.data.PenguinLifeAccountRepository
+import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterRepository
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiConfig
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiService
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeAuthInterceptor
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeJson
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeRemoteDataSource
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeSignCalculator
+import com.ryanliu.flash.penguinlife.session.PenguinLifeKeystoreSecretCipher
+import com.ryanliu.flash.penguinlife.session.PenguinLifeLocalSessionStore
+import com.ryanliu.flash.penguinlife.session.PenguinLifeSecretCipher
+import com.ryanliu.flash.penguinlife.session.PenguinLifeSessionHolder
+import com.ryanliu.flash.penguinlife.session.PenguinLifeSessionRepository
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import javax.inject.Qualifier
+import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.logging.HttpLoggingInterceptor
+import retrofit2.converter.kotlinx.serialization.asConverterFactory
+
+/** 胖乖生活专属 OkHttp 客户端限定符。 */
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class PenguinLifeOkHttpClient
+
+/** 胖乖生活进程级协程作用域限定符。 */
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class PenguinLifeCoroutineScope
+
+/** 胖乖生活 Hilt 装配。 */
+@Module
+@InstallIn(SingletonComponent::class)
+internal object PenguinLifeModule {
+    @Provides
+    @Singleton
+    fun provideSessionHolder(): PenguinLifeSessionHolder = PenguinLifeSessionHolder()
+
+    @Provides
+    @Singleton
+    fun provideSignCalculator(): PenguinLifeSignCalculator = PenguinLifeSignCalculator()
+
+    @Provides
+    @Singleton
+    fun provideAuthInterceptor(
+        sessionHolder: PenguinLifeSessionHolder,
+        signCalculator: PenguinLifeSignCalculator,
+    ): PenguinLifeAuthInterceptor =
+        PenguinLifeAuthInterceptor(
+            sessionHolder = sessionHolder,
+            signCalculator = signCalculator,
+            phoneBrand = { Build.MANUFACTURER.ifBlank { "other" } },
+        )
+
+    @Provides
+    @Singleton
+    @PenguinLifeOkHttpClient
+    fun provideOkHttpClient(authInterceptor: PenguinLifeAuthInterceptor): OkHttpClient {
+        val builder = OkHttpClient.Builder().addInterceptor(authInterceptor)
+        if (BuildConfig.DEBUG) {
+            val logging =
+                HttpLoggingInterceptor().apply {
+                    level = HttpLoggingInterceptor.Level.BODY
+                }
+            builder.addInterceptor(logging)
+        }
+        return builder.build()
+    }
+
+    @Provides
+    @Singleton
+    fun provideApiService(
+        @PenguinLifeOkHttpClient client: OkHttpClient,
+    ): PenguinLifeApiService =
+        retrofit2.Retrofit
+            .Builder()
+            .baseUrl(PenguinLifeApiConfig.BASE_URL.toHttpUrl())
+            .client(client)
+            .addConverterFactory(
+                PenguinLifeJson.asConverterFactory("application/json; charset=UTF-8".toMediaType()),
+            ).build()
+            .create(PenguinLifeApiService::class.java)
+
+    @Provides
+    @Singleton
+    fun provideRemoteDataSource(
+        api: PenguinLifeApiService,
+        sessionHolder: PenguinLifeSessionHolder,
+    ): PenguinLifeRemoteDataSource =
+        PenguinLifeRemoteDataSource(
+            api = api,
+            sessionHolder = sessionHolder,
+        )
+}
+
+/** 胖乖生活本地数据装配。 */
+@Module
+@InstallIn(SingletonComponent::class)
+internal object PenguinLifeDataModule {
+    @Provides
+    @Singleton
+    fun provideSecretCipher(): PenguinLifeSecretCipher = PenguinLifeKeystoreSecretCipher()
+
+    @Provides
+    @Singleton
+    @PenguinLifeCoroutineScope
+    fun provideCoroutineScope(): CoroutineScope =
+        CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    @Provides
+    @Singleton
+    fun provideLocalSessionStore(
+        @ApplicationContext context: Context,
+        sessionHolder: PenguinLifeSessionHolder,
+        secretCipher: PenguinLifeSecretCipher,
+        @PenguinLifeCoroutineScope scope: CoroutineScope,
+    ): PenguinLifeLocalSessionStore {
+        val dataStore =
+            androidx.datastore.preferences.core.PreferenceDataStoreFactory.create(
+                produceFile = { context.preferencesDataStoreFile(DATASTORE_FILE_NAME) },
+            )
+        val store =
+            PenguinLifeLocalSessionStore(
+                dataStore = dataStore,
+                sessionHolder = sessionHolder,
+                secretCipher = secretCipher,
+            )
+        runBlocking(Dispatchers.IO) {
+            store.syncHolder(dataStore.data.first())
+        }
+        scope.launch {
+            dataStore.data.collect { stored -> store.syncHolder(stored) }
+        }
+        return store
+    }
+
+    @Provides
+    @Singleton
+    fun provideSessionRepository(
+        remote: PenguinLifeRemoteDataSource,
+        sessionHolder: PenguinLifeSessionHolder,
+        localStore: PenguinLifeLocalSessionStore,
+    ): PenguinLifeSessionRepository =
+        PenguinLifeSessionRepository(
+            remote = remote,
+            sessionHolder = sessionHolder,
+            localStore = localStore,
+        )
+
+    @Provides
+    @Singleton
+    fun provideAccountRepository(
+        remote: PenguinLifeRemoteDataSource,
+    ): PenguinLifeAccountRepository = PenguinLifeAccountRepository(remote)
+
+    @Provides
+    @Singleton
+    fun provideWaterRepository(remote: PenguinLifeRemoteDataSource): PenguinLifeWaterRepository =
+        PenguinLifeWaterRepository(remote)
+
+    private const val DATASTORE_FILE_NAME = "penguin_life"
+}

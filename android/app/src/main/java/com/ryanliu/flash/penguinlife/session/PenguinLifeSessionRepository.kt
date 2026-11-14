@@ -1,0 +1,140 @@
+package com.ryanliu.flash.penguinlife.session
+
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiConfig
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiEnvelope
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeError
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeRemoteDataSource
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
+/** 会话探测结果。 */
+enum class PenguinLifeSessionProbeResult {
+    /** 未登录，未发起探测。 */
+    IDLE,
+
+    /** 会话有效，或网络失败静默保留本地会话。 */
+    VALID,
+
+    /** token 已失效，本地会话已清。 */
+    INVALID,
+}
+
+/**
+ * 会话业务规则：登录（短信验证码）、探测、登出、token 导入。
+ */
+class PenguinLifeSessionRepository(
+    private val remote: PenguinLifeRemoteDataSource,
+    private val sessionHolder: PenguinLifeSessionHolder,
+    private val localStore: PenguinLifeLocalSessionStore,
+) {
+    /**
+     * 发送登录验证码。
+     */
+    suspend fun sendLoginCode(phone: String): Result<Unit> =
+        remote
+            .sendCode(
+                fields =
+                    mapOf(
+                        PenguinLifeApiConfig.FIELD_PHONE to phone,
+                        PenguinLifeApiConfig.FIELD_TEMPLATE to PenguinLifeApiConfig.TEMPLATE_REG,
+                    ),
+            ).mapCatching { envelope ->
+                envelope.requireSuccess()
+            }
+
+    /**
+     * 短信验证码登录；成功后持久化会话。
+     */
+    suspend fun login(
+        phone: String,
+        verify: String,
+    ): Result<Unit> =
+        remote
+            .userReg(
+                fields =
+                    mapOf(
+                        PenguinLifeApiConfig.FIELD_CHANNEL to PenguinLifeApiConfig.CHANNEL,
+                        PenguinLifeApiConfig.FIELD_PHONE to phone,
+                        PenguinLifeApiConfig.FIELD_VERIFY to verify,
+                    ),
+            ).mapCatching { envelope ->
+                envelope.requireSuccess()
+                val token = decodeToken(envelope)
+                if (token.isBlank()) {
+                    throw PenguinLifeError.Business(envelope.code, envelope.msg)
+                }
+                localStore.saveSession(PenguinLifeSession(token = token, phone = phone))
+            }
+
+    /**
+     * 会话探测：未登录返回 [PenguinLifeSessionProbeResult.IDLE]；
+     * token 失效清本地会话返回 [PenguinLifeSessionProbeResult.INVALID]；
+     * 网络等失败静默保留本地会话返回 [PenguinLifeSessionProbeResult.VALID]。
+     */
+    suspend fun probeSession(): PenguinLifeSessionProbeResult {
+        if (!sessionHolder.session.isLoggedIn) {
+            return PenguinLifeSessionProbeResult.IDLE
+        }
+        val tokenAtStart = sessionHolder.session.token
+        return remote
+            .userInfo(fields = emptyMap())
+            .fold(
+                onSuccess = { envelope ->
+                    runCatching { envelope.requireSuccess() }
+                        .fold(
+                            onSuccess = { PenguinLifeSessionProbeResult.VALID },
+                            onFailure = { error ->
+                                handleProbeError(error, tokenAtStart)
+                            },
+                        )
+                },
+                onFailure = { error ->
+                    handleProbeError(error, tokenAtStart)
+                },
+            )
+    }
+
+    /**
+     * 退出登录：有 token 时先请求服务端注销，随后清本地会话。
+     */
+    suspend fun logout() {
+        val token = sessionHolder.session.token
+        if (token.isNotBlank()) {
+            remote.userRelease(
+                fields =
+                    mapOf(
+                        PenguinLifeApiConfig.FIELD_CHANNEL to PenguinLifeApiConfig.CHANNEL_RELEASE,
+                    ),
+            )
+        }
+        localStore.clearSession()
+    }
+
+    /**
+     * 导入既有 token：经 user/info 校验后保存。
+     */
+    suspend fun importSession(token: String): Result<Unit> {
+        val imported = PenguinLifeSession(token = token, phone = "")
+        return remote
+            .userInfo(
+                fields = mapOf(PenguinLifeApiConfig.FIELD_TOKEN to token),
+            ).mapCatching { envelope ->
+                envelope.requireSuccess()
+                localStore.saveSession(imported)
+            }
+    }
+
+    private suspend fun handleProbeError(
+        error: Throwable,
+        tokenAtStart: String,
+    ): PenguinLifeSessionProbeResult =
+        if (error is PenguinLifeError.NotLoggedIn && sessionHolder.session.token == tokenAtStart) {
+            localStore.clearSession()
+            PenguinLifeSessionProbeResult.INVALID
+        } else {
+            PenguinLifeSessionProbeResult.VALID
+        }
+
+    private fun decodeToken(envelope: PenguinLifeApiEnvelope): String =
+        (envelope.data as? JsonObject)?.get("token")?.let { (it as? JsonPrimitive)?.content } ?: ""
+}

@@ -1,0 +1,76 @@
+package com.ryanliu.flash.penguinlife.remote
+
+import com.ryanliu.flash.penguinlife.session.PenguinLifeSessionHolder
+import okhttp3.Interceptor
+import okhttp3.Response
+
+/**
+ * 开阀/下单风控上下文：经 OkHttp 请求 tag 传入，触发风控六头附加。
+ */
+internal data class PenguinLifeOrderRisk(
+    val imei: String,
+    val lat: String,
+    val lng: String,
+    val categoryCode: String = PenguinLifeApiConfig.CATEGORY_CODE_WATER_DISPENSER,
+)
+
+/**
+ * 为每个请求附加官方 App 鉴权头并计算 sign；不修改请求 body。
+ *
+ * 无 token 时不设置 Authorization；有 token 时 Authorization 与 sign 明文 token 一致。
+ */
+internal class PenguinLifeAuthInterceptor(
+    private val sessionHolder: PenguinLifeSessionHolder,
+    private val signCalculator: PenguinLifeSignCalculator,
+    private val phoneBrand: () -> String,
+    private val clock: () -> Long = System::currentTimeMillis,
+) : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val original = chain.request()
+        val timestamp = clock().toString()
+        val token = sessionHolder.session.token
+        val sign =
+            signCalculator.sign(
+                encodedPath = original.url.encodedPath,
+                token = token,
+                timestamp = timestamp,
+            )
+        val signed =
+            original
+                .newBuilder()
+                .header(PenguinLifeApiConfig.HEADER_VERSION, PenguinLifeApiConfig.VERSION)
+                .header(PenguinLifeApiConfig.HEADER_CHANNEL, PenguinLifeApiConfig.CHANNEL)
+                .header(PenguinLifeApiConfig.HEADER_TIMESTAMP, timestamp)
+                .header(PenguinLifeApiConfig.HEADER_SIGN, sign)
+                .header(PenguinLifeApiConfig.HEADER_USER_AGENT, PenguinLifeApiConfig.USER_AGENT)
+                .header(PenguinLifeApiConfig.HEADER_CONTENT_TYPE, PenguinLifeApiConfig.CONTENT_TYPE)
+                .header(PenguinLifeApiConfig.HEADER_PHONE_BRAND, phoneBrand())
+                .header(PenguinLifeApiConfig.HEADER_HOST, PenguinLifeApiConfig.HOST)
+                .header(PenguinLifeApiConfig.HEADER_CONNECTION, PenguinLifeApiConfig.CONNECTION)
+                .apply {
+                    if (token.isNotBlank()) {
+                        header(PenguinLifeApiConfig.HEADER_AUTHORIZATION, token)
+                    }
+                    val orderRisk = original.tag(PenguinLifeOrderRisk::class.java)
+                    if (orderRisk != null) {
+                        val orderRiskSign =
+                            signCalculator.orderRiskSign(
+                                token = token,
+                                timestamp = timestamp,
+                                imei = orderRisk.imei,
+                                lat = orderRisk.lat,
+                                lng = orderRisk.lng,
+                                categoryCode = orderRisk.categoryCode,
+                                encodedPath = original.url.encodedPath,
+                            )
+                        header(PenguinLifeApiConfig.HEADER_IMEI, orderRisk.imei)
+                        header(PenguinLifeApiConfig.HEADER_CATEGORY_CODE, orderRisk.categoryCode)
+                        header(PenguinLifeApiConfig.HEADER_LAT, orderRisk.lat)
+                        header(PenguinLifeApiConfig.HEADER_LNG, orderRisk.lng)
+                        header(PenguinLifeApiConfig.HEADER_ORDER_RISK_SIGN, orderRiskSign)
+                        header(PenguinLifeApiConfig.HEADER_ORDER_RISK_TIMESTAMP, timestamp)
+                    }
+                }.build()
+        return chain.proceed(signed)
+    }
+}
