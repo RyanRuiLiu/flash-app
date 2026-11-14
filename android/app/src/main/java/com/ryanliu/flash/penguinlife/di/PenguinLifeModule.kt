@@ -4,7 +4,9 @@ import android.content.Context
 import android.os.Build
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.ryanliu.flash.BuildConfig
+import com.ryanliu.flash.penguinlife.PenguinLifeDispenseController
 import com.ryanliu.flash.penguinlife.data.PenguinLifeBalanceRepository
+import com.ryanliu.flash.penguinlife.data.PenguinLifeDevicePreferences
 import com.ryanliu.flash.penguinlife.data.PenguinLifeDeviceRepository
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterDetailCache
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterRepository
@@ -130,6 +132,7 @@ internal object PenguinLifeModule {
 
 /** 胖乖生活本地数据装配。 */
 @Module
+@Suppress("TooManyFunctions")
 @InstallIn(SingletonComponent::class)
 internal object PenguinLifeDataModule {
     @Provides
@@ -219,6 +222,26 @@ internal object PenguinLifeDataModule {
     fun provideWaterSyncRepository(
         remote: PenguinLifeRemoteDataSource,
     ): PenguinLifeWaterSyncRepository = PenguinLifeWaterSyncRepository(remote)
+
+    @Provides
+    @Singleton
+    fun provideDevicePreferences(
+        @PenguinLifeDataStore dataStore:
+            androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>,
+    ): PenguinLifeDevicePreferences = PenguinLifeDevicePreferences(dataStore)
+
+    @Provides
+    @Singleton
+    fun provideDispenseController(
+        deviceRepository: PenguinLifeDeviceRepository,
+        waterSyncRepository: PenguinLifeWaterSyncRepository,
+        @PenguinLifeCoroutineScope scope: CoroutineScope,
+    ): PenguinLifeDispenseController =
+        PenguinLifeDispenseController(
+            deviceRepository = deviceRepository,
+            waterSyncRepository = waterSyncRepository,
+            scope = scope,
+        )
 
     private const val DATASTORE_FILE_NAME = "penguin_life"
 }

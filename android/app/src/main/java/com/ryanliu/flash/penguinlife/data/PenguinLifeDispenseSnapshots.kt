@@ -75,6 +75,11 @@ data class PenguinLifeOrderSyncSnapshot(
     val messageId: String,
 )
 
+/** 静默后付准备产物：unlock promotions 第三项的积分取值。 */
+internal data class PenguinLifeWaterQuietPrepOutcome(
+    val usePointsInPromotions: Boolean,
+)
+
 /** 饮水 SKU 选型：`feature` 含「饮水」优先，否则首项。 */
 internal fun List<PenguinLifeGoodsSkuDto>.selectWaterSkuItem(): PenguinLifeGoodsSkuDto =
     firstOrNull { dto -> dto.feature?.contains(WATER_FEATURE_KEYWORD) == true } ?: first()

@@ -10,6 +10,7 @@ import com.ryanliu.flash.penguinlife.remote.PenguinLifeWaterSyncDto
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeWaterUnlockDto
 import com.ryanliu.flash.penguinlife.remote.decodeData
 import com.ryanliu.flash.penguinlife.remote.decodeDataOrNull
+import kotlinx.coroutines.delay
 
 /** 开停水 HTTP 仓库：unlock / msg 同步 / water 同步 / 结束 / 后付订单同步。 */
 class PenguinLifeWaterSyncRepository(
@@ -96,6 +97,35 @@ class PenguinLifeWaterSyncRepository(
                 envelope.requireSuccess()
                 envelope.decodeDataOrNull<PenguinLifeOrderSyncDto>()?.toOrderSyncSnapshot()
             }
+
+    /** 开阀指令回执确认：轮询 msg/sync 至 ok 或开阀码；超时返回 false。 */
+    suspend fun awaitMsgSyncAck(msgId: String): Boolean {
+        val deadline = System.currentTimeMillis() + MSG_SYNC_TIMEOUT_MS
+        while (System.currentTimeMillis() < deadline) {
+            msgSync(msgId).fold(
+                onSuccess = { snapshot ->
+                    if (snapshot != null && isMsgSyncSuccess(snapshot)) {
+                        return true
+                    }
+                },
+                onFailure = { },
+            )
+            delay(MSG_SYNC_POLL_MS)
+        }
+        return false
+    }
+
+    private fun isMsgSyncSuccess(snapshot: PenguinLifeWaterMsgSyncSnapshot): Boolean {
+        val stateOk = snapshot.state?.equals("ok", ignoreCase = true) == true
+        val codeOpen = snapshot.code == MSG_SYNC_OPEN_CODE
+        return stateOk || codeOpen
+    }
+
+    private companion object {
+        const val MSG_SYNC_POLL_MS = 1_000L
+        const val MSG_SYNC_TIMEOUT_MS = 15_000L
+        const val MSG_SYNC_OPEN_CODE = "05"
+    }
 }
 
 /** unlock 请求体（管线组装）。 */

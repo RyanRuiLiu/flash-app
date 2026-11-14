@@ -21,6 +21,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -131,6 +132,16 @@ private fun PenguinLifeLoggedInRow(
                 }
                 viewModel.showMessage("已复制")
             },
+    )
+    val usePoints by viewModel.usePointsDiscount.collectAsState()
+    ListItem(
+        headlineContent = { Text(text = "使用积分抵扣") },
+        trailingContent = {
+            Switch(
+                checked = usePoints,
+                onCheckedChange = { viewModel.setUsePointsDiscount(it) },
+            )
+        },
     )
 }
 

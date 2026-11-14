@@ -1,7 +1,7 @@
 package com.ryanliu.flash.penguinlife.data
 
 /** 个人设备条目：goodsId 为胖乖生活商品 id，name 为展示名。 */
-internal data class PenguinLifeDevice(
+data class PenguinLifeDevice(
     val goodsId: String,
     val name: String,
 )

@@ -35,6 +35,12 @@ fun FlashShimmerBar(modifier: Modifier = Modifier) {
     )
 }
 
+/** 填满父级约束的扫光底（设备出水中格子整格扫光）。 */
+@Composable
+fun FlashShimmerBlock(modifier: Modifier = Modifier) {
+    Box(modifier = modifier.flashShimmer())
+}
+
 @Composable
 private fun Modifier.flashShimmer(): Modifier {
     val theme =

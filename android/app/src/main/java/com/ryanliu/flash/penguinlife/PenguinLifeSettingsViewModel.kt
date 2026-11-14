@@ -2,6 +2,7 @@ package com.ryanliu.flash.penguinlife
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ryanliu.flash.penguinlife.data.PenguinLifeDevicePreferences
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterRepository
 import com.ryanliu.flash.penguinlife.remote.penguinLifeUserMessage
 import com.ryanliu.flash.penguinlife.session.PenguinLifeSession
@@ -12,8 +13,10 @@ import javax.inject.Inject
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /** 设置页胖乖生活分区的界面状态。 */
@@ -38,16 +41,33 @@ data class PenguinLifeSettingsUiState(
  * 每个异步操作只作用于自己的控件，互不阻塞。
  */
 @HiltViewModel
+@Suppress("TooManyFunctions")
 class PenguinLifeSettingsViewModel
     @Inject
     constructor(
         private val sessionRepository: PenguinLifeSessionRepository,
         private val waterRepository: PenguinLifeWaterRepository,
         private val sessionHolder: PenguinLifeSessionHolder,
+        private val devicePreferences: PenguinLifeDevicePreferences,
     ) : ViewModel() {
         private val _uiState =
             MutableStateFlow(PenguinLifeSettingsUiState(session = sessionHolder.session))
         val uiState: StateFlow<PenguinLifeSettingsUiState> = _uiState.asStateFlow()
+
+        /** 使用积分抵扣开关（设备开阀 promotions 第三项取值）。 */
+        val usePointsDiscount: StateFlow<Boolean> =
+            devicePreferences.usePointsDiscount.stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.Eagerly,
+                initialValue = false,
+            )
+
+        /** 切换积分抵扣开关。 */
+        fun setUsePointsDiscount(value: Boolean) {
+            viewModelScope.launch {
+                devicePreferences.setUsePointsDiscount(value)
+            }
+        }
 
         private var cooldownJob: Job? = null
 

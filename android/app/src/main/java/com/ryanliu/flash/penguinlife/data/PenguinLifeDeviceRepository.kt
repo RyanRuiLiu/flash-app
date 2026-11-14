@@ -46,13 +46,13 @@ class PenguinLifeDeviceRepository(
 
     /** 店铺轮廓：开阀 risk 头的经纬度。 */
     suspend fun fetchShopOutline(
-        orgId: String,
+        orgId: Long,
         goodsId: String,
     ): Result<PenguinLifeShopOutlineSnapshot> =
         remote
             .shopOutlineV2(
                 mapOf(
-                    PenguinLifeApiConfig.FIELD_ORG_ID to orgId,
+                    PenguinLifeApiConfig.FIELD_ORG_ID to orgId.toString(),
                     PenguinLifeApiConfig.FIELD_GOODS_ID to goodsId,
                 ),
             ).mapCatching { envelope ->
@@ -70,7 +70,7 @@ class PenguinLifeDeviceRepository(
     /** 下单定位检查：data 布尔，true 表示需要定位校验。 */
     suspend fun isCheckLocation(
         imei: String,
-        orgId: String,
+        orgId: Long,
     ): Result<Boolean> =
         remote
             .isCheckLocation(
@@ -78,7 +78,7 @@ class PenguinLifeDeviceRepository(
                     PenguinLifeApiConfig.FIELD_CATEGORY_CODE to
                         PenguinLifeApiConfig.CATEGORY_CODE_WATER_DISPENSER,
                     PenguinLifeApiConfig.FIELD_IMEI_LOWER to imei,
-                    PenguinLifeApiConfig.FIELD_ORG_ID to orgId,
+                    PenguinLifeApiConfig.FIELD_ORG_ID to orgId.toString(),
                 ),
             ).mapCatching { envelope ->
                 envelope.requireSuccess()
@@ -88,14 +88,14 @@ class PenguinLifeDeviceRepository(
     /** 后付渠道确认（列表空 / 缺 method 仍视为成功）。 */
     suspend fun fetchAfterPayChannels(
         imei: String,
-        orgId: String,
+        orgId: Long,
     ): Result<Unit> =
         remote
             .afterPay(
                 mapOf(
                     PenguinLifeApiConfig.FIELD_IMEI_LOWER to imei,
                     PenguinLifeApiConfig.FIELD_USE_TICKET to "1",
-                    PenguinLifeApiConfig.FIELD_SHOP_ID to orgId,
+                    PenguinLifeApiConfig.FIELD_SHOP_ID to orgId.toString(),
                     PenguinLifeApiConfig.FIELD_GOODS_CATEGORY to
                         PenguinLifeApiConfig.CATEGORY_CODE_WATER_DISPENSER,
                 ),
