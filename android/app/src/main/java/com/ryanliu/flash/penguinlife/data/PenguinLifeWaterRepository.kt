@@ -44,6 +44,11 @@ class PenguinLifeWaterRepository(
             },
         )
 
+    /** 清空内存中的详情缓存（登出时随会话一并清理）。 */
+    fun clearCaches() {
+        detailCache.clear()
+    }
+
     /**
      * 刷新今日/昨日统计。
      */
