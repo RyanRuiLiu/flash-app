@@ -1,0 +1,7 @@
+# detekt 官方默认规则之上的叠加配置（构建配置 buildUponDefaultConfig = true）。
+# FunctionNaming 豁免 @Composable：Compose API 指南规定返回 Unit 的
+# @Composable 函数使用 PascalCase（developer.android.com/develop/ui/compose/api-guidelines）。
+naming:
+  FunctionNaming:
+    ignoreAnnotated:
+      - 'Composable'

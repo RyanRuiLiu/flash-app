@@ -1,0 +1,28 @@
+# Gradle
+.gradle/
+build/
+
+# 本地配置与签名材料（绝不提交）
+local.properties
+keystore.properties
+*.jks
+*.keystore
+
+# 日志与构建产物
+*.log
+*.aab
+*.apk
+output-metadata.json
+
+# Android Studio
+.idea/
+*.iml
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Kotlin
+.kotlin/
+
+# Profiling
+*.hprof
