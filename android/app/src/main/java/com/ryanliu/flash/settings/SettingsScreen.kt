@@ -140,7 +140,7 @@ private fun PenguinLifeAccountRows(uiState: PenguinLifeSettingsUiState) {
         supportingContent = { Text(text = info?.balanceYuan?.let { "¥$it" } ?: "—") },
     )
     ListItem(
-        headlineContent = { Text(text = "代币") },
+        headlineContent = { Text(text = "小票余额") },
         supportingContent = { Text(text = info?.tokenCoinYuan?.let { "¥$it" } ?: "—") },
     )
 }

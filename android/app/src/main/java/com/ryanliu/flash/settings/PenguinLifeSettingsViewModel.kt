@@ -39,7 +39,7 @@ class PenguinLifeSettingsViewModel
     constructor(
         private val sessionRepository: PenguinLifeSessionRepository,
         private val accountRepository: PenguinLifeAccountRepository,
-        sessionHolder: PenguinLifeSessionHolder,
+        private val sessionHolder: PenguinLifeSessionHolder,
     ) : ViewModel() {
         private val _uiState =
             MutableStateFlow(PenguinLifeSettingsUiState(session = sessionHolder.session))
@@ -87,7 +87,10 @@ class PenguinLifeSettingsViewModel
                 sessionRepository
                     .login(phone, verify)
                     .fold(
-                        onSuccess = { refreshAccountInfo() },
+                        onSuccess = {
+                            _uiState.update { it.copy(session = sessionHolder.session) }
+                            refreshAccountInfo()
+                        },
                         onFailure = { error ->
                             _uiState.update { it.copy(userMessage = error.userFacingMessage()) }
                         },
