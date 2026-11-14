@@ -111,18 +111,20 @@ class PenguinLifeSessionRepository(
     }
 
     /**
-     * 导入既有 token：经 user/info 校验后保存。
+     * 导入既有 token：经 user/info 校验后保存；校验响应携带的手机号一并入库。
      */
-    suspend fun importSession(token: String): Result<Unit> {
-        val imported = PenguinLifeSession(token = token, phone = "")
-        return remote
+    suspend fun importSession(token: String): Result<Unit> =
+        remote
             .userInfo(
                 fields = mapOf(PenguinLifeApiConfig.FIELD_TOKEN to token),
             ).mapCatching { envelope ->
                 envelope.requireSuccess()
-                localStore.saveSession(imported)
+                val phone = decodePhone(envelope)
+                localStore.saveSession(PenguinLifeSession(token = token, phone = phone))
             }
-    }
+
+    private fun decodePhone(envelope: PenguinLifeApiEnvelope): String =
+        (envelope.data as? JsonObject)?.get("phone")?.let { (it as? JsonPrimitive)?.content } ?: ""
 
     private suspend fun handleProbeError(
         error: Throwable,
