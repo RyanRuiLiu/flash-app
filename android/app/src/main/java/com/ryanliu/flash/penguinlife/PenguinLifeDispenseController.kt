@@ -50,12 +50,8 @@ sealed interface PenguinLifeDevicePhase {
 
     /**
      * 出水中：扫光底，点击结算。
-     *
-     * @property seconds 会话时长（秒），锚点为首次 status:1（设备确认出水），墙钟每秒递增。
      */
-    data class Running(
-        val seconds: Int,
-    ) : PenguinLifeDevicePhase
+    data object Running : PenguinLifeDevicePhase
 
     /** 停水 / 结算中：不可点。 */
     data object Stopping : PenguinLifeDevicePhase
@@ -76,11 +72,6 @@ class PenguinLifeDispenseController
         /** 出水会话的 skuId（结算轮询用），准入成功即记录、结算完成移除。 */
         private val activeSkuIds = ConcurrentHashMap<String, String>()
 
-        /** 出水会话秒数锚点（首次 status:1 时刻），仅 Running 期间存在。 */
-        private val anchors = ConcurrentHashMap<String, Long>()
-
-        private val tickerJobs = ConcurrentHashMap<String, Job>()
-
         private val _phases = MutableStateFlow<Map<String, PenguinLifeDevicePhase>>(emptyMap())
 
         /** 各设备相位（缺省 [PenguinLifeDevicePhase.Idle]）。 */
@@ -95,45 +86,7 @@ class PenguinLifeDispenseController
             goodsId: String,
             phase: PenguinLifeDevicePhase,
         ) {
-            if (phase !is PenguinLifeDevicePhase.Running) {
-                tickerJobs.remove(goodsId)?.cancel()
-                anchors.remove(goodsId)
-            }
             _phases.update { it + (goodsId to phase) }
-        }
-
-        /** 进入 Running：秒数归零并启动墙钟节拍器；锚点由轮询首个 status:1 设置。 */
-        private fun startRunning(goodsId: String) {
-            setPhase(goodsId, PenguinLifeDevicePhase.Running(seconds = 0))
-            if (tickerJobs.containsKey(goodsId)) {
-                return
-            }
-            val job =
-                scope.launch {
-                    while (true) {
-                        delay(TICKER_PERIOD_MS)
-                        val anchor = anchors[goodsId]
-                        if (anchor != null) {
-                            val seconds =
-                                ((System.currentTimeMillis() - anchor) / TICKER_PERIOD_MS).toInt()
-                            var alive = true
-                            _phases.update { current ->
-                                val phase = current[goodsId]
-                                if (phase is PenguinLifeDevicePhase.Running) {
-                                    current + (goodsId to phase.copy(seconds = seconds))
-                                } else {
-                                    alive = false
-                                    current
-                                }
-                            }
-                            if (!alive) {
-                                break
-                            }
-                        }
-                    }
-                }
-            tickerJobs[goodsId] = job
-            job.invokeOnCompletion { tickerJobs.remove(goodsId, job) }
         }
 
         private fun message(text: String) {
@@ -206,7 +159,7 @@ class PenguinLifeDispenseController
                             }
                             UnlockIds(orderNo = fresh.orderNo, msgId = fresh.msgId)
                         }
-                    startRunning(goodsId)
+                    setPhase(goodsId, PenguinLifeDevicePhase.Running)
                     pollUntilSettled(
                         goodsId = goodsId,
                         skuId = facts.skuId,
@@ -315,11 +268,6 @@ class PenguinLifeDispenseController
                             settled = true
                         },
                         onSuccess = { snapshot ->
-                            if (snapshot?.status == STATUS_FLOWING &&
-                                _phases.value[goodsId] is PenguinLifeDevicePhase.Running
-                            ) {
-                                anchors.putIfAbsent(goodsId, System.currentTimeMillis())
-                            }
                             settled =
                                 handlePollDecision(
                                     goodsId = goodsId,
@@ -389,9 +337,7 @@ class PenguinLifeDispenseController
             const val USAGE_ENDED = "使用结束"
             const val DEVICE_FAULT = "设备故障"
             const val DEVICE_RESPONSE_TIMEOUT = "设备响应超时"
-            const val WATER_SYNC_POLL_MS = 1_000L
-            const val TICKER_PERIOD_MS = 1_000L
-            const val STATUS_FLOWING = 1
+            const val WATER_SYNC_POLL_MS = 1_500L
             const val MESSAGE_BUFFER = 8
         }
     }

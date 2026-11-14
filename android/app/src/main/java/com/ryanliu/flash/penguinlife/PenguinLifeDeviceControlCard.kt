@@ -42,6 +42,7 @@ private const val DARK_CELL_LUMINANCE_THRESHOLD = 0.5f
 private const val DISABLED_CONTAINER_ALPHA = 0.48f
 
 private const val LABEL_STARTING = "解锁中"
+private const val LABEL_RUNNING = "点击结算"
 private const val LABEL_STOPPING = "结算中"
 
 /** 设备控制卡：个人设备格，点击开停出水。 */
@@ -88,7 +89,7 @@ private fun DeviceControlCell(
     val cellShape = MaterialTheme.shapes.small
     val clickable =
         when (phase) {
-            PenguinLifeDevicePhase.Idle, is PenguinLifeDevicePhase.Running -> onTap
+            PenguinLifeDevicePhase.Idle, PenguinLifeDevicePhase.Running -> onTap
             PenguinLifeDevicePhase.Starting, PenguinLifeDevicePhase.Stopping -> null
         }
     val containerColor =
@@ -112,7 +113,7 @@ private fun DeviceControlCell(
                     contentDescription = cellA11yText(device = device, phase = phase)
                 },
     ) {
-        if (phase is PenguinLifeDevicePhase.Running) {
+        if (phase == PenguinLifeDevicePhase.Running) {
             Box(modifier = Modifier.matchParentSize()) {
                 FlashShimmerBlock()
             }
@@ -154,7 +155,7 @@ private fun CellIcon(phase: PenguinLifeDevicePhase) {
             )
         }
 
-        is PenguinLifeDevicePhase.Running -> {
+        PenguinLifeDevicePhase.Running -> {
             Icon(
                 painter = painterResource(R.drawable.ic_device_opacity),
                 contentDescription = null,
@@ -181,7 +182,7 @@ private fun cellLabel(
     when (phase) {
         PenguinLifeDevicePhase.Idle -> device.name
         PenguinLifeDevicePhase.Starting -> LABEL_STARTING
-        is PenguinLifeDevicePhase.Running -> "结算（${phase.seconds}s）"
+        PenguinLifeDevicePhase.Running -> LABEL_RUNNING
         PenguinLifeDevicePhase.Stopping -> LABEL_STOPPING
     }
 
