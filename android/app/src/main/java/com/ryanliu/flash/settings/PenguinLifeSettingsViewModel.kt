@@ -2,12 +2,8 @@ package com.ryanliu.flash.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.ryanliu.flash.penguinlife.data.PenguinLifeAccountInfo
-import com.ryanliu.flash.penguinlife.data.PenguinLifeAccountRepository
-import com.ryanliu.flash.penguinlife.remote.PenguinLifeError
 import com.ryanliu.flash.penguinlife.session.PenguinLifeSession
 import com.ryanliu.flash.penguinlife.session.PenguinLifeSessionHolder
-import com.ryanliu.flash.penguinlife.session.PenguinLifeSessionProbeResult
 import com.ryanliu.flash.penguinlife.session.PenguinLifeSessionRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -21,7 +17,6 @@ import kotlinx.coroutines.launch
 /** 设置页胖乖生活分区的界面状态。 */
 data class PenguinLifeSettingsUiState(
     val session: PenguinLifeSession = PenguinLifeSession(),
-    val accountInfo: PenguinLifeAccountInfo? = null,
     val sendCodeCooldownSeconds: Int = 0,
     val isLoading: Boolean = false,
     val userMessage: String? = null,
@@ -31,14 +26,14 @@ data class PenguinLifeSettingsUiState(
 }
 
 /**
- * 设置页胖乖生活分区：登录（短信验证码）、会话探测、账户展示与退出登录。
+ * 设置页胖乖生活分区：仅读本地会话，进入页面零网络请求；
+ * 网络只发生在用户主动操作（登录 / Token 导入 / 退出登录）时。
  */
 @HiltViewModel
 class PenguinLifeSettingsViewModel
     @Inject
     constructor(
         private val sessionRepository: PenguinLifeSessionRepository,
-        private val accountRepository: PenguinLifeAccountRepository,
         private val sessionHolder: PenguinLifeSessionHolder,
     ) : ViewModel() {
         private val _uiState =
@@ -46,10 +41,6 @@ class PenguinLifeSettingsViewModel
         val uiState: StateFlow<PenguinLifeSettingsUiState> = _uiState.asStateFlow()
 
         private var cooldownJob: Job? = null
-
-        init {
-            probeSession()
-        }
 
         /**
          * 发送登录验证码并开始 60 秒冷却。
@@ -72,7 +63,7 @@ class PenguinLifeSettingsViewModel
         }
 
         /**
-         * 短信验证码登录；成功后拉取账户信息。
+         * 短信验证码登录；成功后同步本地会话状态。
          */
         fun login(
             phone: String,
@@ -89,7 +80,6 @@ class PenguinLifeSettingsViewModel
                     .fold(
                         onSuccess = {
                             _uiState.update { it.copy(session = sessionHolder.session) }
-                            refreshAccountInfo()
                         },
                         onFailure = { error ->
                             _uiState.update { it.copy(userMessage = error.userFacingMessage()) }
@@ -100,7 +90,7 @@ class PenguinLifeSettingsViewModel
         }
 
         /**
-         * 导入既有 token 登录；成功后同步会话状态并拉取账户信息。
+         * 导入既有 token 登录；成功后同步本地会话状态。
          */
         fun importToken(token: String) {
             if (token.isBlank()) {
@@ -114,7 +104,6 @@ class PenguinLifeSettingsViewModel
                     .fold(
                         onSuccess = {
                             _uiState.update { it.copy(session = sessionHolder.session) }
-                            refreshAccountInfo()
                         },
                         onFailure = { error ->
                             _uiState.update { it.copy(userMessage = error.userFacingMessage()) }
@@ -134,31 +123,6 @@ class PenguinLifeSettingsViewModel
             }
         }
 
-        /**
-         * 拉取账户信息；token 失效时清会话并回到未登录态。
-         */
-        fun refreshAccountInfo() {
-            viewModelScope.launch {
-                setLoading(true)
-                accountRepository
-                    .fetchAccountInfo()
-                    .fold(
-                        onSuccess = { info ->
-                            _uiState.update { it.copy(accountInfo = info, userMessage = null) }
-                        },
-                        onFailure = { error ->
-                            if (error is PenguinLifeError.NotLoggedIn) {
-                                sessionRepository.probeSession()
-                                _uiState.update { PenguinLifeSettingsUiState() }
-                            } else {
-                                _uiState.update { it.copy(userMessage = error.userFacingMessage()) }
-                            }
-                        },
-                    )
-                setLoading(false)
-            }
-        }
-
         fun consumeUserMessage() {
             _uiState.update { it.copy(userMessage = null) }
         }
@@ -166,16 +130,6 @@ class PenguinLifeSettingsViewModel
         /** 复制成功等瞬时提示，复用 Snackbar 通道。 */
         fun showMessage(message: String) {
             _uiState.update { it.copy(userMessage = message) }
-        }
-
-        private fun probeSession() {
-            viewModelScope.launch {
-                if (sessionRepository.probeSession() == PenguinLifeSessionProbeResult.VALID &&
-                    _uiState.value.isLoggedIn
-                ) {
-                    refreshAccountInfo()
-                }
-            }
         }
 
         private fun startCooldown() {
@@ -208,8 +162,8 @@ private fun MutableStateFlow<PenguinLifeSettingsUiState>.update(
 
 private fun Throwable.userFacingMessage(): String =
     when (this) {
-        is PenguinLifeError.NotLoggedIn -> "登录已失效，请重新登录"
-        is PenguinLifeError.InvalidSmsCode -> "验证码错误"
-        is PenguinLifeError.Business -> message ?: "操作失败"
+        is com.ryanliu.flash.penguinlife.remote.PenguinLifeError.NotLoggedIn -> "登录已失效，请重新登录"
+        is com.ryanliu.flash.penguinlife.remote.PenguinLifeError.InvalidSmsCode -> "验证码错误"
+        is com.ryanliu.flash.penguinlife.remote.PenguinLifeError.Business -> message ?: "操作失败"
         else -> "网络异常"
     }

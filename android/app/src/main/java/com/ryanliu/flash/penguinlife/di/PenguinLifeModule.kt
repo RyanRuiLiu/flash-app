@@ -4,7 +4,6 @@ import android.content.Context
 import android.os.Build
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.ryanliu.flash.BuildConfig
-import com.ryanliu.flash.penguinlife.data.PenguinLifeAccountRepository
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterRepository
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiConfig
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiService
@@ -164,12 +163,6 @@ internal object PenguinLifeDataModule {
             sessionHolder = sessionHolder,
             localStore = localStore,
         )
-
-    @Provides
-    @Singleton
-    fun provideAccountRepository(
-        remote: PenguinLifeRemoteDataSource,
-    ): PenguinLifeAccountRepository = PenguinLifeAccountRepository(remote)
 
     @Provides
     @Singleton

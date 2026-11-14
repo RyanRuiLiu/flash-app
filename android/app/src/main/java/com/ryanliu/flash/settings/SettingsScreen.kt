@@ -127,9 +127,7 @@ private fun PenguinLifeLoggedInRow(
     onLogout: () -> Unit,
 ) {
     val clipboard = LocalClipboardManager.current
-    val accountLabel =
-        uiState.accountInfo?.phone?.takeIf { it.isNotBlank() }
-            ?: uiState.session.phone.ifBlank { "已登录" }
+    val accountLabel = uiState.session.phone.ifBlank { "已登录" }
     ListItem(
         headlineContent = { Text(text = "当前账号") },
         supportingContent = { Text(text = accountLabel) },
