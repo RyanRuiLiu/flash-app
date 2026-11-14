@@ -1,11 +1,8 @@
 package com.ryanliu.flash.navigation
 
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.Lifecycle
+import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -26,34 +23,32 @@ data object Home
 data object Settings
 
 /**
- * 应用导航宿主：首页与设置页两个目的地。
+ * 仅当当前目的地生命周期处于 RESUMED（转场已结束）时执行导航操作。
  *
- * 返回方向的出屏页（设置页）瞬时卸载：出屏页的返回按钮在转场期间不再可触发
- * 第二次 popBackStack——转场期二次弹栈会清空内容树导致全白；入屏动画保留。
+ * 转场进行中出屏页仍留在组合树内，其可点击控件（如返回按钮）残留交互；
+ * 该窗口内的二次导航/弹栈会清空内容树导致全白，故予以阻断。
+ */
+private fun NavHostController.performIfResumed(action: NavHostController.() -> Unit) {
+    if (currentBackStackEntry?.lifecycle?.currentState == Lifecycle.State.RESUMED) {
+        action()
+    }
+}
+
+/**
+ * 应用导航宿主：首页与设置页两个目的地。
  */
 @Composable
 fun FlashNavHost() {
     val navController = rememberNavController()
-    NavHost(
-        navController = navController,
-        startDestination = Home,
-        enterTransition = {
-            slideInHorizontally(animationSpec = tween(durationMillis = 200)) { it }
-        },
-        exitTransition = { fadeOut(animationSpec = tween(durationMillis = 200)) },
-        popEnterTransition = {
-            slideInHorizontally(animationSpec = tween(durationMillis = 200)) { -it }
-        },
-        popExitTransition = { ExitTransition.None },
-    ) {
+    NavHost(navController = navController, startDestination = Home) {
         composable<Home> {
             HomeScreen(
-                onNavigateToSettings = { navController.navigate(Settings) },
+                onNavigateToSettings = { navController.performIfResumed { navigate(Settings) } },
             )
         }
         composable<Settings> {
             SettingsScreen(
-                onNavigateBack = { navController.popBackStack() },
+                onNavigateBack = { navController.performIfResumed { popBackStack() } },
             )
         }
     }
