@@ -10,17 +10,15 @@ import javax.inject.Inject
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 
-/** 设备控制卡界面状态源：相位 / 提示 / 积分抵扣开关。 */
+/** 设备控制卡界面状态源：相位 / 提示 / 积分抵扣开关读取。 */
 @HiltViewModel
 class PenguinLifeDeviceControlCardViewModel
     @Inject
     constructor(
         private val controller: PenguinLifeDispenseController,
-        private val preferences: PenguinLifeDevicePreferences,
+        preferences: PenguinLifeDevicePreferences,
     ) : ViewModel() {
         /** 设备清单（开发期配置）。 */
         val devices: List<PenguinLifeDevice> = PenguinLifeDevices.ALL
@@ -31,19 +29,13 @@ class PenguinLifeDeviceControlCardViewModel
         /** 开停过程提示（Toast 通道）。 */
         val messages: SharedFlow<String> = controller.messages
 
-        /** 使用积分抵扣开关。 */
+        /** 使用积分抵扣开关（写入入口在设置页）。 */
         val usePointsDiscount: StateFlow<Boolean> =
             preferences.usePointsDiscount.stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.Eagerly,
                 initialValue = false,
             )
-
-        fun setUsePointsDiscount(value: Boolean) {
-            viewModelScope.launch {
-                preferences.setUsePointsDiscount(value)
-            }
-        }
 
         /** 点击设备格：空闲开阀，出水中结算。 */
         fun onDeviceTap(device: PenguinLifeDevice) {

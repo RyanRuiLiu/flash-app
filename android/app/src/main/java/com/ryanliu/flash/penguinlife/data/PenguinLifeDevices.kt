@@ -6,7 +6,7 @@ data class PenguinLifeDevice(
     val name: String,
 )
 
-/** 个人设备清单：开发期配置（goodsId 取自旧版实测），无运行时自定义。 */
+/** 个人设备清单：开发期配置，无运行时自定义。 */
 internal object PenguinLifeDevices {
     val ALL: List<PenguinLifeDevice> =
         listOf(

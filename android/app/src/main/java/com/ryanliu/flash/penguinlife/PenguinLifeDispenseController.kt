@@ -6,12 +6,15 @@ import com.ryanliu.flash.penguinlife.data.PenguinLifeDeviceGoodsRoute
 import com.ryanliu.flash.penguinlife.data.PenguinLifeDeviceRepository
 import com.ryanliu.flash.penguinlife.data.PenguinLifeDeviceSessionFacts
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterAdmissionMode
+import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterSyncPollDecision
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterSyncRepository
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterSyncSnapshot
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterUnlockRequest
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterUnlockSnapshot
 import com.ryanliu.flash.penguinlife.data.blockFreshIfSoftInUse
 import com.ryanliu.flash.penguinlife.data.buildSessionFacts
+import com.ryanliu.flash.penguinlife.data.buildWaterUnlockPromotionsJson
+import com.ryanliu.flash.penguinlife.data.evaluateWaterSyncPoll
 import com.ryanliu.flash.penguinlife.data.isWaterDispenser
 import com.ryanliu.flash.penguinlife.data.resolveGoodsRoute
 import com.ryanliu.flash.penguinlife.data.resolveOutlineCoordinates
@@ -281,25 +284,27 @@ class PenguinLifeDispenseController
             orderNo: String,
             alreadyInStoppingPhase: Boolean,
         ): Boolean =
-            when {
-                snapshot == null -> {
+            when (val decision = evaluateWaterSyncPoll(snapshot)) {
+                PenguinLifeWaterSyncPollDecision.ContinueImmediate -> {
                     false
                 }
 
-                snapshot.status == STATUS_FAULT -> {
-                    fatal(goodsId, DEVICE_FAULT)
+                PenguinLifeWaterSyncPollDecision.ContinueAfterDelay -> {
+                    delay(WATER_SYNC_POLL_MS)
+                    false
+                }
+
+                PenguinLifeWaterSyncPollDecision.UsageEnded -> {
+                    message(USAGE_ENDED)
+                    setPhase(goodsId, PenguinLifeDevicePhase.Idle)
                     true
                 }
 
-                isSettleWithCharge(snapshot) -> {
+                is PenguinLifeWaterSyncPollDecision.ReadyToSettle -> {
                     if (!alreadyInStoppingPhase) {
                         setPhase(goodsId, PenguinLifeDevicePhase.Stopping)
                     }
-                    val settleOrderNo =
-                        snapshot.identify
-                            ?.trim()
-                            .orEmpty()
-                            .ifBlank { orderNo }
+                    val settleOrderNo = decision.orderNo.ifBlank { orderNo }
                     val succeeded =
                         runAfterPaySettlement(
                             waterSyncRepository = waterSyncRepository,
@@ -313,15 +318,9 @@ class PenguinLifeDispenseController
                     true
                 }
 
-                snapshot.status == STATUS_SETTLE_A || snapshot.status == STATUS_SETTLE_B -> {
-                    message(USAGE_ENDED)
-                    setPhase(goodsId, PenguinLifeDevicePhase.Idle)
+                PenguinLifeWaterSyncPollDecision.DeviceFault -> {
+                    fatal(goodsId, DEVICE_FAULT)
                     true
-                }
-
-                else -> {
-                    delay(WATER_SYNC_POLL_MS)
-                    false
                 }
             }
 
@@ -337,27 +336,7 @@ class PenguinLifeDispenseController
             const val DEVICE_FAULT = "设备故障"
             const val DEVICE_RESPONSE_TIMEOUT = "设备响应超时"
             const val WATER_SYNC_POLL_MS = 1_500L
-            const val STATUS_SETTLE_A = 3
-            const val STATUS_SETTLE_B = 5
-            const val STATUS_FAULT = 6
             const val MESSAGE_BUFFER = 8
-
-            fun isSettleWithCharge(snapshot: PenguinLifeWaterSyncSnapshot): Boolean {
-                val status = snapshot.status ?: return false
-                val amountPositive = (snapshot.amount?.toDoubleOrNull() ?: 0.0) > 0.0
-                return (status == STATUS_SETTLE_A || status == STATUS_SETTLE_B) &&
-                    amountPositive &&
-                    !snapshot.identify.isNullOrBlank()
-            }
-
-            fun buildWaterUnlockPromotionsJson(usePointsInPromotions: Boolean): String {
-                val thirdType = if (usePointsInPromotions) "8" else "-8"
-                return "[" +
-                    """{"promotionType":"-6"},""" +
-                    """{"promotionType":"-7"},""" +
-                    """{"promotionType":"$thirdType"}""" +
-                    "]"
-            }
         }
     }
 

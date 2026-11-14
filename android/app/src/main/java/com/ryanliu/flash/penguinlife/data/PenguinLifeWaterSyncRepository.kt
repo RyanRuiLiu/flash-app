@@ -16,9 +16,15 @@ import kotlinx.coroutines.delay
 class PenguinLifeWaterSyncRepository(
     private val remote: PenguinLifeRemoteDataSource,
 ) {
-    /** 开阀前预同步（与 Running 轮询同一端点）。 */
-    suspend fun preSyncWater(skuId: String): Result<PenguinLifeWaterSyncSnapshot?> =
-        waterSync(skuId)
+    /** 开阀前预同步：data 缺失按失败（设备状态未知不放行）。 */
+    suspend fun preSyncWater(skuId: String): Result<PenguinLifeWaterSyncSnapshot> =
+        remote
+            .goodsWaterSync(
+                mapOf(PenguinLifeApiConfig.FIELD_SKU_ID to skuId),
+            ).mapCatching { envelope ->
+                envelope.requireSuccess()
+                envelope.decodeData<PenguinLifeWaterSyncDto>().toWaterSyncSnapshot()
+            }
 
     /** unlock：skuId + promotions，经纬度走 OrderRisk 六头。 */
     suspend fun unlock(
@@ -104,7 +110,7 @@ class PenguinLifeWaterSyncRepository(
         while (System.currentTimeMillis() < deadline) {
             msgSync(msgId).fold(
                 onSuccess = { snapshot ->
-                    if (snapshot != null && isMsgSyncSuccess(snapshot)) {
+                    if (snapshot != null && isMsgSyncSuccess(snapshot.state, snapshot.code)) {
                         return true
                     }
                 },
@@ -115,16 +121,9 @@ class PenguinLifeWaterSyncRepository(
         return false
     }
 
-    private fun isMsgSyncSuccess(snapshot: PenguinLifeWaterMsgSyncSnapshot): Boolean {
-        val stateOk = snapshot.state?.equals("ok", ignoreCase = true) == true
-        val codeOpen = snapshot.code == MSG_SYNC_OPEN_CODE
-        return stateOk || codeOpen
-    }
-
     private companion object {
         const val MSG_SYNC_POLL_MS = 1_000L
         const val MSG_SYNC_TIMEOUT_MS = 15_000L
-        const val MSG_SYNC_OPEN_CODE = "05"
     }
 }
 

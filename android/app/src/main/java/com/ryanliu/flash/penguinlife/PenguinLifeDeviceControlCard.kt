@@ -39,6 +39,8 @@ import com.ryanliu.flash.ui.theme.Tokens
 
 private const val DARK_CELL_LUMINANCE_THRESHOLD = 0.5f
 
+private const val DISABLED_CONTAINER_ALPHA = 0.48f
+
 private const val LABEL_STARTING = "解锁中"
 private const val LABEL_RUNNING = "点击结算"
 private const val LABEL_STOPPING = "结算中"
@@ -90,6 +92,12 @@ private fun DeviceControlCell(
             PenguinLifeDevicePhase.Idle, PenguinLifeDevicePhase.Running -> onTap
             PenguinLifeDevicePhase.Starting, PenguinLifeDevicePhase.Stopping -> null
         }
+    val containerColor =
+        if (clickable == null) {
+            quickCellContainerColor().copy(alpha = DISABLED_CONTAINER_ALPHA)
+        } else {
+            quickCellContainerColor()
+        }
     Box(
         modifier =
             modifier
@@ -100,7 +108,7 @@ private fun DeviceControlCell(
                     } else {
                         Modifier
                     },
-                ).background(color = quickCellContainerColor(), shape = cellShape)
+                ).background(color = containerColor, shape = cellShape)
                 .semantics {
                     contentDescription = cellA11yText(device = device, phase = phase)
                 },
@@ -181,7 +189,11 @@ private fun cellLabel(
 private fun cellA11yText(
     device: PenguinLifeDevice,
     phase: PenguinLifeDevicePhase,
-): String = "${device.name}，${cellLabel(device = device, phase = phase)}"
+): String =
+    when (phase) {
+        PenguinLifeDevicePhase.Idle -> device.name
+        else -> "${device.name}，${cellLabel(device = device, phase = phase)}"
+    }
 
 /** 格子容器色：比卡片高一档（浅 surfaceContainerLow，深 surfaceContainerHigh）。 */
 @Composable

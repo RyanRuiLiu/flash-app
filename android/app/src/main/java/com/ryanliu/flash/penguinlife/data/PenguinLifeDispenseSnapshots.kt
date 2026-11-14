@@ -108,7 +108,7 @@ internal fun String?.parseGoodsDetailFlowmeter(): Int? {
     }.getOrNull()
 }
 
-/** 解析 `skus[].extAttr.level[0].price`（对齐 App AfterPayUseAct）；缺省为 null。 */
+/** 解析 `skus[].extAttr.level[0].price`；缺省为 null。 */
 internal fun String?.parseSkuBillingRate(): String? {
     val raw = this?.trim().orEmpty()
     if (raw.isEmpty()) {

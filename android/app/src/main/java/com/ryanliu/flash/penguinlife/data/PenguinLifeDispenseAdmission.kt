@@ -79,9 +79,9 @@ internal suspend fun resolveWaterAdmissionMode(
     waterSyncRepository: PenguinLifeWaterSyncRepository,
     skuId: String,
 ): Result<PenguinLifeWaterAdmissionMode> =
-    waterSyncRepository.waterSync(skuId).fold(
+    waterSyncRepository.preSyncWater(skuId).fold(
         onSuccess = { sync ->
-            when (sync?.workStatus) {
+            when (sync.workStatus) {
                 PenguinLifeAdmissionConstants.WORK_STATUS_RESUME -> {
                     Result.success(PenguinLifeWaterAdmissionMode.Resume)
                 }
