@@ -16,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -155,7 +156,7 @@ private fun WaterGridValue(
         isLoading = showValueLoading,
         valueTextStyle =
             if (emphasized) {
-                MaterialTheme.typography.titleMedium
+                MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
             } else {
                 MaterialTheme.typography.bodyMedium
             },
