@@ -1,6 +1,7 @@
 package com.ryanliu.flash.home
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -13,7 +14,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.pullToRefresh
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -22,6 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
@@ -66,25 +70,48 @@ fun HomeScreen(onNavigateToSettings: () -> Unit) {
             balanceViewModel.refreshOnEntry()
             waterViewModel.refreshOnEntry()
         }
-        PullToRefreshBox(
+        HomePullToRefreshContent(
             isRefreshing = balanceState.isLoading || waterState.isLoading,
             onRefresh = {
                 balanceViewModel.refreshOnEntry()
                 waterViewModel.refreshOnEntry()
             },
+            modifier = Modifier.padding(innerPadding),
+        )
+    }
+}
+
+/** 首页下拉刷新容器：官方 pullToRefresh 修饰符（阈值旧版 48dp）+ 官方指示器。 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HomePullToRefreshContent(
+    isRefreshing: Boolean,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val state = rememberPullToRefreshState()
+    Box(
+        modifier =
+            modifier.pullToRefresh(
+                isRefreshing = isRefreshing,
+                state = state,
+                onRefresh = onRefresh,
+                threshold = Tokens.PullToRefreshThreshold,
+            ),
+    ) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(Tokens.SpacingMedium),
+            contentPadding = PaddingValues(Tokens.SpacingLarge),
         ) {
-            LazyColumn(
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding),
-                verticalArrangement = Arrangement.spacedBy(Tokens.SpacingMedium),
-                contentPadding = PaddingValues(Tokens.SpacingLarge),
-            ) {
-                item { PenguinLifeBalanceCard() }
-                item { PenguinLifeWaterCard() }
-            }
+            item { PenguinLifeBalanceCard() }
+            item { PenguinLifeWaterCard() }
         }
+        PullToRefreshDefaults.Indicator(
+            modifier = Modifier.align(Alignment.TopCenter),
+            isRefreshing = isRefreshing,
+            state = state,
+        )
     }
 }
 

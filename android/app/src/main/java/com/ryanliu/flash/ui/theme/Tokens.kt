@@ -27,6 +27,9 @@ internal object Tokens {
     /** 弹层内容底部留白。 */
     val SheetContentBottomPadding: Dp = 32.dp
 
+    /** 下拉刷新触发距离。 */
+    val PullToRefreshThreshold: Dp = 48.dp
+
     /** 统计表首列宽（时段名）。 */
     val StatPeriodColumnWidth: Dp = 36.dp
 
