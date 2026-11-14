@@ -4,6 +4,7 @@ import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiConfig
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiEnvelope
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeError
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeRemoteDataSource
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -135,7 +136,7 @@ class PenguinLifeSessionRepository(
             }
 
     private fun decodePhone(envelope: PenguinLifeApiEnvelope): String =
-        (envelope.data as? JsonObject)?.get("phone")?.let { (it as? JsonPrimitive)?.content } ?: ""
+        (envelope.data as? JsonObject)?.get("phone").asStringOrNull() ?: ""
 
     private suspend fun handleProbeError(
         error: Throwable,
@@ -149,5 +150,9 @@ class PenguinLifeSessionRepository(
         }
 
     private fun decodeToken(envelope: PenguinLifeApiEnvelope): String =
-        (envelope.data as? JsonObject)?.get("token")?.let { (it as? JsonPrimitive)?.content } ?: ""
+        (envelope.data as? JsonObject)?.get("token").asStringOrNull() ?: ""
 }
+
+/** JSON 字符串取值；JSON null 视为缺失返回 null。 */
+private fun kotlinx.serialization.json.JsonElement?.asStringOrNull(): String? =
+    (this as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content

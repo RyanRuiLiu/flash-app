@@ -1,6 +1,7 @@
 package com.ryanliu.flash.penguinlife.data
 
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -33,6 +34,7 @@ private fun JsonObject.toFieldMapRows(): List<Pair<String, String?>> =
     entries.map { (key, element) ->
         val value =
             when (element) {
+                is JsonNull -> null
                 is JsonPrimitive -> element.content
                 else -> element.toString()
             }
