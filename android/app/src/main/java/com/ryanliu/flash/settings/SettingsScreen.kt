@@ -254,13 +254,14 @@ private fun PenguinLifeSmsForm(
     }
 }
 
-/** Token 填充登录表单：粘贴既有 token，经服务端校验后保存会话。 */
+/** Token 登录表单：粘贴既有 token，经服务端校验后保存会话。 */
 @Composable
 private fun PenguinLifeTokenForm(
     uiState: PenguinLifeSettingsUiState,
     viewModel: PenguinLifeSettingsViewModel,
 ) {
     var token by rememberSaveable { mutableStateOf("") }
+    val clipboard = LocalClipboardManager.current
 
     Column(
         modifier =
@@ -276,7 +277,13 @@ private fun PenguinLifeTokenForm(
             singleLine = true,
             enabled = !uiState.isLoading,
             trailingIcon = {
-                if (token.isNotEmpty()) {
+                if (token.isEmpty()) {
+                    androidx.compose.material3.TextButton(
+                        onClick = { token = clipboard.getText()?.text?.trim() ?: "" },
+                    ) {
+                        Text(text = "粘贴")
+                    }
+                } else {
                     androidx.compose.material3.TextButton(onClick = { token = "" }) {
                         Text(text = "清除")
                     }
