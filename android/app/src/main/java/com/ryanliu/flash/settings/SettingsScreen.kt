@@ -36,7 +36,6 @@ fun SettingsScreen(onNavigateBack: () -> Unit) {
             )
         },
     ) { innerPadding ->
-        // 配置项容器：设置项在后续里程碑接入后填充，无模拟数据。
         Column(modifier = Modifier.padding(innerPadding)) {}
     }
 }

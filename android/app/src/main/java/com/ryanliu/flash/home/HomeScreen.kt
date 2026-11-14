@@ -36,7 +36,6 @@ fun HomeScreen(onNavigateToSettings: () -> Unit) {
             )
         },
     ) { innerPadding ->
-        // 卡片列表容器：卡片在后续里程碑接入数据源后填充，无模拟数据。
         Column(modifier = Modifier.padding(innerPadding)) {}
     }
 }
