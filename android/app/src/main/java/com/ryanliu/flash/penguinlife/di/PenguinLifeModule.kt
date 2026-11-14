@@ -31,6 +31,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import okhttp3.Dispatcher
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -56,6 +57,8 @@ annotation class PenguinLifeCoroutineScope
 @Module
 @InstallIn(SingletonComponent::class)
 internal object PenguinLifeModule {
+    private const val MAX_REQUESTS_PER_HOST = 10
+
     @Provides
     @Singleton
     fun provideSessionHolder(): PenguinLifeSessionHolder = PenguinLifeSessionHolder()
@@ -80,7 +83,13 @@ internal object PenguinLifeModule {
     @Singleton
     @PenguinLifeOkHttpClient
     fun provideOkHttpClient(authInterceptor: PenguinLifeAuthInterceptor): OkHttpClient {
-        val builder = OkHttpClient.Builder().addInterceptor(authInterceptor)
+        val dispatcher = Dispatcher()
+        dispatcher.maxRequestsPerHost = MAX_REQUESTS_PER_HOST
+        val builder =
+            OkHttpClient
+                .Builder()
+                .dispatcher(dispatcher)
+                .addInterceptor(authInterceptor)
         if (BuildConfig.DEBUG) {
             val logging =
                 HttpLoggingInterceptor().apply {
