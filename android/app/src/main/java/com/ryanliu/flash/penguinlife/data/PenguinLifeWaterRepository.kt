@@ -33,7 +33,7 @@ class PenguinLifeWaterRepository(
     private val detailCache: PenguinLifeWaterDetailCache,
 ) {
     /** 清空详情缓存（登出时随会话一并清理）。 */
-    fun clearCaches() {
+    suspend fun clearCaches() {
         detailCache.clear()
     }
 

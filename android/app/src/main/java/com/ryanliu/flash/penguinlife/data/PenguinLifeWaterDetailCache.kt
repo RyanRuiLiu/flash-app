@@ -5,9 +5,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import java.util.Collections
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
@@ -16,7 +14,6 @@ import kotlinx.serialization.json.JsonObject
 /** 饮水订单详情缓存：内存 LRU + 磁盘持久化（跨进程）。 */
 class PenguinLifeWaterDetailCache(
     private val dataStore: DataStore<Preferences>,
-    private val scope: CoroutineScope,
 ) {
     private val cacheKey = stringPreferencesKey("water_detail_cache")
     private val cache =
@@ -49,33 +46,29 @@ class PenguinLifeWaterDetailCache(
 
     fun get(orderId: String): JsonObject? = cache[orderId]
 
-    /** 写入内存并写穿磁盘；落盘失败静默，不影响刷新。 */
-    fun put(
+    /** 写入内存并写穿磁盘，落盘完成后才返回；落盘失败静默（内存仍有效）。 */
+    suspend fun put(
         orderId: String,
         detail: JsonObject,
     ) {
         cache[orderId] = detail
         val snapshot = synchronized(cache) { LinkedHashMap(cache) }
-        scope.launch {
-            runCatching {
-                dataStore.edit { preferences ->
-                    preferences[cacheKey] =
-                        Json.encodeToString(
-                            MapSerializer(String.serializer(), String.serializer()),
-                            snapshot.mapValues { it.value.toString() },
-                        )
-                }
+        runCatching {
+            dataStore.edit { preferences ->
+                preferences[cacheKey] =
+                    Json.encodeToString(
+                        MapSerializer(String.serializer(), String.serializer()),
+                        snapshot.mapValues { it.value.toString() },
+                    )
             }
         }
     }
 
-    /** 清空（登出时随会话一并清理）。 */
-    fun clear() {
+    /** 清空（登出时随会话一并清理），磁盘移除完成后才返回。 */
+    suspend fun clear() {
         cache.clear()
-        scope.launch {
-            runCatching {
-                dataStore.edit { preferences -> preferences.remove(cacheKey) }
-            }
+        runCatching {
+            dataStore.edit { preferences -> preferences.remove(cacheKey) }
         }
     }
 

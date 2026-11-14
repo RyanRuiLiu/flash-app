@@ -192,8 +192,7 @@ internal object PenguinLifeDataModule {
     fun provideWaterDetailCache(
         @PenguinLifeDataStore dataStore:
             androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>,
-        @PenguinLifeCoroutineScope scope: kotlinx.coroutines.CoroutineScope,
-    ): PenguinLifeWaterDetailCache = PenguinLifeWaterDetailCache(dataStore, scope)
+    ): PenguinLifeWaterDetailCache = PenguinLifeWaterDetailCache(dataStore)
 
     @Provides
     @Singleton
