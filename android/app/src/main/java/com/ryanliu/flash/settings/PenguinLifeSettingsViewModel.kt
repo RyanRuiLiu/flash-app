@@ -163,6 +163,11 @@ class PenguinLifeSettingsViewModel
             _uiState.update { it.copy(userMessage = null) }
         }
 
+        /** 复制成功等瞬时提示，复用 Snackbar 通道。 */
+        fun showMessage(message: String) {
+            _uiState.update { it.copy(userMessage = message) }
+        }
+
         private fun probeSession() {
             viewModelScope.launch {
                 if (sessionRepository.probeSession() == PenguinLifeSessionProbeResult.VALID &&
@@ -189,22 +194,22 @@ class PenguinLifeSettingsViewModel
             _uiState.update { it.copy(isLoading = isLoading) }
         }
 
-        private fun MutableStateFlow<PenguinLifeSettingsUiState>.update(
-            transform: (PenguinLifeSettingsUiState) -> PenguinLifeSettingsUiState,
-        ) {
-            value = transform(value)
-        }
-
-        private fun Throwable.userFacingMessage(): String =
-            when (this) {
-                is PenguinLifeError.NotLoggedIn -> "登录已失效，请重新登录"
-                is PenguinLifeError.InvalidSmsCode -> "验证码错误"
-                is PenguinLifeError.Business -> message ?: "操作失败"
-                else -> "网络异常"
-            }
-
         private companion object {
             const val COOLDOWN_SECONDS = 60
             const val COOLDOWN_TICK_MILLIS = 1_000L
         }
+    }
+
+private fun MutableStateFlow<PenguinLifeSettingsUiState>.update(
+    transform: (PenguinLifeSettingsUiState) -> PenguinLifeSettingsUiState,
+) {
+    value = transform(value)
+}
+
+private fun Throwable.userFacingMessage(): String =
+    when (this) {
+        is PenguinLifeError.NotLoggedIn -> "登录已失效，请重新登录"
+        is PenguinLifeError.InvalidSmsCode -> "验证码错误"
+        is PenguinLifeError.Business -> message ?: "操作失败"
+        else -> "网络异常"
     }

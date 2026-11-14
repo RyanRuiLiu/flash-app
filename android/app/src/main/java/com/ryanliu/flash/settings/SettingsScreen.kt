@@ -1,6 +1,8 @@
 package com.ryanliu.flash.settings
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,7 +37,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.ryanliu.flash.R
@@ -102,19 +108,25 @@ private fun PenguinLifeSection(
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
     )
     if (uiState.isLoggedIn) {
-        PenguinLifeLoggedInRow(uiState = uiState, onLogout = viewModel::logout)
+        PenguinLifeLoggedInRow(
+            uiState = uiState,
+            viewModel = viewModel,
+            onLogout = viewModel::logout,
+        )
     } else {
         PenguinLifeLoginMethods(uiState = uiState, viewModel = viewModel)
     }
     HorizontalDivider()
 }
 
-/** 登录态单行：当前账号 + 退出登录；不做余额等信息展示。 */
+/** 登录态：当前账号 + Token（点击复制）+ 退出登录；不做余额等信息展示。 */
 @Composable
 private fun PenguinLifeLoggedInRow(
     uiState: PenguinLifeSettingsUiState,
+    viewModel: PenguinLifeSettingsViewModel,
     onLogout: () -> Unit,
 ) {
+    val clipboard = LocalClipboardManager.current
     val accountLabel =
         uiState.accountInfo?.phone?.takeIf { it.isNotBlank() }
             ?: uiState.session.phone.ifBlank { "已登录" }
@@ -129,6 +141,22 @@ private fun PenguinLifeLoggedInRow(
                 Text(text = "退出登录")
             }
         },
+    )
+    val token = uiState.session.token
+    ListItem(
+        headlineContent = { Text(text = "Token") },
+        supportingContent = {
+            Text(
+                text = token,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        modifier =
+            Modifier.clickable(enabled = token.isNotBlank()) {
+                clipboard.setText(AnnotatedString(token))
+                viewModel.showMessage("已复制")
+            },
     )
 }
 
@@ -207,22 +235,14 @@ private fun PenguinLifeSmsForm(
                 enabled = !uiState.isLoading,
                 modifier = Modifier.weight(1f),
             )
-            Button(
-                onClick = { viewModel.sendLoginCode(phone) },
+            SendCodeButton(
+                cooldownSeconds = uiState.sendCodeCooldownSeconds,
                 enabled =
                     phone.length == PHONE_LENGTH_MAX &&
                         uiState.sendCodeCooldownSeconds == 0 &&
                         !uiState.isLoading,
-            ) {
-                Text(
-                    text =
-                        if (uiState.sendCodeCooldownSeconds > 0) {
-                            "${uiState.sendCodeCooldownSeconds}s"
-                        } else {
-                            "发送验证码"
-                        },
-                )
-            }
+                onClick = { viewModel.sendLoginCode(phone) },
+            )
         }
         Button(
             onClick = { viewModel.login(phone, verify) },
@@ -270,6 +290,28 @@ private fun PenguinLifeTokenForm(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(text = if (uiState.isLoading) "登录中…" else "登录")
+        }
+    }
+}
+
+/** 发送验证码按钮：宽度以最宽文案锚定，冷却倒计时切换时按钮与输入框不抖动。 */
+@Composable
+private fun SendCodeButton(
+    cooldownSeconds: Int,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Button(onClick = onClick, enabled = enabled) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = "发送验证码",
+                modifier = Modifier.alpha(0f),
+                maxLines = 1,
+            )
+            Text(
+                text = if (cooldownSeconds > 0) "${cooldownSeconds}s" else "发送验证码",
+                maxLines = 1,
+            )
         }
     }
 }
