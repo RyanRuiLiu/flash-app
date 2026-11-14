@@ -22,7 +22,7 @@ import com.valentinilk.shimmer.shimmerSpec
 private const val SHIMMER_DURATION_MILLIS = 800
 private const val SHIMMER_DELAY_MILLIS = 700
 
-/** 指标数值的加载占位扫光条：定宽短条，居中置于值槽位，多列并列时互不相连。 */
+/** requiredWidth 使多列并列的扫光条不被父级拉满相连。 */
 @Composable
 fun FlashShimmerBar(modifier: Modifier = Modifier) {
     Box(

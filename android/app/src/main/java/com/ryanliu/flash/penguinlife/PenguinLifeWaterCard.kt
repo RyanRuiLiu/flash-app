@@ -26,7 +26,7 @@ import com.ryanliu.flash.ui.component.FlashElevatedCard
 import com.ryanliu.flash.ui.theme.Tokens
 
 /**
- * 首页饮水统计卡片：共享表头 + 今日 / 昨日 / 近 7 天三行。
+ * 首页饮水统计卡片：今日 / 昨日 / 近 7 天。
  */
 @Composable
 fun PenguinLifeWaterCard(

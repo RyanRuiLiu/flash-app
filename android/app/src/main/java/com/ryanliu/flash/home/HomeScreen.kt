@@ -39,8 +39,7 @@ import com.ryanliu.flash.penguinlife.PenguinLifeWaterCardViewModel
 import com.ryanliu.flash.ui.theme.Tokens
 
 /**
- * 首页：功能卡片列表，卡片可由多个数据源共同提供；
- * 下拉刷新与从后台回到前台时刷新各卡片。
+ * 首页：功能卡片列表，卡片可由多个数据源共同提供。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -77,7 +76,7 @@ fun HomeScreen(onNavigateToSettings: () -> Unit) {
     }
 }
 
-/** 首页下拉刷新容器：手势-only（刷新反馈由卡片内容承担），箭头随拉距出现，阈值旧版 48dp。 */
+/** 手势-only：刷新状态不传给指示器，刷新反馈由卡片内容承担。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HomePullToRefreshContent(
@@ -114,10 +113,7 @@ private fun HomePullToRefreshContent(
     }
 }
 
-/**
- * 从后台回到前台时触发刷新：仅 ON_STOP → ON_START 跃迁（冷启动首刷由
- * 卡片 ViewModel 的登录态跃迁负责，设置页返回不经过生命周期事件不刷新）。
- */
+/** 仅 ON_STOP → ON_START 触发；冷启动首刷走 ViewModel 登录态跃迁，设置页返回不刷新。 */
 @Composable
 private fun HomeForegroundRefreshEffect(onRefresh: () -> Unit) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle

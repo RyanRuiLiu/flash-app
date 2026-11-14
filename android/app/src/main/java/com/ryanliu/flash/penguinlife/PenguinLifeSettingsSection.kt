@@ -319,7 +319,7 @@ private fun PenguinLifeTokenForm(
     }
 }
 
-/** 退出登录确认底部弹层：注销服务端 / 仅清本地 / 取消。 */
+/** 退出登录确认底部弹层。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LogoutConfirmSheet(
@@ -378,7 +378,6 @@ private fun LogoutConfirmSheet(
     }
 }
 
-/** 弹层实心操作按钮：容器/内容色由调用方给定，全宽。 */
 @Composable
 private fun LogoutSheetButton(
     label: String,

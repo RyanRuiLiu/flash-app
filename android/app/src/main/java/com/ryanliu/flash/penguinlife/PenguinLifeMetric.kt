@@ -23,7 +23,7 @@ import com.ryanliu.flash.ui.theme.Tokens
 
 private const val LINE_HEIGHT_FALLBACK_MULTIPLIER = 1.5f
 
-/** 指标值槽位高度：对齐文字行高，加载与就绪共用以免卡片跳动。 */
+/** 加载与就绪共用槽位高度，避免卡片跳动。 */
 @Composable
 private fun metricValueSlotHeight(textStyle: TextStyle): Dp =
     with(LocalDensity.current) {
@@ -34,9 +34,6 @@ private fun metricValueSlotHeight(textStyle: TextStyle): Dp =
         }
     }
 
-/**
- * 指标值单元：加载显示扫光短条，就绪显示文本；缺失显示 —。
- */
 @Composable
 internal fun PenguinLifeMetricValue(
     modifier: Modifier = Modifier,
@@ -67,7 +64,6 @@ internal fun PenguinLifeMetricValue(
     }
 }
 
-/** 指标列：label 在上、value 在下，整体居中。 */
 @Composable
 internal fun PenguinLifeMetricColumn(
     modifier: Modifier = Modifier,
@@ -96,7 +92,6 @@ internal fun PenguinLifeMetricColumn(
     }
 }
 
-/** 未登录占位：状态 / 未登录 单列指标行。 */
 @Composable
 internal fun PenguinLifeStateMetric(modifier: Modifier = Modifier) {
     Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {

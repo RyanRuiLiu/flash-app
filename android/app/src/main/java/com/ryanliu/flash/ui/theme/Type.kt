@@ -3,10 +3,7 @@ package com.ryanliu.flash.ui.theme
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.font.FontWeight
 
-/**
- * 应用排版：Material 3 默认字形之上加重 display / headline / title / label 字重；
- * 黑白灰方案无彩色层级，以字重对比传递视觉层级。
- */
+/** 黑白灰方案无彩色层级，以加重字重传递视觉层级。 */
 internal val FlashTypography: Typography =
     run {
         val base = Typography()

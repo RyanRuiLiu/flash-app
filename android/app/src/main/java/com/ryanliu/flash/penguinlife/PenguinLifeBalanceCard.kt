@@ -19,7 +19,7 @@ import com.ryanliu.flash.ui.component.FlashElevatedCard
 import com.ryanliu.flash.ui.theme.Tokens
 
 /**
- * 首页账户余额卡片：余额 / 小票 / 积分 三列指标。
+ * 首页账户余额卡片：余额 / 小票 / 积分。
  */
 @Composable
 fun PenguinLifeBalanceCard(
