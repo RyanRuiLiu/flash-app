@@ -6,21 +6,17 @@ import com.ryanliu.flash.penguinlife.remote.PenguinLifeError
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeRemoteDataSource
 import java.math.BigDecimal
 import java.time.ZoneId
-import java.util.Collections
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /** 饮水订单分页拉取常量。 */
 internal object PenguinLifeWaterPaging {
-    const val PAGE_SIZE = 40
-    const val MAX_PAGES = 20
-    const val DETAIL_CONCURRENCY = 10
-    const val DETAIL_CACHE_MAX_ENTRIES = 64
+    const val PAGE_SIZE = 30
+    const val MAX_PAGES = 10
     const val DETAIL_RETRY = 1
 }
 
@@ -28,32 +24,25 @@ internal object PenguinLifeWaterPaging {
 internal class PenguinLifeWaterPaginationIncomplete : Exception("饮水订单过多，无法完成摘要统计")
 
 /**
- * 饮水今日/昨日统计仓库：order/list 分页 → order/detail 并发 → 窗口聚合。
+ * 饮水统计仓库：order/list 分页 → order/detail → 窗口聚合。
  *
  * 分页未完成或任一详情最终失败时整次失败，不产生部分统计。
  */
 class PenguinLifeWaterRepository(
     private val remote: PenguinLifeRemoteDataSource,
+    private val detailCache: PenguinLifeWaterDetailCache,
 ) {
-    private val detailCache =
-        Collections.synchronizedMap(
-            object : LinkedHashMap<String, JsonObject>(0, 0.75f, true) {
-                override fun removeEldestEntry(
-                    eldest: MutableMap.MutableEntry<String, JsonObject>,
-                ): Boolean = size > PenguinLifeWaterPaging.DETAIL_CACHE_MAX_ENTRIES
-            },
-        )
-
-    /** 清空内存中的详情缓存（登出时随会话一并清理）。 */
+    /** 清空详情缓存（登出时随会话一并清理）。 */
     fun clearCaches() {
         detailCache.clear()
     }
 
     /**
-     * 刷新今日/昨日统计。
+     * 刷新今日/昨日/近 7 天统计。
      */
     suspend fun refreshTodayYesterday(): Result<PenguinLifeWaterHomeStats> =
         runCatching {
+            detailCache.ensureLoaded()
             val boundaries = PenguinLifeWaterDayBoundaries(ZoneId.systemDefault())
             val listItems = paginateWaterOrders(boundaries)
             val candidates = filterCandidates(listItems, boundaries)
@@ -61,7 +50,7 @@ class PenguinLifeWaterRepository(
             aggregateWaterStats(included, boundaries)
         }
 
-    /** 分页拉取饮水订单，直到覆盖昨日窗口或短页；超过上限整次失败。 */
+    /** 分页拉取饮水订单，直到覆盖近 7 天窗口或短页；超过上限整次失败。 */
     private suspend fun paginateWaterOrders(
         boundaries: PenguinLifeWaterDayBoundaries,
     ): List<JsonObject> {
@@ -88,7 +77,7 @@ class PenguinLifeWaterRepository(
                             itemFieldValue(it, KEY_CREATE_TIME),
                         )
                     }.minOrNull()
-            if (earliest != null && earliest.isBefore(boundaries.yesterdayStart)) {
+            if (earliest != null && earliest.isBefore(boundaries.last7DaysStart)) {
                 return items
             }
             page += 1
@@ -110,7 +99,7 @@ class PenguinLifeWaterRepository(
                 ),
         )
 
-    /** 过滤出 createTime 落在今天或昨天窗口的列表项。 */
+    /** 过滤出 createTime 落在近 7 天窗口的列表项。 */
     private fun filterCandidates(
         items: List<JsonObject>,
         boundaries: PenguinLifeWaterDayBoundaries,
@@ -119,21 +108,17 @@ class PenguinLifeWaterRepository(
             val time =
                 parseWaterCreateTime(itemFieldValue(item, KEY_CREATE_TIME))
                     ?: return@filter false
-            time >= boundaries.yesterdayStart && time < boundaries.tomorrowStart
+            time >= boundaries.last7DaysStart && time < boundaries.tomorrowStart
         }
 
-    /** 并发拉取详情并解析订单；无效订单（无 id/时间/饮水量）剔除，详情最终失败则整次失败。 */
+    /** 拉取详情并解析订单；无效订单（无 id/时间/饮水量）剔除，详情最终失败则整次失败。 */
     private suspend fun fetchIncludedOrders(
         candidates: List<JsonObject>,
     ): List<PenguinLifeWaterIncludedOrder> =
         coroutineScope {
-            val semaphore = Semaphore(PenguinLifeWaterPaging.DETAIL_CONCURRENCY)
             candidates
-                .map { item ->
-                    async {
-                        semaphore.withPermit { fetchIncludedOrder(item) }
-                    }
-                }.awaitAll()
+                .map { item -> async { fetchIncludedOrder(item) } }
+                .awaitAll()
                 .filterNotNull()
         }
 
@@ -157,7 +142,7 @@ class PenguinLifeWaterRepository(
 
     /** 详情拉取：LRU 缓存 + 失败重试一次；重试后仍失败则抛出最后一次错误。 */
     private suspend fun fetchDetailWithRetry(orderId: String): JsonObject {
-        detailCache[orderId]?.let { return it }
+        detailCache.get(orderId)?.let { return it }
         var lastError: Throwable =
             PenguinLifeError.NetworkError(
                 IllegalStateException("order/detail 无响应"),
@@ -173,7 +158,7 @@ class PenguinLifeWaterRepository(
                 val detail =
                     envelope.data as? JsonObject
                         ?: throw PenguinLifeError.Business(envelope.code, envelope.msg.orEmpty())
-                detailCache[orderId] = detail
+                detailCache.put(orderId, detail)
                 return detail
             }.onFailure { error ->
                 lastError = error

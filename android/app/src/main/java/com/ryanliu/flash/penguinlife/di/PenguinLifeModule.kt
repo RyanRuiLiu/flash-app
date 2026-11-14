@@ -5,6 +5,7 @@ import android.os.Build
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.ryanliu.flash.BuildConfig
 import com.ryanliu.flash.penguinlife.data.PenguinLifeTokenCoinRepository
+import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterDetailCache
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterRepository
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiConfig
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiService
@@ -35,6 +36,11 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
+
+/** 胖乖生活专属 DataStore 限定符。 */
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class PenguinLifeDataStore
 
 /** 胖乖生活专属 OkHttp 客户端限定符。 */
 @Qualifier
@@ -127,16 +133,23 @@ internal object PenguinLifeDataModule {
 
     @Provides
     @Singleton
-    fun provideLocalSessionStore(
+    @PenguinLifeDataStore
+    fun provideDataStore(
         @ApplicationContext context: Context,
+    ): androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences> =
+        androidx.datastore.preferences.core.PreferenceDataStoreFactory.create(
+            produceFile = { context.preferencesDataStoreFile(DATASTORE_FILE_NAME) },
+        )
+
+    @Provides
+    @Singleton
+    fun provideLocalSessionStore(
+        @PenguinLifeDataStore dataStore:
+            androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>,
         sessionHolder: PenguinLifeSessionHolder,
         secretCipher: PenguinLifeSecretCipher,
         @PenguinLifeCoroutineScope scope: CoroutineScope,
     ): PenguinLifeLocalSessionStore {
-        val dataStore =
-            androidx.datastore.preferences.core.PreferenceDataStoreFactory.create(
-                produceFile = { context.preferencesDataStoreFile(DATASTORE_FILE_NAME) },
-            )
         val store =
             PenguinLifeLocalSessionStore(
                 dataStore = dataStore,
@@ -167,8 +180,18 @@ internal object PenguinLifeDataModule {
 
     @Provides
     @Singleton
-    fun provideWaterRepository(remote: PenguinLifeRemoteDataSource): PenguinLifeWaterRepository =
-        PenguinLifeWaterRepository(remote)
+    fun provideWaterDetailCache(
+        @PenguinLifeDataStore dataStore:
+            androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>,
+        @PenguinLifeCoroutineScope scope: kotlinx.coroutines.CoroutineScope,
+    ): PenguinLifeWaterDetailCache = PenguinLifeWaterDetailCache(dataStore, scope)
+
+    @Provides
+    @Singleton
+    fun provideWaterRepository(
+        remote: PenguinLifeRemoteDataSource,
+        detailCache: PenguinLifeWaterDetailCache,
+    ): PenguinLifeWaterRepository = PenguinLifeWaterRepository(remote, detailCache)
 
     @Provides
     @Singleton
