@@ -1,0 +1,26 @@
+# AGENTS.md — Android 端
+
+本文件为 Android 端工作约定，与根 [AGENTS.md](../AGENTS.md) 配套，编辑 `android/` 内文件时以本文件优先（就近规则）。人类读者请看 [README.md](../README.md) 与 [CHANGELOG.md](CHANGELOG.md)。
+
+## 构建与命令（在 `android/` 目录执行）
+
+| 命令 | 用途 |
+| --- | --- |
+| `gradlew build` | 全量门禁：变体构建 + Android Lint + 单元测试 + detekt + ktlint |
+| `gradlew assembleRelease` | 发布 APK（release 签名） |
+| `gradlew ktlintFormat` | 格式自动修复 |
+
+- 签名材料：`android/keystore.properties` + `android/release.jks`（本机文件，绝不入库）
+- 每次代码变更：构建门禁通过后提交，并自动安装到调试设备（用户已授权）：
+
+```powershell
+adb -s 192.168.1.3:40721 install -r app/build/outputs/apk/release/app-release.apk
+```
+
+## 代码风格与结构
+
+- 单模块 `:app`，两层架构（UI 层 → 数据层），无 domain 层
+- 包按数据源划分：`home/`、`settings/`、`penguinlife/`、`xinghuo/`、`shower/`，新增后台即新增包；`ui/theme/` 与 `navigation/` 为壳层公共部分
+- 依赖注入 Hilt；导航 Navigation Compose 类型安全路由；UI 为 Material 3，静态默认配色跟随系统深浅色
+- 转场期间导航与弹栈操作经 RESUMED 守卫阻断（防出屏页残留交互清空内容树）
+- `CHANGELOG.md` 按版本记录面向使用者的显著变更（Keep a Changelog + SemVer）
