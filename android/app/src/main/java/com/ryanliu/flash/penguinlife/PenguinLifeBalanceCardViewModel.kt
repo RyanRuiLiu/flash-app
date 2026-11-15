@@ -8,8 +8,11 @@ import com.ryanliu.flash.penguinlife.remote.penguinLifeUserMessage
 import com.ryanliu.flash.penguinlife.session.PenguinLifeLocalSessionStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import timber.log.Timber
@@ -21,7 +24,6 @@ data class PenguinLifeBalanceCardUiState(
     val isLoading: Boolean = false,
     val hasCompletedRefresh: Boolean = false,
     val refreshFailed: Boolean = false,
-    val errorMessage: String? = null,
 )
 
 /**
@@ -36,6 +38,15 @@ class PenguinLifeBalanceCardViewModel
     ) : ViewModel() {
         private val _uiState = MutableStateFlow(PenguinLifeBalanceCardUiState())
         val uiState: StateFlow<PenguinLifeBalanceCardUiState> = _uiState.asStateFlow()
+
+        private val _messages = MutableSharedFlow<String>(extraBufferCapacity = MESSAGE_BUFFER)
+
+        /** 一次性用户消息（Toast 通道，不回放）。 */
+        val messages: SharedFlow<String> = _messages.asSharedFlow()
+
+        private fun showMessage(message: String) {
+            _messages.tryEmit(message)
+        }
 
         init {
             viewModelScope.launch {
@@ -77,15 +88,19 @@ class PenguinLifeBalanceCardViewModel
                         },
                         onFailure = { error ->
                             Timber.w(error, "余额刷新失败")
+                            showMessage(error.penguinLifeUserMessage())
                             _uiState.value =
                                 _uiState.value.copy(
                                     refreshFailed = true,
-                                    errorMessage = error.penguinLifeUserMessage(),
                                 )
                         },
                     )
                 _uiState.value =
                     _uiState.value.copy(isLoading = false, hasCompletedRefresh = true)
             }
+        }
+
+        private companion object {
+            const val MESSAGE_BUFFER = 8
         }
     }

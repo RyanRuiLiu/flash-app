@@ -12,9 +12,12 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -27,7 +30,6 @@ data class PenguinLifeSettingsUiState(
     val isSendingCode: Boolean = false,
     val isLoggingIn: Boolean = false,
     val isImporting: Boolean = false,
-    val userMessage: String? = null,
     val isLogoutConfirmVisible: Boolean = false,
     val phoneInput: String = "",
     val verifyInput: String = "",
@@ -54,6 +56,11 @@ class PenguinLifeSettingsViewModel
         private val _uiState =
             MutableStateFlow(PenguinLifeSettingsUiState(session = sessionHolder.session))
         val uiState: StateFlow<PenguinLifeSettingsUiState> = _uiState.asStateFlow()
+
+        private val _messages = MutableSharedFlow<String>(extraBufferCapacity = MESSAGE_BUFFER)
+
+        /** 一次性用户消息（Toast 通道，不回放）。 */
+        val messages: SharedFlow<String> = _messages.asSharedFlow()
 
         /** 使用积分抵扣开关（设备开阀 promotions 第三项取值）。 */
         val usePointsDiscount: StateFlow<Boolean> =
@@ -87,11 +94,7 @@ class PenguinLifeSettingsViewModel
                         onSuccess = { startCooldown() },
                         onFailure = { error ->
                             Timber.w(error, "发送验证码失败")
-                            _uiState.update {
-                                it.copy(
-                                    userMessage = error.penguinLifeUserMessage(),
-                                )
-                            }
+                            showMessage(error.penguinLifeUserMessage())
                         },
                     )
                 _uiState.update { it.copy(isSendingCode = false) }
@@ -116,11 +119,7 @@ class PenguinLifeSettingsViewModel
                         },
                         onFailure = { error ->
                             Timber.w(error, "验证码登录失败")
-                            _uiState.update {
-                                it.copy(
-                                    userMessage = error.penguinLifeUserMessage(),
-                                )
-                            }
+                            showMessage(error.penguinLifeUserMessage())
                         },
                     )
                 _uiState.update { it.copy(isLoggingIn = false) }
@@ -144,11 +143,7 @@ class PenguinLifeSettingsViewModel
                         },
                         onFailure = { error ->
                             Timber.w(error, "token 导入失败")
-                            _uiState.update {
-                                it.copy(
-                                    userMessage = error.penguinLifeUserMessage(),
-                                )
-                            }
+                            showMessage(error.penguinLifeUserMessage())
                         },
                     )
                 _uiState.update { it.copy(isImporting = false) }
@@ -174,15 +169,14 @@ class PenguinLifeSettingsViewModel
                         .onFailure { error -> Timber.w(error, "服务端注销失败") }
                         .exceptionOrNull()
                 waterRepository.clearCaches()
-                _uiState.value =
-                    PenguinLifeSettingsUiState(
-                        userMessage =
-                            if (releaseError != null) {
-                                releaseError.penguinLifeUserMessage() + "（已清除本地登录信息）"
-                            } else {
-                                "已退出登录"
-                            },
-                    )
+                showMessage(
+                    if (releaseError != null) {
+                        releaseError.penguinLifeUserMessage() + "（已清除本地登录信息）"
+                    } else {
+                        "已退出登录"
+                    },
+                )
+                _uiState.value = PenguinLifeSettingsUiState()
             }
         }
 
@@ -192,21 +186,14 @@ class PenguinLifeSettingsViewModel
                 val token = _uiState.value.session.token
                 sessionRepository.clearLocalSession()
                 waterRepository.clearCaches()
-                _uiState.value =
-                    PenguinLifeSettingsUiState(
-                        tokenInput = token,
-                        userMessage = "已清除本地登录信息",
-                    )
+                showMessage("已清除本地登录信息")
+                _uiState.value = PenguinLifeSettingsUiState(tokenInput = token)
             }
-        }
-
-        fun consumeUserMessage() {
-            _uiState.update { it.copy(userMessage = null) }
         }
 
         /** 复制成功等瞬时提示，复用 Toast 通道。 */
         fun showMessage(message: String) {
-            _uiState.update { it.copy(userMessage = message) }
+            _messages.tryEmit(message)
         }
 
         /** 登录表单字段输入。 */
@@ -244,6 +231,7 @@ class PenguinLifeSettingsViewModel
         private companion object {
             const val COOLDOWN_SECONDS = 60
             const val COOLDOWN_TICK_MILLIS = 1_000L
+            const val MESSAGE_BUFFER = 8
         }
     }
 

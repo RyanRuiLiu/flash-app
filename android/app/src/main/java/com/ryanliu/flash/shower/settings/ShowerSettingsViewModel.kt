@@ -6,9 +6,12 @@ import com.ryanliu.flash.shower.data.ShowerCredentials
 import com.ryanliu.flash.shower.data.ShowerRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -25,6 +28,14 @@ class ShowerSettingsViewModel
             MutableStateFlow(
                 ShowerDraft.from(repository.credentials.value),
             )
+        private val _messages = MutableSharedFlow<String>(extraBufferCapacity = MESSAGE_BUFFER)
+
+        /** 一次性用户消息（Toast 通道，不回放）。 */
+        val messages: SharedFlow<String> = _messages.asSharedFlow()
+
+        private fun showMessage(message: String) {
+            _messages.tryEmit(message)
+        }
 
         /** 设置分区 UI 状态。 */
         val uiState: StateFlow<ShowerSettingsUiState> =
@@ -38,7 +49,6 @@ class ShowerSettingsViewModel
                     tokenInput = form.tokenInput,
                     studentIdInput = form.studentIdInput,
                     passwordInput = form.passwordInput,
-                    userMessage = form.userMessage,
                     isSaving = form.isSaving,
                     isClearConfirmVisible = form.isClearConfirmVisible,
                 )
@@ -80,10 +90,6 @@ class ShowerSettingsViewModel
                     saveCredentials()
                 }
 
-                ShowerSettingsAction.UserMessageShown -> {
-                    draft.update { current -> current.copy(userMessage = null) }
-                }
-
                 ShowerSettingsAction.RequestClearCredentials -> {
                     draft.update { current -> current.copy(isClearConfirmVisible = true) }
                 }
@@ -113,8 +119,9 @@ class ShowerSettingsViewModel
                     ),
                 )
                 draft.update { current ->
-                    current.copy(isSaving = false, userMessage = SAVE_MESSAGE)
+                    current.copy(isSaving = false)
                 }
+                showMessage(SAVE_MESSAGE)
             }
         }
 
@@ -128,6 +135,7 @@ class ShowerSettingsViewModel
 
         private companion object {
             const val SAVE_MESSAGE = "已保存"
+            const val MESSAGE_BUFFER = 8
         }
     }
 
@@ -156,15 +164,11 @@ sealed interface ShowerSettingsAction {
     data object ConfirmClearCredentials : ShowerSettingsAction
 
     data object DismissClearCredentials : ShowerSettingsAction
-
-    /** 用户消息已展示。 */
-    data object UserMessageShown : ShowerSettingsAction
 }
 
 /** 设置分区 UI 状态。 */
 data class ShowerSettingsUiState(
     val preferencesReady: Boolean = false,
-    val userMessage: String? = null,
     val enabled: Boolean = true,
     val tokenInput: String = "",
     val studentIdInput: String = "",
@@ -185,7 +189,6 @@ private data class ShowerDraft(
     val tokenInput: String = "",
     val studentIdInput: String = "",
     val passwordInput: String = "",
-    val userMessage: String? = null,
     val isSaving: Boolean = false,
     val isClearConfirmVisible: Boolean = false,
 ) {

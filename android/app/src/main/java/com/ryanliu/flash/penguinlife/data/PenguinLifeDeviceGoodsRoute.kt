@@ -11,7 +11,7 @@ internal sealed interface PenguinLifeDeviceGoodsRoute {
     ) : PenguinLifeDeviceGoodsRoute
 }
 
-/** 设备不可用时的用户文案：优先服务端原文，否则按错误码硬编码。 */
+/** 设备不可用时的用户文案：优先服务端原文，否则按错误码分类长文案。 */
 internal fun penguinLifeDeviceGoodsUserMessage(
     deviceErrorCode: String?,
     deviceErrorMsg: String?,
@@ -20,27 +20,8 @@ internal fun penguinLifeDeviceGoodsUserMessage(
     if (trimmedMsg.isNotEmpty()) {
         return trimmedMsg
     }
-    return when (deviceErrorCode?.trim().orEmpty()) {
-        "2", "4109" -> MSG_IN_USE
-        "7" -> MSG_RESERVED
-        "-100" -> MSG_TIMEOUT
-        "4000" -> MSG_UNBOUND
-        "4107" -> MSG_FAULT_CONTACT
-        "4111" -> MSG_DISABLED
-        "4204" -> MSG_OFFLINE
-        else -> MSG_GENERIC_FAULT
-    }
+    return penguinLifeDeviceErrorCodeClass(deviceErrorCode).userMessage
 }
-
-private const val MSG_IN_USE = "设备工作中，请更换设备使用"
-private const val MSG_RESERVED = "设备被预约，请更换设备使用"
-private const val MSG_TIMEOUT = "连接超时了"
-private const val MSG_UNBOUND = "设备未绑定，请联系商家绑定后再使用"
-private const val MSG_FAULT_CONTACT = "设备故障，请联系商家处理"
-private const val MSG_DISABLED = "设备已停用，请联系商家处理"
-private const val MSG_OFFLINE =
-    "设备离线，请检查设备是否通电（若刚通电需要等待约3分钟设备才可联网完成）"
-private const val MSG_GENERIC_FAULT = "设备故障，请更换设备使用"
 
 /** `deviceErrorCode` 空 / `0` 视为可开阀。 */
 internal fun PenguinLifeGoodsDetailSnapshot.isDeviceAvailable(): Boolean {

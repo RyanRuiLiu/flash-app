@@ -47,6 +47,9 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ryanliu.flash.R
+import com.ryanliu.flash.penguinlife.data.LABEL_IDLE
+import com.ryanliu.flash.penguinlife.data.LABEL_IN_USE
+import com.ryanliu.flash.penguinlife.data.LABEL_RESERVED
 import com.ryanliu.flash.penguinlife.data.penguinLifeDeviceStatusLabel
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherAttachItem
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherSku
@@ -261,7 +264,7 @@ private fun WasherDeviceSection(uiState: PenguinLifeWasherUiState) {
 @Composable
 private fun deviceStatusColor(statusLabel: String): Color =
     when (statusLabel) {
-        "空闲", "使用中", "已预约" -> MaterialTheme.colorScheme.onSurfaceVariant
+        LABEL_IDLE, LABEL_IN_USE, LABEL_RESERVED -> MaterialTheme.colorScheme.onSurfaceVariant
         else -> MaterialTheme.colorScheme.error
     }
 

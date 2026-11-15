@@ -13,9 +13,12 @@ import com.ryanliu.flash.penguinlife.remote.penguinLifeUserMessage
 import com.ryanliu.flash.penguinlife.session.PenguinLifeLocalSessionStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
@@ -29,7 +32,6 @@ internal data class PenguinLifeWaterRefreshState(
     val isLoading: Boolean = false,
     val hasCompletedRefresh: Boolean = false,
     val refreshFailed: Boolean = false,
-    val errorMessage: String? = null,
 )
 
 /** 喝水记录卡界面状态；stats 由快照与当前筛选即时推导。 */
@@ -40,7 +42,6 @@ data class PenguinLifeWaterCardUiState(
     val isLoading: Boolean = false,
     val hasCompletedRefresh: Boolean = false,
     val refreshFailed: Boolean = false,
-    val errorMessage: String? = null,
 )
 
 /**
@@ -56,6 +57,14 @@ class PenguinLifeWaterCardViewModel
     ) : ViewModel() {
         private val filterGoodsId = MutableStateFlow<String?>(null)
         private val refreshState = MutableStateFlow(PenguinLifeWaterRefreshState())
+        private val _messages = MutableSharedFlow<String>(extraBufferCapacity = MESSAGE_BUFFER)
+
+        /** 一次性用户消息（Toast 通道，不回放）。 */
+        val messages: SharedFlow<String> = _messages.asSharedFlow()
+
+        private fun showMessage(message: String) {
+            _messages.tryEmit(message)
+        }
 
         /** 筛选循环设备清单（开发期配置；不含 28-2左）。 */
         private val filterDevices: List<PenguinLifeDevice> = PenguinLifeWaterFilterDevices.ALL
@@ -87,7 +96,6 @@ class PenguinLifeWaterCardViewModel
                     isLoading = refresh.isLoading,
                     hasCompletedRefresh = refresh.hasCompletedRefresh,
                     refreshFailed = refresh.refreshFailed,
-                    errorMessage = refresh.errorMessage,
                 )
             }.stateIn(
                 scope = viewModelScope,
@@ -152,11 +160,11 @@ class PenguinLifeWaterCardViewModel
                         },
                         onFailure = { error ->
                             Timber.w(error, "喝水统计刷新失败")
+                            showMessage(error.penguinLifeUserMessage())
                             refreshState.value =
                                 PenguinLifeWaterRefreshState(
                                     hasCompletedRefresh = true,
                                     refreshFailed = true,
-                                    errorMessage = error.penguinLifeUserMessage(),
                                 )
                         },
                     )
@@ -168,4 +176,8 @@ class PenguinLifeWaterCardViewModel
                 .firstOrNull { device -> device.goodsId == filterGoodsId }
                 ?.name
                 ?: FILTER_ALL_LABEL
+
+        private companion object {
+            const val MESSAGE_BUFFER = 8
+        }
     }

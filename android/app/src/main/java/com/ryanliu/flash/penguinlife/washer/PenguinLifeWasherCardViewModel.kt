@@ -20,9 +20,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -53,7 +56,16 @@ internal class PenguinLifeWasherCardViewModel
         private val runningOrders =
             MutableStateFlow<Map<String, PenguinLifeWasherRunningOrder>>(emptyMap())
         private val isLoading = MutableStateFlow(true)
+        private val _messages = MutableSharedFlow<String>(extraBufferCapacity = MESSAGE_BUFFER)
         private var refreshJob: Job? = null
+
+        /** 一次性用户消息（Toast 通道，不回放）。 */
+        val messages: SharedFlow<String> = _messages.asSharedFlow()
+
+        /** 卡片点击的瞬时提示（未登录指引等）。 */
+        fun showMessage(message: String) {
+            _messages.tryEmit(message)
+        }
 
         init {
             refreshOnEntry()
@@ -171,5 +183,6 @@ internal class PenguinLifeWasherCardViewModel
         private companion object {
             const val PAGE_SIZE = "30"
             const val DISPLAY_TAG_WASH_AND_DRY = "001"
+            const val MESSAGE_BUFFER = 8
         }
     }
