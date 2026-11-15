@@ -52,7 +52,7 @@ internal sealed interface ShowerStatusContentPhase {
     data object Grid : ShowerStatusContentPhase
 }
 
-/** 命令进行中的单格圆环展示：进行中格转不确定弧，其余格不受影响（多账号并行）。 */
+/** 命令进行中的单格圆环展示：进行中格转不确定弧，其余格不受影响。 */
 internal object ShowerDoorInFlightPresentation {
     const val IN_FLIGHT_CONTENT_DESCRIPTION_SUFFIX = "正在处理"
 }

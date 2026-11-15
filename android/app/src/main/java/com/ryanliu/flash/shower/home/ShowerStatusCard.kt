@@ -33,6 +33,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ryanliu.flash.shower.data.ShowerCredentials
 import com.ryanliu.flash.shower.data.ShowerDoor
+import com.ryanliu.flash.shower.data.isWaterAuthorized
 import com.ryanliu.flash.ui.component.FlashElevatedCard
 import com.ryanliu.flash.ui.component.FlashShimmerBlock
 import com.ryanliu.flash.ui.component.FlashToastEffect
@@ -46,9 +47,6 @@ private const val TICK_INTERVAL_MS = 1_000L
 private const val MILLIS_PER_SECOND = 1000.0
 private const val DOOR_CONTENT_SLOT_HEIGHT_DP = 40
 private const val LOADING_CONTENT_DESCRIPTION = "加载中"
-
-/** 水控板状态字节的授权位（0x01，现场实测）。 */
-private const val WATER_AUTHORIZED_BIT = 0x01
 
 /** 浴室状态主页卡（纯展示 + 圆环点击；刷新由协调器编排）。 */
 @Composable
@@ -230,8 +228,8 @@ private fun ShowerDoorCell(
         ShowerDoorClickActions.assignedDurationSeconds(door, serverNowSeconds)
     val isMine =
         door.certno.isNotBlank() && credentials.pairs.any { pair -> pair.studentId == door.certno }
-    // 水控描边：板授权位开 且 无红描边（红优先）。
-    val waterAuthorized = (waterBoardStatuses[door.doorNo] ?: 0) and WATER_AUTHORIZED_BIT != 0
+    // 水控描边：板授权位开（仅合法状态字节可信）且 无红描边（红优先）。
+    val waterAuthorized = isWaterAuthorized(waterBoardStatuses[door.doorNo])
     val showWaterStroke = waterAuthorized && !isMine
     val doorNumberColor = MaterialTheme.colorScheme.onSurface
     val cellContentDescription =

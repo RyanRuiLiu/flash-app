@@ -51,6 +51,9 @@ private const val DISK_EDGE_RELATIVE_ALPHA = 0.7f
 private const val DISK_CENTER_RELATIVE_ALPHA = 0.5f
 private const val TRACK_RELATIVE_ALPHA = 0.7f
 private const val MINE_STROKE_COLOR_ALPHA = 0.7f
+
+/** 水控授权描边色：与状态色系同源的蓝。 */
+private val WATER_STROKE_COLOR = Color(0xFF3B82F6)
 private const val INDETERMINATE_ROTATION_MILLIS = 700
 private const val FULL_CIRCLE_DEGREES = 360f
 private const val MINE_STROKE_ALPHA_EPSILON = 0.01f
@@ -58,7 +61,7 @@ private const val ARC_START_DEGREES = -90f
 private const val INDETERMINATE_SWEEP_DEGREES = 90f
 
 /**
- * 喷头环 / 内容槽统一内容变动动效（原版 RemoteShowerDoorRingMotion 对齐）。
+ * 喷头环 / 内容槽统一内容变动动效。
  *
  * 状态色、dim、数字色、确定进度、「我的」描边显现、内容槽相位共用同一时长与缓动。
  */
@@ -147,7 +150,7 @@ private fun rememberOuterStrokeAnim(
         label = "showerRingMineStrokeColor",
     )
     val animatedWaterColor by animateColorAsState(
-        targetValue = MaterialTheme.colorScheme.primary.copy(alpha = MINE_STROKE_COLOR_ALPHA),
+        targetValue = WATER_STROKE_COLOR.copy(alpha = MINE_STROKE_COLOR_ALPHA),
         animationSpec = colorSpec,
         label = "showerRingWaterStrokeColor",
     )

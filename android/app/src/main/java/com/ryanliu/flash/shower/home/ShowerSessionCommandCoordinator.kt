@@ -3,7 +3,11 @@ package com.ryanliu.flash.shower.home
 import com.ryanliu.flash.shower.data.ShowerCredentialPair
 import com.ryanliu.flash.shower.data.ShowerDoor
 import com.ryanliu.flash.shower.data.ShowerRepository
+import com.ryanliu.flash.shower.data.ShowerWaterAction
+import com.ryanliu.flash.shower.data.isKnownWaterStatus
+import com.ryanliu.flash.shower.data.isWaterAuthorized
 import com.ryanliu.flash.shower.data.showerFailureMessage
+import com.ryanliu.flash.shower.data.waterActionResultText
 import com.ryanliu.flash.shower.di.ShowerCoroutineScope
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -39,9 +43,6 @@ class ShowerSessionCommandCoordinator
 
         /** 水控命令进行中的喷头号集合。 */
         private val waterPendingDoorNosState = MutableStateFlow<Set<Int>>(emptySet())
-
-        /** 水控授权记忆（doorNo → 是否已授权）：初值由门域占用态决定，长按交替翻转。 */
-        private val waterAuthorizedState = MutableStateFlow<Map<Int, Boolean>>(emptyMap())
 
         /** 最近一次读板结果（doorNo → status 原始字节）；仅长按链路更新，空 map 表示未读过。 */
         private val waterBoardStatusesState = MutableStateFlow<Map<Int, Int>>(emptyMap())
@@ -145,35 +146,52 @@ class ShowerSessionCommandCoordinator
             )
         }
 
-        /** 处理喷头长按：直接按记忆与门域初值交替发开/关，成功后立即读板刷新描边显示。 */
+        /**
+         * 处理喷头长按：按读板缓存判定方向（缓存未读时按门域初值），成功后立即读板刷新。
+         *
+         * 缓存授权位已置 → 断水；未置或未读取 → 授权出水；未定义高位按断水处理（紧急可用）。
+         */
         fun onDoorLongClick(door: ShowerDoor) {
             if (door.doorNo in pendingDoorNosState.value ||
                 door.doorNo in waterPendingDoorNosState.value
             ) {
                 return
             }
-            val authorized = waterAuthorizedState.value[door.doorNo] ?: isOccupied(door.state)
+            val cachedStatus = waterBoardStatusesState.value[door.doorNo]
+            val authorized =
+                when {
+                    isKnownWaterStatus(cachedStatus) -> isWaterAuthorized(cachedStatus)
+                    else -> isOccupied(door.state)
+                }
+            val action =
+                if (authorized) {
+                    ShowerWaterAction.CLOSE
+                } else {
+                    ShowerWaterAction.OPEN
+                }
             scope.launch {
                 markWaterPending(door.doorNo)
                 try {
                     val commandResult =
-                        if (authorized) {
-                            repository.waterClose(door.doorNo)
-                        } else {
-                            repository.waterOpen(door.doorNo)
+                        when (action) {
+                            ShowerWaterAction.CLOSE -> repository.waterClose(door.doorNo)
+                            ShowerWaterAction.OPEN -> repository.waterOpen(door.doorNo)
                         }
                     commandResult.fold(
                         onSuccess = {
-                            waterAuthorizedState.update { current ->
-                                current + (door.doorNo to !authorized)
-                            }
                             refreshWaterBoardStatuses()
+                            messageBus.post(
+                                waterActionResultText(
+                                    action = action,
+                                    status = waterBoardStatusesState.value[door.doorNo],
+                                ),
+                            )
                         },
                         onFailure = { error ->
                             Timber.w(error, "水控指令失败")
+                            messageBus.post(showerFailureMessage(error))
                         },
                     )
-                    emitCommandResult(commandResult.map { FALLBACK_OK })
                 } finally {
                     clearWaterPending(door.doorNo)
                 }
