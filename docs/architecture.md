@@ -7,14 +7,17 @@
 - 范围：Flash Android 端应用（单 Activity + Jetpack Compose 壳层），个人设备侧载使用
 - 外部系统：
   - 胖乖生活 API：登录会话、设备、订单、账户、支付
+  - 星火助手 API：账密登录、常用设备绑定 / 选择、截取模式支付链会话 token
   - NTU Shower 后端：喷头现态与实时推送（`GET /api/v1/doors`、`WS /api/v1/stream`）、分配 / 结算 / 水控板直控命令
 
 ## 2. Building Block View（构建块视图）
 
 - 单模块 `:app`，按层与数据源划分包：
   - `core/security/`：共享加解密（Android Keystore AES-256-GCM，按模块 keyAlias 隔离）
+  - `core/washerpay/`：洗衣机支付链 token 契约（截取模式由星火侧实现）
   - `penguinlife/`：胖乖生活域——`remote/`（Retrofit 网关）、`session/`（会话存储）、`data/`（仓库与领域逻辑，含 `washer/`）、`washer/` 与根包（UI 与编排）、`payment/`、`di/`
   - `shower/`：浴室域——`data/`（凭据与仓库，`source/remote|local` 数据源）、`home/`（状态卡与协调器）、`settings/`、`di/`
+  - `xinghuo/`：星火助手域——`remote/`、`data/`（登录、设置、设备绑定与会话 token）、`di/`
   - `penguinlife/core/`：会话模型与内存 SSOT（低层共享件，remote 可依赖）
   - `home/`、`settings/`、`navigation/`：页面宿主与路由；`ui/`：主题与共享组件
 - 分层规则由 Konsist 测试固化（`app/src/test/.../ArchitectureTest.kt`）：remote 不依赖 data/session；session 不依赖 data；UI 包不 import remote；home/settings/navigation 不触达后端 remote 数据源；两数据源域互不依赖
@@ -27,6 +30,7 @@
 - 日志：Timber，调试构建装树输出、发布构建静默；失败路径必须落日志或向用户提示
 - 错误处理：取消异常必须向上传播；DataStore 写失败向用户提示；错误文案单一来源
 - 凭据安全：敏感字段经共享加解密后落 Preferences DataStore；HTTP 以 Bearer 携带 API Key
+- 截取模式：星火 `machine/select` 会话 token 注入胖乖支付链；每次新的下单尝试重新领取，已有订单复用原 token
 - 质量门禁：`gradlew build`（Android Lint、单元测试含 Konsist 架构测试、detekt、ktlint）
 - 语言约定：界面文案、注释、文档中文；标识符英文
 
@@ -36,6 +40,7 @@
 | --- | --- |
 | 首页（Home） | 顶部功能卡片流的页面 |
 | 设置页（Settings） | 配置平铺展示的页面 |
-| 数据源域 | 按后台划分的自洽功能包（penguinlife / shower） |
+| 数据源域 | 按后台划分的自洽功能包（penguinlife / shower / xinghuo） |
 | 卡片 | 首页的功能展示单元，可聚合多个数据源 |
 | 水控板直控 | 绕过会话直接对水控板授权出水 / 断水的命令域 |
+| 截取模式 | 用星火分配的设备会话 token 走胖乖支付链，按该会话的券与积分下单 |
