@@ -6,11 +6,18 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -28,13 +35,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ryanliu.flash.R
-import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherSessionCopy
-import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherSessionState
+import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherAttachItem
+import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherSku
 import com.ryanliu.flash.ui.theme.Tokens
+import com.ryanliu.flash.ui.theme.flashSwitchColors
 
-/** 洗衣机选程序页：原版分区逻辑 + 应用新视觉语言。 */
+/** 洗衣机选程序页：分区与文案对齐原版流程，视觉用应用统一语言。 */
 @OptIn(ExperimentalMaterial3Api::class)
-@Suppress("LongMethod")
 @Composable
 internal fun PenguinLifeWasherScreen(
     goodsId: String,
@@ -52,76 +59,124 @@ internal fun PenguinLifeWasherScreen(
     Scaffold(
         modifier = modifier,
         topBar = {
-            TopAppBar(
-                title = { Text(text = "洗衣机") },
-                navigationIcon = {
-                    OutlinedButton(
-                        onClick = onNavigateBack,
-                        modifier = Modifier.padding(horizontal = Tokens.SpacingLarge),
-                    ) {
-                        Text(text = stringResource(R.string.navigate_back))
-                    }
-                },
+            WasherTopBar(
+                title = uiState.deviceName.ifBlank { "洗衣机" },
+                onNavigateBack = onNavigateBack,
             )
         },
         bottomBar = {
-            if (primaryAction.label != null) {
-                Column(modifier = Modifier.fillMaxWidth().padding(Tokens.SpacingLarge)) {
-                    Button(
-                        onClick = {
-                            primaryAction.action?.let { action ->
-                                viewModel.onAction(action, activity)
-                            }
-                        },
-                        enabled = primaryAction.enabled,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(text = primaryAction.label)
-                    }
-                }
-            }
+            WasherPrimaryButtonBar(
+                primaryAction = primaryAction,
+                onAction = { action ->
+                    viewModel.onAction(action, activity)
+                },
+            )
         },
     ) { innerPadding ->
         Column(
             modifier =
                 Modifier
                     .padding(innerPadding)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
         ) {
-            when {
-                uiState.phase == PenguinLifeWasherPhase.Loading -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(Tokens.SpacingLarge),
-                        horizontalArrangement = Arrangement.Center,
-                    ) {
-                        CircularProgressIndicator(modifier = Modifier.padding(Tokens.SpacingLarge))
-                    }
-                }
-
-                uiState.device == null -> {
-                    Text(
-                        text = uiState.errorMessage ?: "洗衣机",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(Tokens.SpacingLarge),
-                    )
-                }
-
-                else -> {
-                    WasherFormContent(
-                        uiState = uiState,
-                        onAction = { action ->
-                            viewModel.onAction(action, activity)
-                        },
-                    )
-                }
-            }
+            WasherScreenContent(
+                uiState = uiState,
+                onAction = { action ->
+                    viewModel.onAction(action, activity)
+                },
+            )
         }
     }
 }
 
-private fun PenguinLifeWasherViewModel.onConfirmAction(action: PenguinLifeWasherAction) {
-    onAction(action, null)
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun WasherTopBar(
+    title: String,
+    onNavigateBack: () -> Unit,
+) {
+    TopAppBar(
+        title = { Text(text = title) },
+        navigationIcon = {
+            IconButton(onClick = onNavigateBack) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = stringResource(R.string.navigate_back),
+                )
+            }
+        },
+    )
+}
+
+@Composable
+private fun WasherPrimaryButtonBar(
+    primaryAction: PenguinLifeWasherPrimaryAction,
+    onAction: (PenguinLifeWasherAction) -> Unit,
+) {
+    if (primaryAction.label == null) {
+        return
+    }
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(
+                    horizontal = Tokens.SpacingLarge,
+                    vertical = Tokens.SpacingMedium,
+                ),
+    ) {
+        Button(
+            onClick = {
+                primaryAction.action?.let { action -> onAction(action) }
+            },
+            enabled = primaryAction.enabled,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(text = primaryAction.label)
+        }
+    }
+}
+
+@Composable
+private fun WasherScreenContent(
+    uiState: PenguinLifeWasherUiState,
+    onAction: (PenguinLifeWasherAction) -> Unit,
+) {
+    when {
+        uiState.phase == PenguinLifeWasherPhase.Loading -> {
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = Tokens.SpacingLarge),
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                CircularProgressIndicator()
+            }
+        }
+
+        uiState.device == null -> {
+            Text(
+                text = uiState.errorMessage ?: "洗衣机",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+                modifier =
+                    Modifier.padding(
+                        horizontal = Tokens.SpacingLarge,
+                        vertical = Tokens.SpacingMedium,
+                    ),
+            )
+        }
+
+        else -> {
+            WasherFormContent(
+                uiState = uiState,
+                onAction = onAction,
+            )
+        }
+    }
 }
 
 @Composable
@@ -175,13 +230,7 @@ private fun WasherDeviceSection(uiState: PenguinLifeWasherUiState) {
         if (!deviceError.isNullOrBlank()) {
             WasherMessageRow(text = deviceError, isError = true)
         }
-        val phaseMessage =
-            when (uiState.phase) {
-                PenguinLifeWasherPhase.Running -> PenguinLifeWasherSessionCopy.WASHER_STARTED
-                PenguinLifeWasherPhase.Completed -> PenguinLifeWasherSessionCopy.WASHER_DONE
-                else -> null
-            }
-        phaseMessage?.let { message ->
+        uiState.statusMessage?.let { message ->
             WasherMessageRow(text = message, isError = false)
         }
         uiState.errorMessage?.let { message ->
@@ -281,7 +330,7 @@ private fun WasherPendingOrdersSection(
 
 @Composable
 private fun WasherSkuSection(
-    skus: List<com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherSku>,
+    skus: List<PenguinLifeWasherSku>,
     selectedSkuId: String?,
     onAction: (PenguinLifeWasherAction) -> Unit,
 ) {
@@ -320,8 +369,7 @@ private fun WasherSkuSection(
 
 @Composable
 private fun WasherAttachSection(
-    groups:
-        Map<String, List<com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherAttachItem>>,
+    groups: Map<String, List<PenguinLifeWasherAttachItem>>,
     selectedSkuIds: Set<String>,
     onAction: (PenguinLifeWasherAction) -> Unit,
 ) {
@@ -362,6 +410,7 @@ private fun WasherAttachSection(
                                     ),
                                 )
                             },
+                            colors = flashSwitchColors(),
                         )
                     }
                 },

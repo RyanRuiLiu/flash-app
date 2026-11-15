@@ -4,7 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherPendingOrder
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherSessionCoordinator
-import com.ryanliu.flash.penguinlife.data.washer.toWasherOrderListItem
+import com.ryanliu.flash.penguinlife.data.washer.parseWasherOrderListItems
 import com.ryanliu.flash.penguinlife.data.washer.toWasherPendingOrder
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiConfig
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeRemoteDataSource
@@ -140,26 +140,7 @@ internal class PenguinLifeWasherViewModel
                                         DISPLAY_TAG_WASH_AND_DRY,
                                 ),
                         )
-                    val items =
-                        result
-                            .getOrNull()
-                            ?.data
-                            ?.let { payload ->
-                                runCatching {
-                                    (payload as? kotlinx.serialization.json.JsonObject)
-                                        ?.get("list")
-                                        ?.let { list ->
-                                            (list as? kotlinx.serialization.json.JsonArray)
-                                                ?.mapNotNull { element ->
-                                                    val item =
-                                                        element as?
-                                                            kotlinx.serialization.json.JsonObject
-                                                    item?.toWasherOrderListItem()
-                                                }
-                                        }
-                                }.getOrNull()
-                            }
-                    if (items == null) {
+                    if (result.isFailure) {
                         pendingOrders.value = emptyList()
                         pendingOrdersError.value =
                             (result.exceptionOrNull() ?: IllegalStateException("订单加载失败"))
@@ -168,9 +149,8 @@ internal class PenguinLifeWasherViewModel
                     }
                     pendingOrdersError.value = null
                     pendingOrders.value =
-                        items.mapNotNull { item ->
-                            item.toWasherPendingOrder(goodsId)
-                        }
+                        parseWasherOrderListItems(result.getOrNull()?.data)
+                            .mapNotNull { item -> item.toWasherPendingOrder(goodsId) }
                 }
         }
 

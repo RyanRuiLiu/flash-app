@@ -136,7 +136,7 @@ object PenguinLifeWasherSessionCopy {
     const val DETAIL_FAILED = "订单状态加载失败，可稍后刷新"
     const val LOGIN_REQUIRED = "请先登录胖乖生活"
     const val WASHER_IN_USE = "该设备正在使用中"
-    const val WASHER_STARTED = "洗衣机已启动，可返回主页查看剩余时间"
+    const val WASHER_STARTED = "洗衣机已启动，可返回主页查看状态"
     const val WASHER_DONE = "本次洗衣已完成"
     const val WASHER_FAULT = "设备异常"
     const val MISSING_IMEI = "缺少设备 IMEI"

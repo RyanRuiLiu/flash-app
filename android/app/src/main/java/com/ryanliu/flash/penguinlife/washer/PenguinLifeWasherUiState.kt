@@ -66,6 +66,7 @@ internal data class PenguinLifeWasherUiState(
     val isPreviewing: Boolean = false,
     val errorMessage: String? = null,
     val busyLabel: String? = null,
+    val statusMessage: String? = null,
     val canSubmit: Boolean = false,
     val canRetryPay: Boolean = false,
     val pendingOrders: List<PenguinLifeWasherPendingOrder> = emptyList(),
@@ -92,7 +93,10 @@ internal fun penguinLifeWasherPrimaryAction(
 ): PenguinLifeWasherPrimaryAction {
     val isBusy = uiState.phase !in NON_BUSY_PHASES
     return when {
-        uiState.phase == PenguinLifeWasherPhase.Loading -> {
+        uiState.phase == PenguinLifeWasherPhase.Loading ||
+            uiState.phase == PenguinLifeWasherPhase.Running ||
+            uiState.phase == PenguinLifeWasherPhase.Completed
+        -> {
             PenguinLifeWasherPrimaryAction(label = null, enabled = false, action = null)
         }
 
@@ -205,7 +209,7 @@ internal fun PenguinLifeWasherSessionState.toWasherUiState(): PenguinLifeWasherU
                 selectedSkuId = session.selectedSkuId,
                 selectedAttachSkuIds = session.selectedAttachSkuIds,
                 estimatedPrice = session.estimatedPrice,
-                busyLabel = PenguinLifeWasherSessionCopy.WASHER_STARTED,
+                statusMessage = message ?: PenguinLifeWasherSessionCopy.WASHER_STARTED,
             )
         }
 
@@ -216,7 +220,7 @@ internal fun PenguinLifeWasherSessionState.toWasherUiState(): PenguinLifeWasherU
                 device = session.device,
                 skus = session.skus,
                 attachItems = session.attachItems,
-                busyLabel = PenguinLifeWasherSessionCopy.WASHER_DONE,
+                statusMessage = PenguinLifeWasherSessionCopy.WASHER_DONE,
             )
         }
 

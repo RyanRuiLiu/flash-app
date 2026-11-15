@@ -1,11 +1,7 @@
 package com.ryanliu.flash.penguinlife
 
 import android.widget.Toast
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,24 +15,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ryanliu.flash.R
 import com.ryanliu.flash.penguinlife.data.PenguinLifeDevice
 import com.ryanliu.flash.ui.component.FlashElevatedCard
+import com.ryanliu.flash.ui.component.FlashQuickCell
 import com.ryanliu.flash.ui.component.FlashShimmerBlock
 import com.ryanliu.flash.ui.theme.Tokens
-import com.ryanliu.flash.ui.theme.isFlashDarkBackground
-
-private const val DISABLED_CONTAINER_ALPHA = 0.48f
 
 private const val LABEL_STARTING = "解锁中"
 private const val LABEL_RUNNING = "点击结算"
@@ -83,53 +72,29 @@ private fun DeviceControlCell(
     modifier: Modifier = Modifier,
     onTap: () -> Unit,
 ) {
-    val cellShape = MaterialTheme.shapes.small
     val clickable =
         when (phase) {
             PenguinLifeDevicePhase.Idle, PenguinLifeDevicePhase.Running -> onTap
             PenguinLifeDevicePhase.Starting, PenguinLifeDevicePhase.Stopping -> null
         }
-    val containerColor =
-        if (clickable == null) {
-            quickCellContainerColor().copy(alpha = DISABLED_CONTAINER_ALPHA)
-        } else {
-            quickCellContainerColor()
-        }
-    Box(
-        modifier =
-            modifier
-                .clip(cellShape)
-                .then(
-                    if (clickable != null) {
-                        Modifier.clickable(onClick = clickable)
-                    } else {
-                        Modifier
-                    },
-                ).background(color = containerColor, shape = cellShape)
-                .semantics {
-                    contentDescription = cellA11yText(device = device, phase = phase)
-                },
-    ) {
-        if (phase == PenguinLifeDevicePhase.Running) {
-            Box(modifier = Modifier.matchParentSize()) {
+    FlashQuickCell(
+        modifier = modifier,
+        enabled = clickable != null,
+        onClick = clickable,
+        contentDescription = cellA11yText(device = device, phase = phase),
+        overlay = {
+            if (phase == PenguinLifeDevicePhase.Running) {
                 FlashShimmerBlock()
             }
-        }
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = Tokens.SpacingXSmall),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            CellIcon(phase = phase)
-            Spacer(modifier = Modifier.height(Tokens.SpacingTiny))
-            Text(
-                text = cellLabel(device = device, phase = phase),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-        }
+        },
+    ) {
+        CellIcon(phase = phase)
+        Spacer(modifier = Modifier.height(Tokens.SpacingTiny))
+        Text(
+            text = cellLabel(device = device, phase = phase),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
     }
 }
 
@@ -190,13 +155,4 @@ private fun cellA11yText(
     when (phase) {
         PenguinLifeDevicePhase.Idle -> device.name
         else -> "${device.name}，${cellLabel(device = device, phase = phase)}"
-    }
-
-/** 格子容器色：比卡片高一档（浅 surfaceContainerLow，深 surfaceContainerHigh）。 */
-@Composable
-private fun quickCellContainerColor(): Color =
-    if (isFlashDarkBackground()) {
-        MaterialTheme.colorScheme.surfaceContainerHigh
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerLow
     }

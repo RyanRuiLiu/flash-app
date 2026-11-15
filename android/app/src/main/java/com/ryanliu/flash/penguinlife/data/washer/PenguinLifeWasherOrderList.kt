@@ -1,6 +1,7 @@
 package com.ryanliu.flash.penguinlife.data.washer
 
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -37,6 +38,14 @@ internal fun JsonObject.toWasherOrderListItem(): PenguinLifeWasherOrderListItem?
             }.orEmpty()
     return PenguinLifeWasherOrderListItem(fields = fields, tradeOrderItems = items)
 }
+
+/** `order/list` 响应 data 载荷 → 列表项视图；仅认 `list` 对象数组。 */
+internal fun parseWasherOrderListItems(data: JsonElement?): List<PenguinLifeWasherOrderListItem> =
+    (data as? JsonObject)
+        ?.get("list")
+        ?.let { list -> list as? JsonArray }
+        ?.mapNotNull { element -> (element as? JsonObject)?.toWasherOrderListItem() }
+        .orEmpty()
 
 /** 订单导航 id：`id` → `orderId` → `orderNo` 第一个非空。 */
 internal fun PenguinLifeWasherOrderListItem.navigationId(): String? =

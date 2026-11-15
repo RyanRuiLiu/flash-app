@@ -37,6 +37,7 @@ import com.ryanliu.flash.penguinlife.PenguinLifeBalanceCardViewModel
 import com.ryanliu.flash.penguinlife.PenguinLifeDeviceControlCard
 import com.ryanliu.flash.penguinlife.PenguinLifeWaterCard
 import com.ryanliu.flash.penguinlife.PenguinLifeWaterCardViewModel
+import com.ryanliu.flash.penguinlife.washer.PenguinLifeWasherCardViewModel
 import com.ryanliu.flash.shower.home.ShowerStatusCard
 import com.ryanliu.flash.shower.home.ShowerStatusCardViewModel
 import com.ryanliu.flash.ui.theme.Tokens
@@ -52,6 +53,7 @@ fun HomeScreen(
 ) {
     val balanceViewModel: PenguinLifeBalanceCardViewModel = hiltViewModel()
     val waterViewModel: PenguinLifeWaterCardViewModel = hiltViewModel()
+    val washerCardViewModel: PenguinLifeWasherCardViewModel = hiltViewModel()
     val showerViewModel: ShowerStatusCardViewModel = hiltViewModel()
 
     Scaffold(
@@ -72,6 +74,7 @@ fun HomeScreen(
         HomeForegroundRefreshEffect {
             balanceViewModel.refreshOnEntry()
             waterViewModel.refreshOnEntry()
+            washerCardViewModel.refreshOnEntry()
             showerViewModel.refresh()
         }
         HomePullToRefreshContent(
@@ -79,6 +82,7 @@ fun HomeScreen(
             onRefresh = {
                 balanceViewModel.refreshOnEntry()
                 waterViewModel.refreshOnEntry()
+                washerCardViewModel.refreshOnEntry()
                 showerViewModel.refresh()
             },
             modifier = Modifier.padding(innerPadding),
