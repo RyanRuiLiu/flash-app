@@ -219,47 +219,31 @@ private fun ShowerDoorCell(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val isPending = door.doorNo in pendingDoorNos
-    val isWaterPending = door.doorNo in waterPendingDoorNos
-    val stateColor = showerDoorStateColor(state = door.state)
-    val progress = ShowerDoorStatePresentation.progressFraction(door, serverNowSeconds)
-    val legendLabel = ShowerDoorStatePresentation.legendLabel(state = door.state)
-    val assignedDuration =
-        ShowerDoorClickActions.assignedDurationSeconds(door, serverNowSeconds)
-    val isMine =
-        door.certno.isNotBlank() && credentials.pairs.any { pair -> pair.studentId == door.certno }
-    // 水控描边：板授权位开（仅合法状态字节可信）且 门域未占用 且 无红描边（红优先）。
-    val waterAuthorized = isWaterAuthorized(waterBoardStatuses[door.doorNo])
-    val showWaterStroke =
-        waterAuthorized && !isMine && !ShowerDoorClickActions.isOccupiedState(door.state)
-    val doorNumberColor = MaterialTheme.colorScheme.onSurface
-    val cellContentDescription =
-        buildString {
-            append("${door.doorNo}号，$legendLabel")
-            if (ShowerDoorClickActions.showAssignedDuration(door.state)) {
-                append("，分配")
-                append(ShowerDoorClickActions.formatDuration(assignedDuration))
-            }
-            if (isPending || isWaterPending) {
-                append("，")
-                append(ShowerDoorInFlightPresentation.IN_FLIGHT_CONTENT_DESCRIPTION_SUFFIX)
-            }
-        }
+    val visual =
+        ShowerDoorCellPresentation.resolveCell(
+            door = door,
+            serverNowSeconds = serverNowSeconds,
+            credentialPairs = credentials.pairs,
+            pendingDoorNos = pendingDoorNos,
+            waterPendingDoorNos = waterPendingDoorNos,
+            waterBoardStatuses = waterBoardStatuses,
+            stateColor = showerDoorStateColor(state = door.state),
+        )
     Box(
         modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center,
     ) {
         ShowerDoorProgressRing(
             doorNo = door.doorNo,
-            stateColor = stateColor,
-            progress = progress,
-            isMine = isMine,
-            waterStroke = showWaterStroke,
-            showIndeterminate = isPending || isWaterPending,
-            doorNumberColor = doorNumberColor,
+            stateColor = visual.stateColor,
+            progress = visual.progress,
+            isMine = visual.isMine,
+            waterStroke = visual.showWaterStroke,
+            showIndeterminate = visual.showIndeterminate,
+            doorNumberColor = MaterialTheme.colorScheme.onSurface,
             // 进行中格自禁重复操作；其余格不受影响，可并行操作其它喷头。
-            clickEnabled = !isPending && !isWaterPending,
-            contentDescription = cellContentDescription,
+            clickEnabled = visual.clickEnabled,
+            contentDescription = visual.contentDescription,
             onClick = onClick,
             onLongClick = onLongClick,
         )
