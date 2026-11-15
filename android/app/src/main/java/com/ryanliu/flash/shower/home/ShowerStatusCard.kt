@@ -1,6 +1,5 @@
 package com.ryanliu.flash.shower.home
 
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,7 +20,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -30,6 +28,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ryanliu.flash.shower.data.ShowerDoor
 import com.ryanliu.flash.ui.component.FlashElevatedCard
 import com.ryanliu.flash.ui.component.FlashShimmerBlock
+import com.ryanliu.flash.ui.component.FlashToastEffect
 import com.ryanliu.flash.ui.theme.Tokens
 import kotlin.math.floor
 import kotlinx.coroutines.delay
@@ -60,7 +59,6 @@ fun ShowerStatusCard(
     val isCommandInFlight by viewModel.commandCoordinator.isInFlight.collectAsStateWithLifecycle()
     val pendingDoorNo by viewModel.commandCoordinator.pendingDoorNo.collectAsStateWithLifecycle()
     val credentials by repository.credentials.collectAsStateWithLifecycle()
-    val context = LocalContext.current
 
     val displayPhase =
         ShowerDoorStatePresentation.resolveContentPhase(
@@ -76,16 +74,8 @@ fun ShowerStatusCard(
         viewModel.refresh()
     }
 
-    LaunchedEffect(repository.liveRefreshErrors) {
-        repository.liveRefreshErrors.collect { message ->
-            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-        }
-    }
-    LaunchedEffect(viewModel.messageBus) {
-        viewModel.messageBus.asFlow().collect { message ->
-            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-        }
-    }
+    FlashToastEffect(repository.liveRefreshErrors)
+    FlashToastEffect(viewModel.messageBus.asFlow())
 
     FlashElevatedCard(modifier = modifier.fillMaxWidth()) {
         Column(
