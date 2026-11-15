@@ -46,11 +46,23 @@ interface ShowerRepository {
 
     suspend fun clearCredentials()
 
-    /** 喷头分配（HTTP 命令）；成功携带归一后的服务端提示文案（空串表示服务端无文案）。 */
-    suspend fun assignDoor(doorId: Int): Result<String>
+    /** 喷头分配（HTTP 命令，账密随请求体）；成功携带归一后的服务端提示文案（空串表示无文案）。 */
+    suspend fun assignDoor(
+        doorId: Int,
+        pair: ShowerCredentialPair,
+    ): Result<String>
 
-    /** 结束当前用水（HTTP 命令）；成功携带归一后的服务端提示文案（空串表示服务端无文案）。 */
-    suspend fun settleDoor(): Result<String>
+    /** 结束用水（HTTP 命令，账密随请求体）；成功携带归一后的服务端提示文案（空串表示无文案）。 */
+    suspend fun settleDoor(pair: ShowerCredentialPair): Result<String>
+
+    /** 水控板：授权出水。 */
+    suspend fun waterOpen(doorNo: Int): Result<Unit>
+
+    /** 水控板：断水。 */
+    suspend fun waterClose(doorNo: Int): Result<Unit>
+
+    /** 水控板：读各门状态位（door_no → status 原始字节）；失败携带服务端原因。 */
+    suspend fun waterDoorStatuses(): Result<Map<Int, Int>>
 
     /** 实时会话控制：前后台切换。 */
     fun setAppForeground(foreground: Boolean)

@@ -18,6 +18,11 @@ internal object ShowerApiConfig {
     const val PATH_ASSIGN = "api/v1/devices/$DEVICE_ID/assign"
     const val PATH_SETTLE = "api/v1/devices/$DEVICE_ID/settle"
 
+    /** 水控板直控：授权出水 / 断水 / 读板配置与状态。 */
+    const val PATH_WATER_OPEN = "api/v1/devices/$DEVICE_ID/water/open"
+    const val PATH_WATER_CLOSE = "api/v1/devices/$DEVICE_ID/water/close"
+    const val PATH_WATER_STATUS = "api/v1/devices/$DEVICE_ID/water"
+
     /** 设备精简清单，用于判定设备是否在线。 */
     const val PATH_DEVICES = "api/v1/devices"
 
@@ -46,8 +51,9 @@ internal object ShowerApiConfig {
     /** OkHttp 协议层 ping 间隔（秒）。 */
     const val WSS_PING_INTERVAL_SECONDS = 30L
 
-    /** 身份头：服务端据此查询能力位与设备作用域。 */
-    const val HEADER_IDENTITY = "X-Identity"
+    /** HTTP Bearer 认证（apikey）。 */
+    const val HEADER_AUTHORIZATION = "Authorization"
+    const val AUTH_BEARER_PREFIX = "Bearer "
     const val HEADER_CONTENT_TYPE = "Content-Type"
     const val CONTENT_TYPE_JSON = "application/json; charset=utf-8"
 

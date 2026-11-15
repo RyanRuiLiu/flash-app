@@ -1,5 +1,6 @@
 package com.ryanliu.flash.shower.home
 
+import com.ryanliu.flash.shower.data.ShowerCredentialPair
 import com.ryanliu.flash.shower.data.ShowerDoor
 import com.ryanliu.flash.shower.data.ShowerRepository
 import com.ryanliu.flash.shower.data.showerFailureMessage
@@ -52,20 +53,33 @@ class ShowerSessionCommandCoordinator
             val action =
                 ShowerDoorClickActions.resolve(
                     door = door,
-                    studentId = credentials.studentId.trim(),
+                    doors = repository.doors.value,
+                    pairs = credentials.pairs,
                     isConfigured = credentials.isConfigured,
                     deviceOnline = repository.deviceOnline.value,
                 )
-            if (action is ShowerDoorClickAction.Assign) {
-                runHttpInFlight(pendingDoorNo = door.doorNo) {
-                    postAssign(doorId = action.doorId)
+            when (action) {
+                is ShowerDoorClickAction.Assign -> {
+                    runHttpInFlight(pendingDoorNo = door.doorNo) {
+                        postAssign(doorId = door.doorNo, pair = action.pair)
+                    }
                 }
-            } else if (action is ShowerDoorClickAction.Settle) {
-                runHttpInFlight(pendingDoorNo = door.doorNo) {
-                    postSettle()
+
+                is ShowerDoorClickAction.Settle -> {
+                    runHttpInFlight(pendingDoorNo = door.doorNo) {
+                        postSettle(pair = action.pair)
+                    }
                 }
-            } else if (action is ShowerDoorClickAction.ShowUnconfiguredToast) {
-                messageBus.post(UNCONFIGURED_TOAST)
+
+                ShowerDoorClickAction.ShowUnconfiguredToast -> {
+                    messageBus.post(UNCONFIGURED_TOAST)
+                }
+
+                ShowerDoorClickAction.AllPairsBusy -> {
+                    messageBus.post(ALL_PAIRS_BUSY_TOAST)
+                }
+
+                ShowerDoorClickAction.None -> {}
             }
         }
 
@@ -83,12 +97,15 @@ class ShowerSessionCommandCoordinator
             }
         }
 
-        private suspend fun postAssign(doorId: Int) {
-            emitCommandResult(repository.assignDoor(doorId))
+        private suspend fun postAssign(
+            doorId: Int,
+            pair: ShowerCredentialPair,
+        ) {
+            emitCommandResult(repository.assignDoor(doorId = doorId, pair = pair))
         }
 
-        private suspend fun postSettle() {
-            emitCommandResult(repository.settleDoor())
+        private suspend fun postSettle(pair: ShowerCredentialPair) {
+            emitCommandResult(repository.settleDoor(pair = pair))
         }
 
         private fun emitCommandResult(result: Result<String>) {
@@ -104,7 +121,8 @@ class ShowerSessionCommandCoordinator
         }
 
         private companion object {
-            const val UNCONFIGURED_TOAST = "请先在设置中填写账密"
+            const val UNCONFIGURED_TOAST = "请先在设置中填写 API Key 与账号密码"
+            const val ALL_PAIRS_BUSY_TOAST = "所有配置的账号均在占用中"
             const val FALLBACK_OK = "操作成功"
         }
     }

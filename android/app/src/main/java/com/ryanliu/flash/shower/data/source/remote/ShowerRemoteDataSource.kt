@@ -139,6 +139,23 @@ class ShowerRemoteDataSource(
         }
     }
 
+    /** 水控板：授权出水。 */
+    suspend fun waterOpen(doorNo: Int): Result<ShowerApiEnvelope> =
+        postJson(
+            path = ShowerApiConfig.PATH_WATER_OPEN,
+            jsonBody = mapOf(ShowerApiConfig.FIELD_DOOR_NO to doorNo),
+        )
+
+    /** 水控板：断水。 */
+    suspend fun waterClose(doorNo: Int): Result<ShowerApiEnvelope> =
+        postJson(
+            path = ShowerApiConfig.PATH_WATER_CLOSE,
+            jsonBody = mapOf(ShowerApiConfig.FIELD_DOOR_NO to doorNo),
+        )
+
+    /** 水控板：读板配置与状态（原始 `data.boards[]` 由调用方解析）。 */
+    suspend fun waterStatus(): Result<String> = getJson(ShowerApiConfig.PATH_WATER_STATUS)
+
     private fun problemDetail(raw: String): String? =
         runCatching {
             Json

@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ryanliu.flash.shower.data.ShowerCredentials
 import com.ryanliu.flash.shower.data.ShowerDoor
 import com.ryanliu.flash.ui.component.FlashElevatedCard
 import com.ryanliu.flash.ui.component.FlashShimmerBlock
@@ -93,7 +94,7 @@ fun ShowerStatusCard(
                 displayPhase = displayPhase,
                 doors = doors,
                 clockSkewSeconds = clockSkewSeconds,
-                studentId = credentials.studentId.trim(),
+                credentials = credentials,
                 isCommandInFlight = isCommandInFlight,
                 pendingDoorNo = pendingDoorNo,
                 onDoorClick = viewModel.commandCoordinator::onDoorClick,
@@ -107,7 +108,7 @@ private fun ShowerStatusContentSlot(
     displayPhase: ShowerStatusContentPhase,
     doors: List<ShowerDoor>,
     clockSkewSeconds: Double,
-    studentId: String,
+    credentials: ShowerCredentials,
     isCommandInFlight: Boolean,
     pendingDoorNo: Int?,
     onDoorClick: (ShowerDoor) -> Unit,
@@ -143,7 +144,7 @@ private fun ShowerStatusContentSlot(
                 ShowerDoorGrid(
                     doors = doors,
                     clockSkewSeconds = clockSkewSeconds,
-                    studentId = studentId,
+                    credentials = credentials,
                     isCommandInFlight = isCommandInFlight,
                     pendingDoorNo = pendingDoorNo,
                     onDoorClick = onDoorClick,
@@ -157,7 +158,7 @@ private fun ShowerStatusContentSlot(
 private fun ShowerDoorGrid(
     doors: List<ShowerDoor>,
     clockSkewSeconds: Double,
-    studentId: String,
+    credentials: ShowerCredentials,
     isCommandInFlight: Boolean,
     pendingDoorNo: Int?,
     onDoorClick: (ShowerDoor) -> Unit,
@@ -182,7 +183,7 @@ private fun ShowerDoorGrid(
             ShowerDoorCell(
                 door = door,
                 serverNowSeconds = serverNowSeconds,
-                studentId = studentId,
+                credentials = credentials,
                 isCommandInFlight = isCommandInFlight,
                 pendingDoorNo = pendingDoorNo,
                 onClick = { onDoorClick(door) },
@@ -196,7 +197,7 @@ private fun ShowerDoorGrid(
 private fun ShowerDoorCell(
     door: ShowerDoor,
     serverNowSeconds: Long,
-    studentId: String,
+    credentials: ShowerCredentials,
     isCommandInFlight: Boolean,
     pendingDoorNo: Int?,
     onClick: () -> Unit,
@@ -218,7 +219,8 @@ private fun ShowerDoorCell(
     val legendLabel = ShowerDoorStatePresentation.legendLabel(state = door.state)
     val assignedDuration =
         ShowerDoorClickActions.assignedDurationSeconds(door, serverNowSeconds)
-    val isMine = studentId.isNotBlank() && door.certno == studentId
+    val isMine =
+        door.certno.isNotBlank() && credentials.pairs.any { pair -> pair.studentId == door.certno }
     val doorNumberColor =
         when (ringMode) {
             ShowerDoorInFlightPresentation.RingMode.DimmedPeer -> {

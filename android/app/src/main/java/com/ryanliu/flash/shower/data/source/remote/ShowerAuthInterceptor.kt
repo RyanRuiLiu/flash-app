@@ -4,7 +4,7 @@ import com.ryanliu.flash.shower.data.ShowerCredentialsHolder
 import okhttp3.Interceptor
 import okhttp3.Response
 
-/** 从 Holder 读取身份标识并写入 `X-Identity`；空标识匿名发出。 */
+/** 从 Holder 读取 apikey 并以 `Authorization: Bearer` 发出；空 apikey 匿名发出（读类接口公开）。 */
 internal class ShowerAuthInterceptor(
     private val credentialsHolder: ShowerCredentialsHolder,
 ) : Interceptor {
@@ -12,15 +12,17 @@ internal class ShowerAuthInterceptor(
         val original = chain.request()
         // OkHttp 工作线程等待磁盘水合：主线程不再为凭据装载阻塞；超时按当前内存凭据继续。
         credentialsHolder.awaitHydration(HYDRATION_WAIT_TIMEOUT_MS)
-        val identity = credentialsHolder.credentials.token.trim()
+        val apikey = credentialsHolder.credentials.apikey.trim()
         val signed =
-            if (identity.isBlank()) {
+            if (apikey.isBlank()) {
                 original
             } else {
                 original
                     .newBuilder()
-                    .header(ShowerApiConfig.HEADER_IDENTITY, identity)
-                    .build()
+                    .header(
+                        ShowerApiConfig.HEADER_AUTHORIZATION,
+                        ShowerApiConfig.AUTH_BEARER_PREFIX + apikey,
+                    ).build()
             }
         return chain.proceed(signed)
     }

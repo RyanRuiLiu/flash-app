@@ -7,8 +7,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -17,7 +21,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -26,7 +33,7 @@ import com.ryanliu.flash.ui.component.FlashToastEffect
 import com.ryanliu.flash.ui.theme.Tokens
 import com.ryanliu.flash.ui.theme.flashSwitchColors
 
-/** 浴室状态设置分区：启用开关 + 账密三字段 + 清除本地凭据。 */
+/** 浴室状态设置分区：启用开关 + API Key + 账号密码对列表（可增删）+ 清除本地凭据。 */
 @Composable
 fun ShowerSettingsSection(
     modifier: Modifier = Modifier,
@@ -58,7 +65,7 @@ fun ShowerSettingsSection(
             },
         )
         if (uiState.preferencesReady && uiState.enabled) {
-            ShowerAccountFields(
+            ShowerCredentialInputs(
                 uiState = uiState,
                 onAction = viewModel::onAction,
             )
@@ -68,44 +75,19 @@ fun ShowerSettingsSection(
 }
 
 @Composable
-private fun ShowerAccountFields(
-    uiState: ShowerSettingsUiState,
-    onAction: (ShowerSettingsAction) -> Unit,
-) {
-    val fieldsEnabled = !uiState.isSaving
-    Column(modifier = Modifier.fillMaxWidth()) {
-        ShowerCredentialInputs(
-            uiState = uiState,
-            fieldsEnabled = fieldsEnabled,
-            onAction = onAction,
-        )
-        ShowerSaveButton(
-            uiState = uiState,
-            onAction = onAction,
-        )
-        ShowerClearCredentials(
-            uiState = uiState,
-            onAction = onAction,
-        )
-    }
-}
-
-@Composable
 private fun ShowerCredentialInputs(
     uiState: ShowerSettingsUiState,
-    fieldsEnabled: Boolean,
     onAction: (ShowerSettingsAction) -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         OutlinedTextField(
-            value = uiState.tokenInput,
-            onValueChange = { onAction(ShowerSettingsAction.TokenInputChange(it)) },
+            value = uiState.apikeyInput,
+            onValueChange = { onAction(ShowerSettingsAction.ApikeyChange(it)) },
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = Tokens.SpacingLarge),
-            enabled = fieldsEnabled,
-            label = { Text(text = "身份标识") },
+                    .padding(horizontal = Tokens.SpacingLarge, vertical = Tokens.SpacingXSmall),
+            label = { Text(text = "API Key") },
             singleLine = true,
             keyboardOptions =
                 KeyboardOptions(
@@ -113,14 +95,53 @@ private fun ShowerCredentialInputs(
                     imeAction = ImeAction.Next,
                 ),
         )
-        OutlinedTextField(
-            value = uiState.studentIdInput,
-            onValueChange = { onAction(ShowerSettingsAction.StudentIdInputChange(it)) },
+        uiState.pairInputs.forEachIndexed { index, pair ->
+            ShowerPairRow(
+                index = index,
+                pair = pair,
+                onAction = onAction,
+            )
+        }
+        OutlinedButton(
+            onClick = { onAction(ShowerSettingsAction.AddPair) },
             modifier =
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = Tokens.SpacingLarge, vertical = Tokens.SpacingXSmall),
-            enabled = fieldsEnabled,
+        ) {
+            Text(text = "添加账号")
+        }
+        ShowerSaveButton(
+            enabled = uiState.apikeyInput.isNotBlank() && !uiState.isSaving,
+            isSaving = uiState.isSaving,
+            onAction = onAction,
+        )
+        ShowerClearCredentials(
+            enabled = uiState.preferencesReady && uiState.enabled,
+            isConfirmVisible = uiState.isClearConfirmVisible,
+            onAction = onAction,
+        )
+    }
+}
+
+@Composable
+private fun ShowerPairRow(
+    index: Int,
+    pair: ShowerPairInput,
+    onAction: (ShowerSettingsAction) -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Tokens.SpacingLarge, vertical = Tokens.SpacingXSmall),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Tokens.SpacingXSmall),
+    ) {
+        OutlinedTextField(
+            value = pair.studentId,
+            onValueChange = { onAction(ShowerSettingsAction.StudentIdChange(index, it)) },
+            modifier = Modifier.weight(1f),
             label = { Text(text = "学号") },
             singleLine = true,
             keyboardOptions =
@@ -130,13 +151,9 @@ private fun ShowerCredentialInputs(
                 ),
         )
         OutlinedTextField(
-            value = uiState.passwordInput,
-            onValueChange = { onAction(ShowerSettingsAction.PasswordInputChange(it)) },
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Tokens.SpacingLarge),
-            enabled = fieldsEnabled,
+            value = pair.password,
+            onValueChange = { onAction(ShowerSettingsAction.PasswordChange(index, it)) },
+            modifier = Modifier.weight(1f),
             label = { Text(text = "密码") },
             singleLine = true,
             keyboardOptions =
@@ -145,29 +162,41 @@ private fun ShowerCredentialInputs(
                     imeAction = ImeAction.Done,
                 ),
         )
+        IconButton(
+            onClick = { onAction(ShowerSettingsAction.RemovePair(index)) },
+            modifier =
+                Modifier.semantics { contentDescription = "删除该账号" },
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Delete,
+                contentDescription = null,
+            )
+        }
     }
 }
 
 @Composable
 private fun ShowerSaveButton(
-    uiState: ShowerSettingsUiState,
+    enabled: Boolean,
+    isSaving: Boolean,
     onAction: (ShowerSettingsAction) -> Unit,
 ) {
     Button(
         onClick = { onAction(ShowerSettingsAction.SaveCredentials) },
-        enabled = uiState.canSave,
+        enabled = enabled,
         modifier =
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = Tokens.SpacingLarge, vertical = Tokens.SpacingXSmall),
     ) {
-        Text(text = if (uiState.isSaving) "保存中…" else "保存")
+        Text(text = if (isSaving) "保存中…" else "保存")
     }
 }
 
 @Composable
 private fun ShowerClearCredentials(
-    uiState: ShowerSettingsUiState,
+    enabled: Boolean,
+    isConfirmVisible: Boolean,
     onAction: (ShowerSettingsAction) -> Unit,
 ) {
     ListItem(
@@ -179,11 +208,11 @@ private fun ShowerClearCredentials(
         },
         modifier =
             Modifier.clickable(
-                enabled = uiState.preferencesReady && uiState.enabled,
+                enabled = enabled,
                 onClick = { onAction(ShowerSettingsAction.RequestClearCredentials) },
             ),
     )
-    if (uiState.isClearConfirmVisible) {
+    if (isConfirmVisible) {
         Row(
             modifier =
                 Modifier

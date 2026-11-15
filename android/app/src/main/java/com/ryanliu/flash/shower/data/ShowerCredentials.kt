@@ -1,29 +1,40 @@
 package com.ryanliu.flash.shower.data
 
+import kotlinx.serialization.Serializable
+
 /**
- * 浴室本地账密。三字段均为空串时表示未配置。
- *
- * @property token 服务端身份标识，作为 `X-Identity` 发出；读类接口匿名可读，命令接口必须携带。
- * @property studentId 学号：同时为命令的业务参数（`cert_no`）与「我的」喷头的判据。
- * @property password 学生密码。
+ * 浴室账密对：一个学号与它的密码。保存时两字段齐备才生效。
  */
-data class ShowerCredentials(
-    val token: String = "",
+@Serializable
+data class ShowerCredentialPair(
     val studentId: String = "",
     val password: String = "",
+)
+
+/**
+ * 浴室模块凭据：apikey（HTTP Bearer）+ 学号账密对列表（按添加顺序即优先级）。
+ *
+ * 分配前看喷头列表状态取第一个无占用的对；结算用占用学号对应的那对；
+ * 「我们的」喷头 = 占用者学号在列表中。
+ */
+data class ShowerCredentials(
+    val apikey: String = "",
+    val pairs: List<ShowerCredentialPair> = emptyList(),
 ) {
-    /** 是否已配置：身份标识 / 学号非空白，密码为 6 位数字。 */
+    /** 是否已配置：apikey 非空白且至少一对齐备（保存时已过滤不完整对）。 */
     val isConfigured: Boolean
-        get() =
-            token.isNotBlank() &&
-                studentId.isNotBlank() &&
-                isValidPassword(password)
+        get() = apikey.isNotBlank() && pairs.isNotEmpty()
 
     companion object {
         const val PASSWORD_LENGTH = 6
 
         fun isValidPassword(value: String): Boolean = PASSWORD_DIGITS.matches(value)
 
+        /**
+         * 设置页密码输入归一化：仅保留数字，最多 [PASSWORD_LENGTH] 位。
+         *
+         * @param value 原始输入。
+         */
         fun normalizePasswordInput(value: String): String =
             value.filter { char -> char.isDigit() }.take(PASSWORD_LENGTH)
 

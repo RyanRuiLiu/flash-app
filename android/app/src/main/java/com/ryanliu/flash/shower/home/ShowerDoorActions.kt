@@ -1,29 +1,62 @@
 package com.ryanliu.flash.shower.home
 
+import com.ryanliu.flash.shower.data.ShowerCredentialPair
 import com.ryanliu.flash.shower.data.ShowerDoor
 
-/** 喷头整格点击决策（纯函数）。 */
+/** 喷头整格点击决策（纯函数）：账密对按添加顺序即优先级，分配前看列表选对。 */
 internal object ShowerDoorClickActions {
     private const val MINUTE_SECONDS = 60L
     private val activeStates = setOf("waiting", "bathing", "paused")
     private val assignableStates = setOf("free", "selected")
 
+    /**
+     * @param door 被点击的喷头。
+     * @param doors 当前喷头列表（判断各账密对是否已占用）。
+     * @param pairs 账密对（添加顺序）。
+     * @param isConfigured 凭据是否齐备。
+     * @param deviceOnline 设备是否在线。
+     */
     fun resolve(
         door: ShowerDoor,
-        studentId: String,
+        doors: List<ShowerDoor>,
+        pairs: List<ShowerCredentialPair>,
         isConfigured: Boolean,
         deviceOnline: Boolean,
     ): ShowerDoorClickAction =
         if (assignableStates.contains(door.state)) {
             when {
-                !isConfigured -> ShowerDoorClickAction.ShowUnconfiguredToast
-                !deviceOnline || studentId.isBlank() -> ShowerDoorClickAction.None
-                else -> ShowerDoorClickAction.Assign(doorId = door.doorNo)
+                !isConfigured -> {
+                    ShowerDoorClickAction.ShowUnconfiguredToast
+                }
+
+                !deviceOnline -> {
+                    ShowerDoorClickAction.None
+                }
+
+                else -> {
+                    nextFreePair(doors, pairs)?.let { pair ->
+                        ShowerDoorClickAction.Assign(pair)
+                    } ?: ShowerDoorClickAction.AllPairsBusy
+                }
             }
-        } else if (canSettle(door, studentId, deviceOnline)) {
-            ShowerDoorClickAction.Settle
+        } else if (activeStates.contains(door.state) && deviceOnline) {
+            pairs
+                .firstOrNull { pair -> pair.studentId == door.certno }
+                ?.let { pair -> ShowerDoorClickAction.Settle(pair) }
+                ?: ShowerDoorClickAction.None
         } else {
             ShowerDoorClickAction.None
+        }
+
+    /** 优先级：第一个学号没有占用任何喷头的账密对；全部占用时返回 null。 */
+    private fun nextFreePair(
+        doors: List<ShowerDoor>,
+        pairs: List<ShowerCredentialPair>,
+    ): ShowerCredentialPair? =
+        pairs.firstOrNull { pair ->
+            doors.none { candidate ->
+                candidate.certno == pair.studentId && activeStates.contains(candidate.state)
+            }
         }
 
     fun statusLabel(state: String): String =
@@ -89,27 +122,21 @@ internal object ShowerDoorClickActions {
         }
         return (serverNowSeconds - door.closeTime).coerceAtLeast(0L)
     }
-
-    private fun canSettle(
-        door: ShowerDoor,
-        studentId: String,
-        deviceOnline: Boolean,
-    ): Boolean {
-        if (!deviceOnline || studentId.isBlank()) {
-            return false
-        }
-        return door.certno == studentId && activeStates.contains(door.state)
-    }
 }
 
 internal sealed interface ShowerDoorClickAction {
     data object ShowUnconfiguredToast : ShowerDoorClickAction
 
+    /** 列表内账密对全部各有占用：无可分配。 */
+    data object AllPairsBusy : ShowerDoorClickAction
+
     data class Assign(
-        val doorId: Int,
+        val pair: ShowerCredentialPair,
     ) : ShowerDoorClickAction
 
-    data object Settle : ShowerDoorClickAction
+    data class Settle(
+        val pair: ShowerCredentialPair,
+    ) : ShowerDoorClickAction
 
     data object None : ShowerDoorClickAction
 }

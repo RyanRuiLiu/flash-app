@@ -2,6 +2,7 @@ package com.ryanliu.flash.shower.data
 
 import com.ryanliu.flash.shower.data.source.local.ShowerLocalDataSource
 import com.ryanliu.flash.shower.data.source.remote.ShowerApiConfig
+import com.ryanliu.flash.shower.data.source.remote.ShowerApiEnvelope
 import com.ryanliu.flash.shower.data.source.remote.ShowerLiveDataSource
 import com.ryanliu.flash.shower.data.source.remote.ShowerRemoteDataSource
 import java.util.concurrent.TimeoutException
@@ -14,9 +15,15 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import timber.log.Timber
 
-/** 浴室状态仓库实现：本地账密 + 实时状态存储 + 远端命令与会话控制。 */
+/** 浴室状态仓库实现：本地凭据 + 实时状态存储 + 远端命令与会话控制。 */
 @Singleton
 @Suppress("TooManyFunctions")
 class ShowerRepositoryImpl
@@ -61,7 +68,7 @@ class ShowerRepositoryImpl
         override suspend fun saveCredentials(credentials: ShowerCredentials) {
             val previous = this.credentials.value
             localDataSource.saveCredentials(credentials)
-            if (shouldBumpAccountRevision(previous, credentials)) {
+            if (previous != credentials) {
                 accountRevisionState.value += 1L
             }
         }
@@ -69,33 +76,45 @@ class ShowerRepositoryImpl
         override suspend fun clearCredentials() {
             val previous = credentials.value
             localDataSource.clearCredentials()
-            if (shouldBumpAccountRevision(previous, ShowerCredentials())) {
+            if (previous != ShowerCredentials()) {
                 accountRevisionState.value += 1L
             }
         }
 
-        override suspend fun assignDoor(doorId: Int): Result<String> =
+        override suspend fun assignDoor(
+            doorId: Int,
+            pair: ShowerCredentialPair,
+        ): Result<String> =
             remoteDataSource
                 .postJson(
                     path = ShowerApiConfig.PATH_ASSIGN,
                     jsonBody =
                         mapOf(
                             ShowerApiConfig.FIELD_DOOR_NO to doorId,
-                            ShowerApiConfig.FIELD_CERT_NO to credentials.value.studentId.trim(),
-                            ShowerApiConfig.FIELD_PASSWORD to credentials.value.password,
+                            ShowerApiConfig.FIELD_CERT_NO to pair.studentId.trim(),
+                            ShowerApiConfig.FIELD_PASSWORD to pair.password,
                         ),
                 ).map { envelope -> envelope.snackbarText(fallback = "") }
 
-        override suspend fun settleDoor(): Result<String> =
+        override suspend fun settleDoor(pair: ShowerCredentialPair): Result<String> =
             remoteDataSource
                 .postJson(
                     path = ShowerApiConfig.PATH_SETTLE,
                     jsonBody =
                         mapOf(
-                            ShowerApiConfig.FIELD_CERT_NO to credentials.value.studentId.trim(),
-                            ShowerApiConfig.FIELD_PASSWORD to credentials.value.password,
+                            ShowerApiConfig.FIELD_CERT_NO to pair.studentId.trim(),
+                            ShowerApiConfig.FIELD_PASSWORD to pair.password,
                         ),
                 ).map { envelope -> envelope.snackbarText(fallback = "") }
+
+        override suspend fun waterOpen(doorNo: Int): Result<Unit> =
+            remoteDataSource.waterOpen(doorNo).map { envelope -> requireOk(envelope) }
+
+        override suspend fun waterClose(doorNo: Int): Result<Unit> =
+            remoteDataSource.waterClose(doorNo).map { envelope -> requireOk(envelope) }
+
+        override suspend fun waterDoorStatuses(): Result<Map<Int, Int>> =
+            remoteDataSource.waterStatus().mapCatching { raw -> parseWaterDoorStatuses(raw) }
 
         override fun setAppForeground(foreground: Boolean) {
             liveDataSource.setAppForeground(foreground)
@@ -146,12 +165,28 @@ class ShowerRepositoryImpl
             liveStateStore.applyLiveRefreshOutcome(result = result, errorMessage = errorMessage)
         }
 
-        private fun shouldBumpAccountRevision(
-            previous: ShowerCredentials,
-            next: ShowerCredentials,
-        ): Boolean =
-            previous.isConfigured != next.isConfigured ||
-                previous.token != next.token ||
-                previous.studentId != next.studentId ||
-                previous.password != next.password
+        /** 命令结果只认 `status=ok`；失败抛出服务端终态文案供 Toast。 */
+        private fun requireOk(envelope: ShowerApiEnvelope) {
+            if (!envelope.isOk) {
+                throw IllegalStateException(
+                    envelope.terminalMessage.ifBlank { envelope.reasonCode },
+                )
+            }
+        }
+
+        /** `water/status` → `door_no → status 原始字节`；仅认 `status=ok` 响应。 */
+        private fun parseWaterDoorStatuses(raw: String): Map<Int, Int> {
+            val root = Json.parseToJsonElement(raw).jsonObject
+            val data = root["data"] as? JsonObject ?: error("water/status 缺少 data")
+            val boards = data["boards"]?.jsonArray ?: error("water/status 缺少 boards")
+            return boards
+                .mapNotNull { board -> board as? JsonObject }
+                .flatMap { board -> board["doors"]?.jsonArray ?: emptyList() }
+                .mapNotNull { door ->
+                    val obj = door as? JsonObject ?: return@mapNotNull null
+                    val doorNo = obj["door_no"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
+                    val status = obj["status"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
+                    doorNo to status
+                }.toMap()
+        }
     }

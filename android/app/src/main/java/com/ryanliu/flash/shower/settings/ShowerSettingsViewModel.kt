@@ -2,6 +2,7 @@ package com.ryanliu.flash.shower.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ryanliu.flash.shower.data.ShowerCredentialPair
 import com.ryanliu.flash.shower.data.ShowerCredentials
 import com.ryanliu.flash.shower.data.ShowerRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -16,6 +17,12 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+/** 单行账号输入：学号 + 密码。 */
+data class ShowerPairInput(
+    val studentId: String = "",
+    val password: String = "",
+)
 
 /** 浴室设置分区 ViewModel。 */
 @HiltViewModel
@@ -46,9 +53,8 @@ class ShowerSettingsViewModel
                 ShowerSettingsUiState(
                     preferencesReady = true,
                     enabled = prefs.enabled,
-                    tokenInput = form.tokenInput,
-                    studentIdInput = form.studentIdInput,
-                    passwordInput = form.passwordInput,
+                    apikeyInput = form.apikeyInput,
+                    pairInputs = form.pairInputs,
                     isSaving = form.isSaving,
                     isClearConfirmVisible = form.isClearConfirmVisible,
                 )
@@ -70,19 +76,38 @@ class ShowerSettingsViewModel
                     }
                 }
 
-                is ShowerSettingsAction.TokenInputChange -> {
-                    draft.update { current -> current.copy(tokenInput = action.value) }
+                is ShowerSettingsAction.ApikeyChange -> {
+                    draft.update { current -> current.copy(apikeyInput = action.value) }
                 }
 
-                is ShowerSettingsAction.StudentIdInputChange -> {
-                    draft.update { current -> current.copy(studentIdInput = action.value) }
-                }
-
-                is ShowerSettingsAction.PasswordInputChange -> {
+                is ShowerSettingsAction.StudentIdChange -> {
                     draft.update { current ->
-                        current.copy(
-                            passwordInput = ShowerCredentials.normalizePasswordInput(action.value),
-                        )
+                        current.copyAt(action.index) { pair ->
+                            pair.copy(studentId = action.value)
+                        }
+                    }
+                }
+
+                is ShowerSettingsAction.PasswordChange -> {
+                    draft.update { current ->
+                        current.copyAt(action.index) { pair ->
+                            pair.copy(
+                                password =
+                                    ShowerCredentials.normalizePasswordInput(action.value),
+                            )
+                        }
+                    }
+                }
+
+                ShowerSettingsAction.AddPair -> {
+                    draft.update { current ->
+                        current.copy(pairInputs = current.pairInputs + ShowerPairInput())
+                    }
+                }
+
+                is ShowerSettingsAction.RemovePair -> {
+                    draft.update { current ->
+                        current.copy(pairInputs = current.pairInputs.removeAt(action.index))
                     }
                 }
 
@@ -104,6 +129,7 @@ class ShowerSettingsViewModel
             }
         }
 
+        /** 保存：学号或密码不齐备的行不生效；学号去除首尾空白。 */
         private fun saveCredentials() {
             val form = draft.value
             if (!form.canSave) {
@@ -113,9 +139,8 @@ class ShowerSettingsViewModel
                 draft.update { current -> current.copy(isSaving = true) }
                 repository.saveCredentials(
                     ShowerCredentials(
-                        token = form.tokenInput.trim(),
-                        studentId = form.studentIdInput.trim(),
-                        password = form.passwordInput,
+                        apikey = form.apikeyInput.trim(),
+                        pairs = form.completedPairs(),
                     ),
                 )
                 draft.update { current ->
@@ -145,16 +170,24 @@ sealed interface ShowerSettingsAction {
         val enabled: Boolean,
     ) : ShowerSettingsAction
 
-    data class TokenInputChange(
+    data class ApikeyChange(
         val value: String,
     ) : ShowerSettingsAction
 
-    data class StudentIdInputChange(
+    data class StudentIdChange(
+        val index: Int,
         val value: String,
     ) : ShowerSettingsAction
 
-    data class PasswordInputChange(
+    data class PasswordChange(
+        val index: Int,
         val value: String,
+    ) : ShowerSettingsAction
+
+    data object AddPair : ShowerSettingsAction
+
+    data class RemovePair(
+        val index: Int,
     ) : ShowerSettingsAction
 
     data object SaveCredentials : ShowerSettingsAction
@@ -170,40 +203,60 @@ sealed interface ShowerSettingsAction {
 data class ShowerSettingsUiState(
     val preferencesReady: Boolean = false,
     val enabled: Boolean = true,
-    val tokenInput: String = "",
-    val studentIdInput: String = "",
-    val passwordInput: String = "",
+    val apikeyInput: String = "",
+    val pairInputs: List<ShowerPairInput> = emptyList(),
     val isSaving: Boolean = false,
     val isClearConfirmVisible: Boolean = false,
-) {
-    val canSave: Boolean
-        get() =
-            !isSaving &&
-                tokenInput.trim().isNotEmpty() &&
-                studentIdInput.trim().isNotEmpty() &&
-                ShowerCredentials.isValidPassword(passwordInput)
-}
+)
 
 /** 设置表单草稿。 */
 private data class ShowerDraft(
-    val tokenInput: String = "",
-    val studentIdInput: String = "",
-    val passwordInput: String = "",
+    val apikeyInput: String = "",
+    val pairInputs: List<ShowerPairInput> = emptyList(),
     val isSaving: Boolean = false,
     val isClearConfirmVisible: Boolean = false,
 ) {
     val canSave: Boolean
-        get() =
-            tokenInput.trim().isNotEmpty() &&
-                studentIdInput.trim().isNotEmpty() &&
-                ShowerCredentials.isValidPassword(passwordInput)
+        get() = !isSaving && apikeyInput.isNotBlank()
+
+    /** 学号与密码齐备的行才进入持久化；学号去除首尾空白。 */
+    fun completedPairs(): List<ShowerCredentialPair> =
+        pairInputs
+            .filter { pair ->
+                pair.studentId.isNotBlank() &&
+                    ShowerCredentials.isValidPassword(pair.password)
+            }.map { pair ->
+                ShowerCredentialPair(studentId = pair.studentId.trim(), password = pair.password)
+            }
+
+    fun copyAt(
+        index: Int,
+        transform: (ShowerPairInput) -> ShowerPairInput,
+    ): ShowerDraft =
+        copy(
+            pairInputs =
+                pairInputs.mapIndexed { i, pair ->
+                    if (i ==
+                        index
+                    ) {
+                        transform(pair)
+                    } else {
+                        pair
+                    }
+                },
+        )
 
     companion object {
         fun from(credentials: ShowerCredentials): ShowerDraft =
             ShowerDraft(
-                tokenInput = credentials.token,
-                studentIdInput = credentials.studentId,
-                passwordInput = credentials.password,
+                apikeyInput = credentials.apikey,
+                pairInputs =
+                    credentials.pairs.map { pair ->
+                        ShowerPairInput(pair.studentId, pair.password)
+                    },
             )
     }
 }
+
+private fun List<ShowerPairInput>.removeAt(index: Int): List<ShowerPairInput> =
+    filterIndexed { i, _ -> i != index }
