@@ -17,7 +17,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -31,9 +30,8 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ryanliu.flash.ui.component.FlashToastEffect
 import com.ryanliu.flash.ui.theme.Tokens
-import com.ryanliu.flash.ui.theme.flashSwitchColors
 
-/** 浴室状态设置分区：启用开关 + API Key + 账号密码对列表（可增删）+ 清除本地凭据。 */
+/** 浴室状态设置分区：API Key + 账号密码对列表（可增删）+ 清除本地凭据。 */
 @Composable
 fun ShowerSettingsSection(
     modifier: Modifier = Modifier,
@@ -52,24 +50,10 @@ fun ShowerSettingsSection(
                     vertical = Tokens.SpacingXSmall,
                 ),
         )
-        ListItem(
-            headlineContent = { Text(text = "启用浴室状态") },
-            trailingContent = {
-                Switch(
-                    checked = uiState.preferencesReady && uiState.enabled,
-                    onCheckedChange = {
-                        viewModel.onAction(ShowerSettingsAction.EnabledChange(it))
-                    },
-                    colors = flashSwitchColors(),
-                )
-            },
+        ShowerCredentialInputs(
+            uiState = uiState,
+            onAction = viewModel::onAction,
         )
-        if (uiState.preferencesReady && uiState.enabled) {
-            ShowerCredentialInputs(
-                uiState = uiState,
-                onAction = viewModel::onAction,
-            )
-        }
         HorizontalDivider()
     }
 }
@@ -117,7 +101,6 @@ private fun ShowerCredentialInputs(
             onAction = onAction,
         )
         ShowerClearCredentials(
-            enabled = uiState.preferencesReady && uiState.enabled,
             isConfirmVisible = uiState.isClearConfirmVisible,
             onAction = onAction,
         )
@@ -195,7 +178,6 @@ private fun ShowerSaveButton(
 
 @Composable
 private fun ShowerClearCredentials(
-    enabled: Boolean,
     isConfirmVisible: Boolean,
     onAction: (ShowerSettingsAction) -> Unit,
 ) {
@@ -208,7 +190,6 @@ private fun ShowerClearCredentials(
         },
         modifier =
             Modifier.clickable(
-                enabled = enabled,
                 onClick = { onAction(ShowerSettingsAction.RequestClearCredentials) },
             ),
     )

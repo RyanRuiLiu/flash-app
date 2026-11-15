@@ -4,13 +4,10 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 
-/** 浴室状态模块内偏好、账密与实时喷头 SSOT 的唯一仓库入口；主页与协调器仅经此触达远端。 */
+/** 浴室状态模块内凭据与实时喷头 SSOT 的唯一仓库入口；主页与协调器仅经此触达远端。 */
 @Suppress("TooManyFunctions")
 interface ShowerRepository {
-    /** 本地偏好；hydrate 后立刻持有当前值。 */
-    val preferences: StateFlow<ShowerPreferences>
-
-    /** 本地账密；hydrate 后立刻持有当前值。 */
+    /** 本地凭据；hydrate 后立刻持有当前值。 */
     val credentials: StateFlow<ShowerCredentials>
 
     /** 账户代数；凭据变化时递增。 */
@@ -39,8 +36,6 @@ interface ShowerRepository {
 
     /** bootstrap 失败的一次性用户文案流（Toast 通道，不回放）。 */
     val liveRefreshErrors: SharedFlow<String>
-
-    suspend fun setEnabled(enabled: Boolean)
 
     suspend fun saveCredentials(credentials: ShowerCredentials)
 

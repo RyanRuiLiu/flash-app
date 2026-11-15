@@ -5,13 +5,13 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStoreFile
+import com.ryanliu.flash.core.security.FlashKeystoreSecretCipher
+import com.ryanliu.flash.core.security.FlashSecretCipher
 import com.ryanliu.flash.shower.data.ShowerCredentialsHolder
 import com.ryanliu.flash.shower.data.ShowerLiveStateStore
 import com.ryanliu.flash.shower.data.ShowerRepository
 import com.ryanliu.flash.shower.data.ShowerRepositoryImpl
-import com.ryanliu.flash.shower.data.source.local.ShowerKeystoreSecretCipher
 import com.ryanliu.flash.shower.data.source.local.ShowerLocalDataSource
-import com.ryanliu.flash.shower.data.source.local.ShowerSecretCipher
 import com.ryanliu.flash.shower.data.source.remote.ShowerApiConfig
 import com.ryanliu.flash.shower.data.source.remote.ShowerAuthInterceptor
 import com.ryanliu.flash.shower.data.source.remote.ShowerLiveDataSource
@@ -38,6 +38,11 @@ import timber.log.Timber
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
 annotation class ShowerCoroutineScope
+
+/** 浴室加解密器限定符（Keystore keyAlias 隔离）。 */
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class ShowerSecretCipher
 
 /** 浴室模块 IO 调度器限定符。 */
 @Qualifier
@@ -96,7 +101,7 @@ internal object ShowerModule {
     fun provideLocalDataSource(
         @ShowerDataStore dataStore: DataStore<Preferences>,
         credentialsHolder: ShowerCredentialsHolder,
-        secretCipher: ShowerSecretCipher,
+        @ShowerSecretCipher secretCipher: FlashSecretCipher,
         @ShowerCoroutineScope scope: CoroutineScope,
     ): ShowerLocalDataSource {
         val source =
@@ -114,7 +119,8 @@ internal object ShowerModule {
 
     @Provides
     @Singleton
-    fun provideSecretCipher(): ShowerSecretCipher = ShowerKeystoreSecretCipher()
+    @ShowerSecretCipher
+    fun provideSecretCipher(): FlashSecretCipher = FlashKeystoreSecretCipher(KEY_ALIAS_SHOWER)
 
     @Provides
     @Singleton
@@ -174,4 +180,5 @@ internal object ShowerModule {
         )
 
     private const val DATASTORE_FILE_NAME = "remote_shower"
+    private const val KEY_ALIAS_SHOWER = "remote_shower_credentials"
 }

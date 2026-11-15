@@ -3,49 +3,45 @@ package com.ryanliu.flash.shower.data.source.local
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import com.ryanliu.flash.core.security.FlashSecretCipher
 import com.ryanliu.flash.shower.data.ShowerCredentialPair
 import com.ryanliu.flash.shower.data.ShowerCredentials
 import com.ryanliu.flash.shower.data.ShowerCredentialsHolder
-import com.ryanliu.flash.shower.data.ShowerPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import timber.log.Timber
 
 /**
- * 浴室状态本地数据源：偏好与凭据的 DataStore SSOT。
+ * 浴室状态本地数据源：凭据的 DataStore SSOT。
  *
- * apikey 与账密对列表各自加密落盘；密文损坏时清空凭据。Holder 仍持有明文。
+ * apikey 与账密对列表各自加密落盘；两键均未写入时按未配置发布（不写盘），
+ * 密文损坏时清空凭据。Holder 仍持有明文。
  */
 class ShowerLocalDataSource(
     private val dataStore: DataStore<Preferences>,
     private val credentialsHolder: ShowerCredentialsHolder,
-    private val secretCipher: ShowerSecretCipher,
+    private val secretCipher: FlashSecretCipher,
 ) {
     private val credentialsState = MutableStateFlow(credentialsHolder.credentials)
-    private val preferencesState = MutableStateFlow(ShowerPreferences())
-
-    /** 当前偏好；DI 经 syncHolder 热加载后立刻持有磁盘值。 */
-    val preferences: StateFlow<ShowerPreferences> = preferencesState.asStateFlow()
 
     /** 当前凭据；构造后经 syncHolder / saveCredentials 立即持有当前值。 */
     val credentials: StateFlow<ShowerCredentials> = credentialsState.asStateFlow()
 
     suspend fun syncHolder(stored: Preferences) {
-        preferencesState.value = stored.toShowerPreferences()
         when (val decoded = stored.decodeCredentials()) {
-            null -> clearCredentials()
-            else -> publishCredentials(decoded)
+            is CredentialsDecode.Corrupt -> {
+                Timber.w("浴室凭据密文损坏，清空本地凭据")
+                clearCredentials()
+            }
+
+            is CredentialsDecode.Ok -> {
+                publishCredentials(decoded.credentials)
+            }
         }
         credentialsHolder.markHydrated()
-    }
-
-    suspend fun setEnabled(enabled: Boolean) {
-        dataStore.edit { prefs ->
-            prefs[ShowerPreferenceKeys.ENABLED] = enabled
-        }
-        preferencesState.value = preferencesState.value.copy(enabled = enabled)
     }
 
     suspend fun saveCredentials(credentials: ShowerCredentials) {
@@ -73,29 +69,52 @@ class ShowerLocalDataSource(
             secretCipher.encrypt(plaintext)
         }
 
-    /** 解码凭据；任一字段解密或解析失败返回 null（按损坏清空处理）。 */
-    private fun Preferences.decodeCredentials(): ShowerCredentials? =
-        decodeField(this[ShowerPreferenceKeys.APIKEY])?.let { apikey ->
-            decodeField(this[ShowerPreferenceKeys.PAIRS])?.let { pairsJson ->
-                runCatching { PAIRS_JSON.decodeFromString(PAIRS_SERIALIZER, pairsJson) }
-                    .getOrNull()
-                    ?.let { pairs -> ShowerCredentials(apikey = apikey, pairs = pairs) }
+    /** 解码凭据：两键均缺失为未配置（Empty，不写盘）；解密或解析失败为损坏。 */
+    private fun Preferences.decodeCredentials(): CredentialsDecode =
+        when {
+            this[ShowerPreferenceKeys.APIKEY] == null &&
+                this[ShowerPreferenceKeys.PAIRS] == null
+            -> {
+                CredentialsDecode.Ok(ShowerCredentials())
+            }
+
+            else -> {
+                val apikey = decodeField(this[ShowerPreferenceKeys.APIKEY])
+                val pairsJson = decodeField(this[ShowerPreferenceKeys.PAIRS])
+                val pairs =
+                    pairsJson?.let {
+                        runCatching {
+                            PAIRS_JSON.decodeFromString(
+                                PAIRS_SERIALIZER,
+                                it,
+                            )
+                        }.getOrNull()
+                    }
+                if (apikey == null || pairs == null) {
+                    CredentialsDecode.Corrupt
+                } else {
+                    CredentialsDecode.Ok(ShowerCredentials(apikey = apikey, pairs = pairs))
+                }
             }
         }
 
     private fun decodeField(raw: String?): String? =
         when {
-            raw.isNullOrEmpty() -> null
+            raw == null -> null
+            raw.isEmpty() -> ""
             else -> runCatching { secretCipher.decrypt(raw) }.getOrNull()
         }
+
+    private sealed class CredentialsDecode {
+        data class Ok(
+            val credentials: ShowerCredentials,
+        ) : CredentialsDecode()
+
+        data object Corrupt : CredentialsDecode()
+    }
 
     private companion object {
         val PAIRS_SERIALIZER = ListSerializer(ShowerCredentialPair.serializer())
         val PAIRS_JSON = Json
     }
 }
-
-private fun Preferences.toShowerPreferences(): ShowerPreferences =
-    ShowerPreferences(
-        enabled = this[ShowerPreferenceKeys.ENABLED] ?: true,
-    )

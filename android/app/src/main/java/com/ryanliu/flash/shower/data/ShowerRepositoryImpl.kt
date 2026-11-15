@@ -37,8 +37,6 @@ class ShowerRepositoryImpl
         private val accountRevisionState = MutableStateFlow(0L)
         private val isLiveRefreshInFlightState = MutableStateFlow(false)
 
-        override val preferences: StateFlow<ShowerPreferences> = localDataSource.preferences
-
         override val credentials: StateFlow<ShowerCredentials> = localDataSource.credentials
 
         override val accountRevision: StateFlow<Long> = accountRevisionState.asStateFlow()
@@ -60,10 +58,6 @@ class ShowerRepositoryImpl
 
         override val isLiveRefreshInFlight: StateFlow<Boolean> =
             isLiveRefreshInFlightState.asStateFlow()
-
-        override suspend fun setEnabled(enabled: Boolean) {
-            localDataSource.setEnabled(enabled)
-        }
 
         override suspend fun saveCredentials(credentials: ShowerCredentials) {
             val previous = this.credentials.value

@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.Build
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.ryanliu.flash.BuildConfig
+import com.ryanliu.flash.core.security.FlashKeystoreSecretCipher
+import com.ryanliu.flash.core.security.FlashSecretCipher
 import com.ryanliu.flash.penguinlife.PenguinLifeDispenseController
 import com.ryanliu.flash.penguinlife.core.PenguinLifeSessionHolder
 import com.ryanliu.flash.penguinlife.data.PenguinLifeBalanceRepository
@@ -19,9 +21,7 @@ import com.ryanliu.flash.penguinlife.remote.PenguinLifeAuthInterceptor
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeJson
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeRemoteDataSource
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeSignCalculator
-import com.ryanliu.flash.penguinlife.session.PenguinLifeKeystoreSecretCipher
 import com.ryanliu.flash.penguinlife.session.PenguinLifeLocalSessionStore
-import com.ryanliu.flash.penguinlife.session.PenguinLifeSecretCipher
 import com.ryanliu.flash.penguinlife.session.PenguinLifeSessionRepository
 import dagger.Module
 import dagger.Provides
@@ -57,6 +57,11 @@ annotation class PenguinLifeOkHttpClient
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
 annotation class PenguinLifeCoroutineScope
+
+/** 胖乖生活加解密器限定符（Keystore keyAlias 隔离）。 */
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class PenguinLifeSecretCipher
 
 /** 胖乖生活 Hilt 装配。 */
 @Module
@@ -138,7 +143,8 @@ internal object PenguinLifeModule {
 internal object PenguinLifeDataModule {
     @Provides
     @Singleton
-    fun provideSecretCipher(): PenguinLifeSecretCipher = PenguinLifeKeystoreSecretCipher()
+    @PenguinLifeSecretCipher
+    fun provideSecretCipher(): FlashSecretCipher = FlashKeystoreSecretCipher(KEY_ALIAS_PENGUIN_LIFE)
 
     @Provides
     @Singleton
@@ -168,7 +174,7 @@ internal object PenguinLifeDataModule {
         @PenguinLifeDataStore dataStore:
             androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>,
         sessionHolder: PenguinLifeSessionHolder,
-        secretCipher: PenguinLifeSecretCipher,
+        @PenguinLifeSecretCipher secretCipher: FlashSecretCipher,
         @PenguinLifeCoroutineScope scope: CoroutineScope,
     ): PenguinLifeLocalSessionStore {
         val store =
@@ -279,4 +285,5 @@ internal object PenguinLifeDataModule {
     ): com.ryanliu.flash.penguinlife.payment.PenguinLifeWasherPaymentGateway = alipayGateway
 
     private const val DATASTORE_FILE_NAME = "penguin_life"
+    private const val KEY_ALIAS_PENGUIN_LIFE = "penguin_life_session"
 }

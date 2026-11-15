@@ -8,8 +8,6 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -27,27 +25,11 @@ class ShowerStatusRefreshCoordinator
         private val mutex = Mutex()
         private var shared: CompletableDeferred<Result<Unit>>? = null
 
-        @Volatile
-        private var enabled: Boolean = true
-
         init {
             repository.setLiveSessionEnsureHandler {
                 scope.launch {
                     refresh()
                 }
-            }
-            scope.launch {
-                repository.preferences
-                    .map { prefs -> prefs.enabled }
-                    .distinctUntilChanged()
-                    .collect { isEnabled ->
-                        enabled = isEnabled
-                        if (!isEnabled) {
-                            mutex.withLock {
-                                repository.disconnectLive()
-                            }
-                        }
-                    }
             }
         }
 
@@ -59,8 +41,7 @@ class ShowerStatusRefreshCoordinator
                 return
             }
             try {
-                val result =
-                    executeRefresh(shouldConnect = enabled && repository.preferences.value.enabled)
+                val result = executeRefresh()
                 ownership.deferred.complete(result)
             } finally {
                 if (!ownership.deferred.isCompleted) {
@@ -70,13 +51,8 @@ class ShowerStatusRefreshCoordinator
             }
         }
 
-        private suspend fun executeRefresh(shouldConnect: Boolean): Result<Unit> =
-            if (!shouldConnect) {
-                mutex.withLock {
-                    repository.setLivePolicyShouldConnect(connected = false)
-                }
-                Result.success(Unit)
-            } else if (isLiveHealthy()) {
+        private suspend fun executeRefresh(): Result<Unit> =
+            if (isLiveHealthy()) {
                 Result.success(Unit)
             } else {
                 awaitBootstrapWithInFlight {

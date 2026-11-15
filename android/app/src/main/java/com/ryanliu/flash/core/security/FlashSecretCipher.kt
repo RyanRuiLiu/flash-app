@@ -1,4 +1,4 @@
-package com.ryanliu.flash.penguinlife.session
+package com.ryanliu.flash.core.security
 
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -9,30 +9,30 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** 会话字段加解密契约。 */
-interface PenguinLifeSecretCipher {
+/** 敏感字段加解密契约：测试替换为假实现。 */
+interface FlashSecretCipher {
     fun encrypt(plaintext: String): String
 
     fun decrypt(ciphertext: String): String
-
-    fun isCiphertext(value: String): Boolean
 }
 
 /**
- * Android Keystore AES-256-GCM 实现。
+ * Android Keystore AES-256-GCM 实现，密钥按 [keyAlias] 隔离。
  *
  * 密文格式：`ks1:` + Base64(IV ∥ ciphertext+tag)；IV 由 Cipher 在加密时生成。
  */
-internal class PenguinLifeKeystoreSecretCipher : PenguinLifeSecretCipher {
+class FlashKeystoreSecretCipher(
+    private val keyAlias: String,
+) : FlashSecretCipher {
     private fun getOrCreateKey(): SecretKey {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+        (keyStore.getKey(keyAlias, null) as? SecretKey)?.let { return it }
         val generator =
             KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
         generator.init(
             KeyGenParameterSpec
                 .Builder(
-                    KEY_ALIAS,
+                    keyAlias,
                     KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
                 ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
@@ -55,7 +55,7 @@ internal class PenguinLifeKeystoreSecretCipher : PenguinLifeSecretCipher {
     }
 
     override fun decrypt(ciphertext: String): String {
-        require(isCiphertext(ciphertext))
+        require(ciphertext.startsWith(CIPHERTEXT_PREFIX))
         val payload = Base64.decode(ciphertext.removePrefix(CIPHERTEXT_PREFIX), Base64.NO_WRAP)
         require(payload.size > IV_SIZE_BYTES)
         val iv = payload.copyOfRange(0, IV_SIZE_BYTES)
@@ -71,11 +71,8 @@ internal class PenguinLifeKeystoreSecretCipher : PenguinLifeSecretCipher {
         return String(cipher.doFinal(encrypted), Charsets.UTF_8)
     }
 
-    override fun isCiphertext(value: String): Boolean = value.startsWith(CIPHERTEXT_PREFIX)
-
     private companion object {
         const val ANDROID_KEYSTORE = "AndroidKeyStore"
-        const val KEY_ALIAS = "penguin_life_session"
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val CIPHERTEXT_PREFIX = "ks1:"
         const val KEY_SIZE_BITS = 256

@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -46,36 +46,22 @@ class ShowerSettingsViewModel
 
         /** 设置分区 UI 状态。 */
         val uiState: StateFlow<ShowerSettingsUiState> =
-            combine(
-                repository.preferences,
-                draft,
-            ) { prefs, form ->
-                ShowerSettingsUiState(
-                    preferencesReady = true,
-                    enabled = prefs.enabled,
-                    apikeyInput = form.apikeyInput,
-                    pairInputs = form.pairInputs,
-                    isSaving = form.isSaving,
-                    isClearConfirmVisible = form.isClearConfirmVisible,
-                )
-            }.stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.Eagerly,
-                initialValue =
+            draft
+                .map { form ->
                     ShowerSettingsUiState(
-                        preferencesReady = true,
-                        enabled = repository.preferences.value.enabled,
-                    ),
-            )
+                        apikeyInput = form.apikeyInput,
+                        pairInputs = form.pairInputs,
+                        isSaving = form.isSaving,
+                        isClearConfirmVisible = form.isClearConfirmVisible,
+                    )
+                }.stateIn(
+                    scope = viewModelScope,
+                    started = SharingStarted.Eagerly,
+                    initialValue = ShowerSettingsUiState(),
+                )
 
         fun onAction(action: ShowerSettingsAction) {
             when (action) {
-                is ShowerSettingsAction.EnabledChange -> {
-                    viewModelScope.launch {
-                        repository.setEnabled(enabled = action.enabled)
-                    }
-                }
-
                 is ShowerSettingsAction.ApikeyChange -> {
                     draft.update { current -> current.copy(apikeyInput = action.value) }
                 }
@@ -166,10 +152,6 @@ class ShowerSettingsViewModel
 
 /** 设置分区用户操作。 */
 sealed interface ShowerSettingsAction {
-    data class EnabledChange(
-        val enabled: Boolean,
-    ) : ShowerSettingsAction
-
     data class ApikeyChange(
         val value: String,
     ) : ShowerSettingsAction
@@ -201,8 +183,6 @@ sealed interface ShowerSettingsAction {
 
 /** 设置分区 UI 状态。 */
 data class ShowerSettingsUiState(
-    val preferencesReady: Boolean = false,
-    val enabled: Boolean = true,
     val apikeyInput: String = "",
     val pairInputs: List<ShowerPairInput> = emptyList(),
     val isSaving: Boolean = false,

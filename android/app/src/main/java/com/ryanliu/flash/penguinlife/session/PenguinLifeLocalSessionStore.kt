@@ -4,12 +4,12 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.ryanliu.flash.core.security.FlashSecretCipher
 import com.ryanliu.flash.penguinlife.core.PenguinLifeSession
 import com.ryanliu.flash.penguinlife.core.PenguinLifeSessionHolder
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import timber.log.Timber
 
 /** 会话本地存储的键。 */
@@ -19,20 +19,19 @@ private val PHONE_KEY = stringPreferencesKey("phone")
 private sealed class SessionDecode {
     data class Ok(
         val session: PenguinLifeSession,
-        val needsMigration: Boolean,
     ) : SessionDecode()
 
     data object Corrupt : SessionDecode()
 }
 
 /**
- * 会话本地持久化：token/phone 经 [PenguinLifeSecretCipher] 加密落盘，
- * 读取时同步 [PenguinLifeSessionHolder]；读到明文就地迁移为密文；损坏密文清空会话。
+ * 会话本地持久化：token/phone 经 [FlashSecretCipher] 加密落盘，
+ * 读取时同步 [PenguinLifeSessionHolder]；密文损坏清空会话。
  */
 class PenguinLifeLocalSessionStore(
     private val dataStore: DataStore<Preferences>,
     private val sessionHolder: PenguinLifeSessionHolder,
-    private val secretCipher: PenguinLifeSecretCipher,
+    private val secretCipher: FlashSecretCipher,
 ) {
     private val sessionStateFlow = MutableStateFlow(sessionHolder.session)
 
@@ -40,7 +39,7 @@ class PenguinLifeLocalSessionStore(
     val session: StateFlow<PenguinLifeSession> = sessionStateFlow.asStateFlow()
 
     /**
-     * 用磁盘偏好同步内存会话；明文迁移与损坏清理都在此发生。
+     * 用磁盘偏好同步内存会话；密文损坏时清空会话。
      */
     suspend fun syncHolder(stored: Preferences) {
         when (val decoded = stored.decodeSession()) {
@@ -50,11 +49,7 @@ class PenguinLifeLocalSessionStore(
             }
 
             is SessionDecode.Ok -> {
-                if (decoded.needsMigration) {
-                    saveSession(decoded.session)
-                } else {
-                    publishSession(decoded.session)
-                }
+                publishSession(decoded.session)
             }
         }
         sessionHolder.markHydrated()
@@ -80,24 +75,18 @@ class PenguinLifeLocalSessionStore(
     private fun encryptField(plaintext: String): String =
         if (plaintext.isEmpty()) "" else secretCipher.encrypt(plaintext)
 
-    private fun decodeField(raw: String): String? =
+    private fun decodeField(raw: String?): String? =
         when {
-            raw.isEmpty() -> ""
-            !secretCipher.isCiphertext(raw) -> raw
+            raw.isNullOrEmpty() -> ""
             else -> runCatching { secretCipher.decrypt(raw) }.getOrNull()
         }
 
     private fun Preferences.decodeSession(): SessionDecode {
-        val token = decodeField(this[TOKEN_KEY] ?: "")
-        val phone = decodeField(this[PHONE_KEY] ?: "")
+        val token = decodeField(this[TOKEN_KEY])
+        val phone = decodeField(this[PHONE_KEY])
         if (token == null || phone == null) {
             return SessionDecode.Corrupt
         }
-        val session = PenguinLifeSession(token = token, phone = phone)
-        val needsMigration =
-            listOf(this[TOKEN_KEY] ?: "", this[PHONE_KEY] ?: "").any { raw ->
-                raw.isNotEmpty() && !secretCipher.isCiphertext(raw)
-            }
-        return SessionDecode.Ok(session, needsMigration)
+        return SessionDecode.Ok(PenguinLifeSession(token = token, phone = phone))
     }
 }

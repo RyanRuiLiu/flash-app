@@ -177,7 +177,7 @@ internal class PenguinLifeSessionRepositoryTest {
         PenguinLifeLocalSessionStore(
             dataStore = buildDataStore(),
             sessionHolder = sessionHolder,
-            secretCipher = FakePenguinLifeSecretCipher(),
+            secretCipher = FakeFlashSecretCipher(),
         )
 
     private fun buildDataStore(): DataStore<Preferences> =

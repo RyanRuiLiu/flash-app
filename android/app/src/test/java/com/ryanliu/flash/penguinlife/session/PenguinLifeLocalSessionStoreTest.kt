@@ -42,7 +42,7 @@ internal class PenguinLifeLocalSessionStoreTest {
     private lateinit var dataStore: DataStore<Preferences>
     private lateinit var store: PenguinLifeLocalSessionStore
     private val sessionHolder = PenguinLifeSessionHolder()
-    private lateinit var cipher: FakePenguinLifeSecretCipher
+    private lateinit var cipher: FakeFlashSecretCipher
 
     @Before
     fun setUp() {
@@ -55,7 +55,7 @@ internal class PenguinLifeLocalSessionStoreTest {
             PreferenceDataStoreFactory.create(
                 produceFile = { file },
             )
-        cipher = FakePenguinLifeSecretCipher()
+        cipher = FakeFlashSecretCipher()
         store = PenguinLifeLocalSessionStore(dataStore, sessionHolder, cipher)
     }
 
@@ -79,29 +79,27 @@ internal class PenguinLifeLocalSessionStoreTest {
             store.saveSession(PenguinLifeSession(token = "tk-1", phone = ""))
             val raw = dataStore.data.first()[TOKEN_KEY] ?: ""
             assertNotEquals("tk-1", raw)
-            assertTrue(cipher.isCiphertext(raw))
+            assertTrue(raw.startsWith(FakeFlashSecretCipher.PREFIX))
         }
 
     @Test
-    fun syncHolder_plaintextToken_migratesInPlace() =
+    fun syncHolder_plaintextToken_clearsSession() =
         testScope.runTest {
             dataStore.edit { preferences ->
                 preferences[TOKEN_KEY] = "plain-token"
                 preferences[PHONE_KEY] = ""
             }
             store.syncHolder(dataStore.data.first())
-            assertEquals("plain-token", sessionHolder.session.token)
-            val raw = dataStore.data.first()[TOKEN_KEY] ?: ""
-            assertTrue(cipher.isCiphertext(raw))
+            assertEquals(PenguinLifeSession(), sessionHolder.session)
         }
 
     @Test
     fun syncHolder_corruptCiphertext_clearsSession() =
         testScope.runTest {
             cipher.failDecrypt = true
-            dataStore.edit { preferences ->
-                preferences[TOKEN_KEY] = "ks1:broken-ciphertext"
-                preferences[PHONE_KEY] = ""
+            dataStore.edit { prefs ->
+                prefs[TOKEN_KEY] = "ks1:broken-ciphertext"
+                prefs[PHONE_KEY] = ""
             }
             store.syncHolder(dataStore.data.first())
             assertEquals(PenguinLifeSession(), sessionHolder.session)
