@@ -12,12 +12,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterDayStats
@@ -69,13 +73,17 @@ private fun WaterStatsGrid(
 ) {
     val showValueLoading = uiState.isLoading || !uiState.hasCompletedRefresh
     val stats = uiState.stats.takeUnless { uiState.refreshFailed }
+    val firstColumnLabels =
+        listOf(uiState.filterLabel, "今日", "昨日", "近7天")
+    val firstColumnWidth = rememberFirstColumnWidth(firstColumnLabels)
     Column(modifier = modifier.fillMaxWidth()) {
-        WaterGridHeaderRow(filterLabel = uiState.filterLabel)
+        WaterGridHeaderRow(filterLabel = uiState.filterLabel, firstColumnWidth = firstColumnWidth)
         WaterGridDataRow(
             period = "今日",
             stats = stats?.today,
             showValueLoading = showValueLoading,
             emphasized = true,
+            firstColumnWidth = firstColumnWidth,
             modifier = Modifier.padding(top = Tokens.SpacingXSmall),
         )
         WaterGridDataRow(
@@ -83,6 +91,7 @@ private fun WaterStatsGrid(
             stats = stats?.yesterday,
             showValueLoading = showValueLoading,
             emphasized = false,
+            firstColumnWidth = firstColumnWidth,
             modifier = Modifier.padding(top = Tokens.SpacingTiny),
         )
         WaterGridDataRow(
@@ -90,14 +99,36 @@ private fun WaterStatsGrid(
             stats = stats?.last7Days,
             showValueLoading = showValueLoading,
             emphasized = false,
+            firstColumnWidth = firstColumnWidth,
             modifier = Modifier.padding(top = Tokens.SpacingTiny),
         )
+    }
+}
+
+/**
+ * 首列宽取全部首列标签的实测最大值，随文案与字体缩放自适应；列宽行间共用保证对齐。
+ */
+@Composable
+private fun rememberFirstColumnWidth(labels: List<String>): Dp {
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val textStyle = MaterialTheme.typography.labelMedium
+    return remember(labels, textStyle, density.fontScale) {
+        with(density) {
+            labels
+                .maxOf { label ->
+                    textMeasurer
+                        .measure(text = label, style = textStyle, maxLines = 1, softWrap = false)
+                        .size.width
+                }.toDp()
+        } + Tokens.SpacingTiny
     }
 }
 
 @Composable
 private fun WaterGridHeaderRow(
     filterLabel: String,
+    firstColumnWidth: Dp,
     modifier: Modifier = Modifier,
 ) {
     Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -107,7 +138,7 @@ private fun WaterGridHeaderRow(
             color = MaterialTheme.colorScheme.primary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.width(Tokens.StatPeriodColumnWidth),
+            modifier = Modifier.width(firstColumnWidth),
         )
         listOf("次数", "水量", "金额").forEach { label ->
             Text(
@@ -132,6 +163,7 @@ private fun WaterGridDataRow(
     stats: PenguinLifeWaterDayStats?,
     showValueLoading: Boolean,
     emphasized: Boolean,
+    firstColumnWidth: Dp,
     modifier: Modifier = Modifier,
 ) {
     Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -141,7 +173,7 @@ private fun WaterGridDataRow(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.width(Tokens.StatPeriodColumnWidth),
+            modifier = Modifier.width(firstColumnWidth),
         )
         WaterGridValue(
             modifier = Modifier.weight(1f),
