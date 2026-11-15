@@ -258,14 +258,6 @@ internal class PenguinLifeWasherOrderRepositoryImpl
                         ?.takeIf { solution -> solution.isNotBlank() }
                 }.getOrNull()
 
-        override suspend fun cancelOrder(orderId: String): Result<Unit> =
-            remote
-                .orderCancel(
-                    mapOf(PenguinLifeApiConfig.FIELD_ORDER_ID to orderId),
-                ).mapCatching { envelope ->
-                    envelope.requireSuccess()
-                }
-
         override suspend fun cancelCombine(combineNo: String): Result<Unit> =
             remote
                 .tradeCombineCancel(

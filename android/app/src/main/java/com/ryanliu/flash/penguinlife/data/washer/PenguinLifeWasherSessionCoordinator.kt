@@ -199,69 +199,6 @@ internal class PenguinLifeWasherSessionCoordinator
             }
         }
 
-        /** 从服务端待支付列表继续支付；复用订单，不重新建单。 */
-        fun continuePendingOrder(
-            order: PenguinLifeWasherPendingOrder,
-            activity: Activity? = null,
-        ) {
-            if (paymentJob?.isActive == true) {
-                return
-            }
-            val session =
-                when (val current = mutableState.value) {
-                    is PenguinLifeWasherSessionState.SelectingSku -> current.session
-                    is PenguinLifeWasherSessionState.Failed -> current.session
-                    else -> null
-                } ?: return
-            paymentJob =
-                scope.launch {
-                    paymentMutex.withLock {
-                        try {
-                            val created =
-                                PenguinLifeWasherCreatedOrder(
-                                    tradeType = if (order.combineNo == null) 1 else 2,
-                                    tradeNo = order.combineNo ?: order.orderNo,
-                                    orderId = order.orderId.takeIf { order.combineNo == null },
-                                    combineNo = order.combineNo,
-                                    subOrders = emptyList(),
-                                )
-                            val washerOrder =
-                                order.combineNo?.let { combineNo ->
-                                    orderRepository
-                                        .fetchCombineDetail(combineNo)
-                                        .orAbort(
-                                            session,
-                                            PenguinLifeWasherSessionCopy.COMBINE_DETAIL_FAILED,
-                                            canRetryPay = true,
-                                        ).washerOrder
-                                        ?: abort(
-                                            session,
-                                            PenguinLifeWasherSessionCopy.COMBINE_DETAIL_FAILED,
-                                            canRetryPay = true,
-                                        )
-                                }
-                            retry(
-                                session.copy(
-                                    createdOrder = created,
-                                    washerOrder = washerOrder,
-                                ),
-                                activity,
-                            )
-                        } catch (_: PaymentAbort) {
-                            // 失败状态已写入。
-                        }
-                    }
-                }
-        }
-
-        /** 取消待支付订单；组合单用 combine cancel，主 SKU 用 order/cancel。 */
-        suspend fun cancelPendingOrder(order: PenguinLifeWasherPendingOrder): Result<Unit> =
-            if (order.combineNo != null) {
-                orderRepository.cancelCombine(order.combineNo)
-            } else {
-                orderRepository.cancelOrder(order.orderId)
-            }
-
         /** 支付取消/失败/状态超时后继续支付；复用已有订单并走 againPay。 */
         fun retryPay(activity: Activity? = null) {
             if (paymentJob?.isActive == true) {

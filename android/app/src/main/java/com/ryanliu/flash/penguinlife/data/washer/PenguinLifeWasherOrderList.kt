@@ -59,39 +59,6 @@ internal fun PenguinLifeWasherOrderListItem.goodsPicks(): List<PenguinLifeWasher
         item["goodsId"]?.trim()?.takeIf { it.isNotBlank() }?.let { PenguinLifeWasherGoodsPick(it) }
     }
 
-/** `order/list` 中的洗衣机待支付订单摘要。 */
-data class PenguinLifeWasherPendingOrder(
-    val orderId: String,
-    val orderNo: String,
-    val combineNo: String?,
-    val goodsId: String,
-    val machineName: String?,
-    val machineFunctionName: String?,
-)
-
-/**
- * 从订单列表项映射当前设备的待支付订单；状态不是 0 或 goodsId 不匹配时返回 null。
- */
-internal fun PenguinLifeWasherOrderListItem.toWasherPendingOrder(
-    goodsId: String,
-): PenguinLifeWasherPendingOrder? {
-    val orderId = navigationId()?.takeIf { it.isNotBlank() }
-    if (intValue("orderStatus") != PenguinLifeWasherOrderStatus.PENDING ||
-        orderId == null ||
-        goodsPicks().none { pick -> pick.goodsId == goodsId }
-    ) {
-        return null
-    }
-    return PenguinLifeWasherPendingOrder(
-        orderId = orderId,
-        orderNo = field("orderNo") ?: orderId,
-        combineNo = field("combineNo")?.takeIf { it.isNotBlank() },
-        goodsId = goodsId,
-        machineName = field("machineName"),
-        machineFunctionName = field("machineFunctionName"),
-    )
-}
-
 /** 服务端 `order/list` 中当前用户正在使用的洗衣机订单摘要。 */
 data class PenguinLifeWasherRunningOrder(
     val goodsId: String,

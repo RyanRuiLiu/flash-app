@@ -66,9 +66,6 @@ internal interface PenguinLifeWasherOrderRepository {
 
     suspend fun fetchFaultSolution(orderNo: String): String?
 
-    /** 取消主 SKU 待支付订单（`order/cancel`）。 */
-    suspend fun cancelOrder(orderId: String): Result<Unit>
-
     /** 取消组合单（`trade/combine/cancel`）。 */
     suspend fun cancelCombine(combineNo: String): Result<Unit>
 }

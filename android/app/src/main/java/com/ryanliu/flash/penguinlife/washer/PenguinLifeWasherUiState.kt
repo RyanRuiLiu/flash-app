@@ -2,7 +2,6 @@ package com.ryanliu.flash.penguinlife.washer
 
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherAttachItem
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherDevice
-import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherPendingOrder
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherPreview
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherSession
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherSessionCopy
@@ -42,14 +41,6 @@ internal sealed interface PenguinLifeWasherAction {
     data object CancelUnpaid : PenguinLifeWasherAction
 
     data object Reload : PenguinLifeWasherAction
-
-    data class ContinuePendingOrder(
-        val orderId: String,
-    ) : PenguinLifeWasherAction
-
-    data class CancelPendingOrder(
-        val orderId: String,
-    ) : PenguinLifeWasherAction
 }
 
 /** 选程序页 UI 状态；Activity 永远不进入 ViewModel。 */
@@ -69,8 +60,6 @@ internal data class PenguinLifeWasherUiState(
     val statusMessage: String? = null,
     val canSubmit: Boolean = false,
     val canRetryPay: Boolean = false,
-    val pendingOrders: List<PenguinLifeWasherPendingOrder> = emptyList(),
-    val pendingOrdersError: String? = null,
 )
 
 /** 底部主按钮的文案/可用态/动作。 */

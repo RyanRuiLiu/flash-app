@@ -28,7 +28,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
@@ -208,10 +207,6 @@ private fun WasherFormContent(
     Column(modifier = Modifier.fillMaxWidth()) {
         WasherDeviceSection(uiState = uiState)
         HorizontalDivider()
-        if (uiState.pendingOrders.isNotEmpty() || uiState.pendingOrdersError != null) {
-            WasherPendingOrdersSection(uiState = uiState, onAction = onAction)
-            HorizontalDivider()
-        }
         if (skus.isNotEmpty()) {
             WasherSkuSection(
                 skus = skus,
@@ -301,56 +296,6 @@ private fun WasherMessageRow(
             )
         },
     )
-}
-
-@Composable
-private fun WasherPendingOrdersSection(
-    uiState: PenguinLifeWasherUiState,
-    onAction: (PenguinLifeWasherAction) -> Unit,
-) {
-    Section(title = "待支付订单") {
-        uiState.pendingOrdersError?.let { error ->
-            WasherMessageRow(text = error, isError = true)
-        }
-        uiState.pendingOrders.forEach { order ->
-            ListItem(
-                headlineContent = {
-                    Column {
-                        Text(text = order.machineName ?: order.machineFunctionName ?: "洗衣机")
-                        order.machineFunctionName?.takeIf { it.isNotBlank() }?.let { name ->
-                            Text(
-                                text = name,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                },
-                trailingContent = {
-                    Column(horizontalAlignment = Alignment.End) {
-                        OutlinedButton(
-                            onClick = {
-                                onAction(
-                                    PenguinLifeWasherAction.ContinuePendingOrder(order.orderId),
-                                )
-                            },
-                        ) {
-                            Text(text = "继续支付")
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                onAction(
-                                    PenguinLifeWasherAction.CancelPendingOrder(order.orderId),
-                                )
-                            },
-                        ) {
-                            Text(text = "取消订单")
-                        }
-                    }
-                },
-            )
-        }
-    }
 }
 
 @Composable

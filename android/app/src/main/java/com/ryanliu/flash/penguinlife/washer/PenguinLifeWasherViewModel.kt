@@ -2,60 +2,38 @@ package com.ryanliu.flash.penguinlife.washer
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherPendingOrder
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherSessionCoordinator
-import com.ryanliu.flash.penguinlife.data.washer.parseWasherOrderListItems
-import com.ryanliu.flash.penguinlife.data.washer.toWasherPendingOrder
-import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiConfig
-import com.ryanliu.flash.penguinlife.remote.PenguinLifeRemoteDataSource
-import com.ryanliu.flash.penguinlife.remote.penguinLifeUserMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 
-/** 洗衣机选程序 ViewModel；协调器管状态，待支付订单由 order/list 提供。 */
+/** 洗衣机选程序 ViewModel；协调器管状态，页面只做映射与动作转发。 */
 @HiltViewModel
 internal class PenguinLifeWasherViewModel
     @Inject
     constructor(
         private val coordinator: PenguinLifeWasherSessionCoordinator,
-        private val remote: PenguinLifeRemoteDataSource,
     ) : ViewModel() {
-        private val pendingOrders =
-            MutableStateFlow<List<PenguinLifeWasherPendingOrder>>(emptyList())
-        private val pendingOrdersError = MutableStateFlow<String?>(null)
-        private var pendingJob: Job? = null
         private var startedGoodsId: String? = null
 
-        /** 页面状态；协调器状态 + 服务端待支付列表。 */
+        /** 页面状态。 */
         val uiState: StateFlow<PenguinLifeWasherUiState> =
-            combine(
-                coordinator.state,
-                pendingOrders,
-                pendingOrdersError,
-            ) { state, pending, error ->
-                state.toWasherUiState().copy(
-                    pendingOrders = pending,
-                    pendingOrdersError = error,
+            coordinator.state
+                .map { state -> state.toWasherUiState() }
+                .stateIn(
+                    scope = viewModelScope,
+                    started = SharingStarted.WhileSubscribed(WHILE_SUBSCRIBED_MS),
+                    initialValue = coordinator.state.value.toWasherUiState(),
                 )
-            }.stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(WHILE_SUBSCRIBED_MS),
-                initialValue = coordinator.state.value.toWasherUiState(),
-            )
 
-        /** 进入页面时加载设备、SKU 与待支付订单；同 goodsId 只加载一次设备。 */
+        /** 进入页面时加载设备、SKU 与附加商品；同 goodsId 只加载一次设备。 */
         fun start(
             goodsId: String,
             deviceName: String,
         ) {
-            refreshPendingOrders(goodsId)
             if (startedGoodsId == goodsId) {
                 return
             }
@@ -96,62 +74,7 @@ internal class PenguinLifeWasherViewModel
                 PenguinLifeWasherAction.Reload -> {
                     reload()
                 }
-
-                is PenguinLifeWasherAction.ContinuePendingOrder -> {
-                    pendingOrders.value
-                        .firstOrNull { order -> order.orderId == action.orderId }
-                        ?.let { order -> coordinator.continuePendingOrder(order, activity) }
-                }
-
-                is PenguinLifeWasherAction.CancelPendingOrder -> {
-                    cancelPendingOrder(action.orderId)
-                }
             }
-        }
-
-        private fun cancelPendingOrder(orderId: String) {
-            val order =
-                pendingOrders.value.firstOrNull { pending -> pending.orderId == orderId }
-                    ?: return
-            val goodsId = startedGoodsId ?: return
-            viewModelScope.launch {
-                coordinator
-                    .cancelPendingOrder(order)
-                    .onSuccess { refreshPendingOrders(goodsId) }
-                    .onFailure { error ->
-                        pendingOrdersError.value =
-                            error.penguinLifeUserMessage()
-                    }
-            }
-        }
-
-        private fun refreshPendingOrders(goodsId: String) {
-            pendingJob?.cancel()
-            pendingJob =
-                viewModelScope.launch {
-                    val result =
-                        remote.orderList(
-                            fields =
-                                mapOf(
-                                    PenguinLifeApiConfig.FIELD_PAGE to "1",
-                                    PenguinLifeApiConfig.FIELD_PAGE_SIZE to PAGE_SIZE,
-                                    PenguinLifeApiConfig.FIELD_ORDER_STATUS to STATUS_PENDING_QUERY,
-                                    PenguinLifeApiConfig.FIELD_DISPLAY_TAG to
-                                        DISPLAY_TAG_WASH_AND_DRY,
-                                ),
-                        )
-                    if (result.isFailure) {
-                        pendingOrders.value = emptyList()
-                        pendingOrdersError.value =
-                            (result.exceptionOrNull() ?: IllegalStateException("订单加载失败"))
-                                .penguinLifeUserMessage()
-                        return@launch
-                    }
-                    pendingOrdersError.value = null
-                    pendingOrders.value =
-                        parseWasherOrderListItems(result.getOrNull()?.data)
-                            .mapNotNull { item -> item.toWasherPendingOrder(goodsId) }
-                }
         }
 
         private fun reload() {
@@ -162,8 +85,5 @@ internal class PenguinLifeWasherViewModel
 
         private companion object {
             const val WHILE_SUBSCRIBED_MS = 5_000L
-            const val STATUS_PENDING_QUERY = "100"
-            const val DISPLAY_TAG_WASH_AND_DRY = "001"
-            const val PAGE_SIZE = "30"
         }
     }
