@@ -12,6 +12,7 @@ import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherCreateDto
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherHealthDto
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherOrderDto
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherPayChannelDto
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherPayDto
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherPrePayDto
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherPreviewDto
 import javax.inject.Inject
@@ -184,6 +185,25 @@ internal class PenguinLifeWasherOrderRepositoryImpl
                     envelope.requireData(PenguinLifeWasherPrePayDto.serializer()).toPrePay()
                 }
 
+        override suspend fun payWithBalance(
+            orderNo: String,
+            payToken: String?,
+        ): Result<Unit> =
+            remote
+                .payUnifyPay(
+                    mapOf(
+                        PenguinLifeApiConfig.FIELD_ORDER_NO to orderNo,
+                        PenguinLifeApiConfig.FIELD_PAY_TYPE to
+                            PenguinLifeWasherPayMethod.Balance.payType,
+                    ),
+                    tokenOverride = payToken?.let(::PenguinLifeTokenOverride),
+                ).mapCatching { envelope ->
+                    envelope.requireSuccess()
+                    val pay =
+                        envelope.requireData(PenguinLifeWasherPayDto.serializer())
+                    check(pay.orderId != BALANCE_PAY_FAILED_ORDER_ID) { "余额支付失败" }
+                }
+
         override suspend fun payStatus(
             orderNo: String,
             payType: String,
@@ -295,5 +315,6 @@ internal class PenguinLifeWasherOrderRepositoryImpl
             const val CATEGORY_CODE_WASHER = "00"
             const val ORDER_LIST_PAGE = "1"
             const val ORDER_STATUS_PAID_QUERY = "500"
+            const val BALANCE_PAY_FAILED_ORDER_ID = "-1"
         }
     }

@@ -172,6 +172,13 @@ interface PenguinLifeApiService {
     ): PenguinLifeApiEnvelope
 
     @retrofit2.http.FormUrlEncoded
+    @retrofit2.http.POST(PenguinLifeApiConfig.PATH_PAY_UNIFY_PAY)
+    suspend fun payUnifyPay(
+        @retrofit2.http.FieldMap fields: Map<String, String>,
+        @retrofit2.http.Tag tokenOverride: PenguinLifeTokenOverride? = null,
+    ): PenguinLifeApiEnvelope
+
+    @retrofit2.http.FormUrlEncoded
     @retrofit2.http.POST(PenguinLifeApiConfig.PATH_ORDER_PAY_STATUS)
     suspend fun orderPayStatus(
         @retrofit2.http.FieldMap fields: Map<String, String>,

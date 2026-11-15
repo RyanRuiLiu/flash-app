@@ -346,12 +346,13 @@ internal class PenguinLifeWasherSessionCoordinator
                         combineOrderStatus = preview.tradeType == COMBINED_TRADE_TYPE,
                         payToken = intercepted.payToken,
                     ).orAbort(priced, PenguinLifeWasherSessionCopy.PAY_FAILED)
-            if (channels.none { channel -> channel.isUsableAlipay() }) {
-                abort(priced, PenguinLifeWasherSessionCopy.NO_ALIPAY)
-            }
+            val payMethod =
+                resolveWasherPayMethod(payPrice, channels)
+                    ?: abort(priced, PenguinLifeWasherSessionCopy.NO_ALIPAY)
+            val payable = priced.copy(payMethod = payMethod)
             mutableState.value =
-                PenguinLifeWasherSessionState.SelectingPayChannel(priced, channels)
-            return priced
+                PenguinLifeWasherSessionState.SelectingPayChannel(payable, channels)
+            return payable
         }
 
         private suspend fun createOrder(
@@ -420,10 +421,31 @@ internal class PenguinLifeWasherSessionCoordinator
                         session,
                         PenguinLifeWasherSessionCopy.PREPAY_FAILED,
                     )
+            val payMethod =
+                session.payMethod
+                    ?: abort(
+                        session,
+                        PenguinLifeWasherSessionCopy.PAY_FAILED,
+                    )
+            if (payMethod == PenguinLifeWasherPayMethod.Balance) {
+                mutableState.value =
+                    PenguinLifeWasherSessionState.PayingBalance(session)
+                orderRepository
+                    .payWithBalance(orderNo, payToken = session.payToken)
+                    .orAbort(
+                        session,
+                        PenguinLifeWasherSessionCopy.PAY_FAILED,
+                    )
+                startAndLoad(session)
+                return
+            }
             val payment =
                 orderRepository
-                    .prepay(orderNo)
-                    .orAbort(
+                    .prepay(
+                        orderNo,
+                        payType = payMethod.payType,
+                        payToken = session.payToken,
+                    ).orAbort(
                         session,
                         PenguinLifeWasherSessionCopy.PREPAY_FAILED,
                     )
@@ -453,14 +475,15 @@ internal class PenguinLifeWasherSessionCoordinator
                         session,
                         PenguinLifeWasherSessionCopy.PAY_FAILED,
                     )
-            if (channels.none { channel -> channel.isUsableAlipay() }) {
-                abort(
-                    session,
-                    PenguinLifeWasherSessionCopy.NO_ALIPAY,
-                )
-            }
-            checkHealth(session)
-            prepayAndPay(session, activity)
+            val payMethod =
+                resolveWasherPayMethod(session.payPrice, channels)
+                    ?: abort(
+                        session,
+                        PenguinLifeWasherSessionCopy.NO_ALIPAY,
+                    )
+            val payable = session.copy(payMethod = payMethod)
+            checkHealth(payable)
+            prepayAndPay(payable, activity)
         }
 
         private suspend fun handlePaymentResult(
@@ -490,8 +513,20 @@ internal class PenguinLifeWasherSessionCoordinator
         }
 
         private suspend fun completePayment(session: PenguinLifeWasherSession) {
+            pollPaymentStatus(session)
+            startAndLoad(session)
+        }
+
+        private suspend fun pollPaymentStatus(session: PenguinLifeWasherSession) {
             val orderNo =
                 session.paymentOrderNo
+                    ?: abort(
+                        session,
+                        PenguinLifeWasherSessionCopy.PAY_FAILED,
+                    )
+            val payType =
+                session.payMethod
+                    ?.payType
                     ?: abort(
                         session,
                         PenguinLifeWasherSessionCopy.PAY_FAILED,
@@ -499,7 +534,7 @@ internal class PenguinLifeWasherSessionCoordinator
             mutableState.value = PenguinLifeWasherSessionState.PollingPayStatus(session)
             if (!pollUntilTrue(PAY_STATUS_ATTEMPTS, POLL_DELAY_MILLIS) {
                     orderRepository
-                        .payStatus(orderNo, payToken = session.payToken)
+                        .payStatus(orderNo, payType = payType, payToken = session.payToken)
                         .onFailure { error -> Timber.w(error, "支付状态轮询失败") }
                         .getOrNull()
                 }
@@ -509,6 +544,9 @@ internal class PenguinLifeWasherSessionCoordinator
                     PenguinLifeWasherSessionCopy.PAY_STATUS_TIMEOUT,
                 )
             }
+        }
+
+        private suspend fun startAndLoad(session: PenguinLifeWasherSession) {
             mutableState.value = PenguinLifeWasherSessionState.Starting(session)
             val startOrderNo =
                 session.startOrderNo
@@ -694,8 +732,4 @@ private suspend fun resolveLocation(
     }
 }
 
-private fun PenguinLifeWasherPayChannel.isUsableAlipay(): Boolean =
-    method == ALIPAY_METHOD && useStatus
-
-private const val ALIPAY_METHOD = 13
 private val ZERO_LOCATION = "0" to "0"

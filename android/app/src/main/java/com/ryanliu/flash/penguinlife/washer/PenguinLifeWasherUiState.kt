@@ -175,6 +175,10 @@ internal fun PenguinLifeWasherSessionState.toWasherUiState(): PenguinLifeWasherU
             baseBusy(session, PenguinLifeWasherPhase.Paying, "等待支付结果…")
         }
 
+        is PenguinLifeWasherSessionState.PayingBalance -> {
+            baseBusy(session, PenguinLifeWasherPhase.Paying, "余额支付中…")
+        }
+
         is PenguinLifeWasherSessionState.PollingPayStatus -> {
             baseBusy(session, PenguinLifeWasherPhase.PollingPayStatus, "确认支付结果…")
         }

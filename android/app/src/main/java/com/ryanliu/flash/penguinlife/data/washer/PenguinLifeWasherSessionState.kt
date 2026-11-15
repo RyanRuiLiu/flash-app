@@ -19,6 +19,8 @@ data class PenguinLifeWasherSession(
     val washerOrder: PenguinLifeWasherOrderSnapshot? = null,
     /** 截取模式支付链会话 token（星火分配）；null 走本人会话。进程内随会话存在。 */
     val payToken: String? = null,
+    /** 支付方式；取价格后按渠道与实付金额确定。 */
+    val payMethod: PenguinLifeWasherPayMethod? = null,
 ) {
     val selectedSku: PenguinLifeWasherSku?
         get() = skus.firstOrNull { sku -> sku.skuId == selectedSkuId }
@@ -89,6 +91,11 @@ sealed interface PenguinLifeWasherSessionState {
     data class Paying(
         val session: PenguinLifeWasherSession,
         val payment: PenguinLifeWasherPrePay,
+    ) : PenguinLifeWasherSessionState
+
+    /** 0 元单余额支付；无第三方 SDK 跳转。 */
+    data class PayingBalance(
+        val session: PenguinLifeWasherSession,
     ) : PenguinLifeWasherSessionState
 
     data class PollingPayStatus(

@@ -53,14 +53,20 @@ internal interface PenguinLifeWasherOrderRepository {
 
     suspend fun prepay(
         orderNo: String,
-        payType: String = "13",
+        payType: String,
         againFlag: String = "1",
         payToken: String? = null,
     ): Result<PenguinLifeWasherPrePay>
 
+    /** 余额支付（0 元单）；成功以回执 `orderId` 非 "-1" 为准。 */
+    suspend fun payWithBalance(
+        orderNo: String,
+        payToken: String? = null,
+    ): Result<Unit>
+
     suspend fun payStatus(
         orderNo: String,
-        payType: String = "13",
+        payType: String,
         payToken: String? = null,
     ): Result<Boolean>
 

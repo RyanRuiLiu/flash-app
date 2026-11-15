@@ -133,6 +133,13 @@ internal data class PenguinLifeWasherPrePayDto(
     val gateway: String? = null,
 )
 
+/** `pay/unify/pay` 成功信封 `data`。 */
+@Serializable
+internal data class PenguinLifeWasherPayDto(
+    val orderId: String? = null,
+    val orderNo: String? = null,
+)
+
 /** `trade/check_device_status` 成功信封 `data`。 */
 @Serializable
 internal data class PenguinLifeWasherHealthDto(

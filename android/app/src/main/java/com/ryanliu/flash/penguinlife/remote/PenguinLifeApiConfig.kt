@@ -54,6 +54,7 @@ internal object PenguinLifeApiConfig {
     const val PATH_TRADE_CHECK_DEVICE_STATUS = "trade/check_device_status"
     const val PATH_MACHINE_SYNC = "machine/sync"
     const val PATH_PAY_UNIFY_PREPAY = "pay/unify/prePay"
+    const val PATH_PAY_UNIFY_PAY = "pay/unify/pay"
     const val PATH_ORDER_PAY_STATUS = "order/pay_status"
     const val PATH_MACHINE_DEVICE_IS_START = "machine/device_is_start"
     const val PATH_GOODS_WATER_SYNC = "goods/water/sync"

@@ -118,6 +118,12 @@ class PenguinLifeRemoteDataSource(
     ): Result<PenguinLifeApiEnvelope> =
         call { api.payUnifyPrepay(withToken(fields, tokenOverride), tokenOverride) }
 
+    suspend fun payUnifyPay(
+        fields: Map<String, String>,
+        tokenOverride: PenguinLifeTokenOverride? = null,
+    ): Result<PenguinLifeApiEnvelope> =
+        call { api.payUnifyPay(withToken(fields, tokenOverride), tokenOverride) }
+
     suspend fun orderPayStatus(
         fields: Map<String, String>,
         tokenOverride: PenguinLifeTokenOverride? = null,
