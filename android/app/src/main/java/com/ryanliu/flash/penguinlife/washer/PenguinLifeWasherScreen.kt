@@ -202,6 +202,8 @@ private fun WasherFormContent(
     uiState: PenguinLifeWasherUiState,
     onAction: (PenguinLifeWasherAction) -> Unit,
 ) {
+    // 忙碌相位（取价/建单/支付）整页禁点：行内可点元素全部失效，按钮已是禁用态。
+    val interactive = uiState.busyLabel == null
     val skus = uiState.skus
     val attachGroups =
         uiState.attachItems.groupBy { item ->
@@ -214,6 +216,7 @@ private fun WasherFormContent(
             WasherSkuSection(
                 skus = skus,
                 selectedSkuId = uiState.selectedSkuId,
+                enabled = interactive,
                 onAction = onAction,
             )
             HorizontalDivider()
@@ -223,6 +226,7 @@ private fun WasherFormContent(
             WasherAttachSection(
                 groups = attachGroups,
                 selectedSkuIds = uiState.selectedAttachSkuIds,
+                enabled = interactive,
                 onAction = onAction,
             )
         }
@@ -278,6 +282,7 @@ private fun Section(
 private fun WasherSkuSection(
     skus: List<PenguinLifeWasherSku>,
     selectedSkuId: String?,
+    enabled: Boolean,
     onAction: (PenguinLifeWasherAction) -> Unit,
 ) {
     Section(title = "洗衣类型") {
@@ -285,6 +290,7 @@ private fun WasherSkuSection(
             WasherSkuRow(
                 sku = sku,
                 selected = selectedSkuId == sku.skuId,
+                enabled = enabled,
                 onSelect = { onAction(PenguinLifeWasherAction.SelectSku(sku.skuId)) },
             )
         }
@@ -296,6 +302,7 @@ private fun WasherSkuSection(
 private fun WasherSkuRow(
     sku: PenguinLifeWasherSku,
     selected: Boolean,
+    enabled: Boolean,
     onSelect: () -> Unit,
 ) {
     val subtitle =
@@ -315,7 +322,7 @@ private fun WasherSkuRow(
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = Tokens.ListRowMinHeight)
                 .semantics { this.selected = selected }
-                .clickable(enabled = sku.scanAvailable, onClick = onSelect)
+                .clickable(enabled = enabled && sku.scanAvailable, onClick = onSelect)
                 .padding(horizontal = Tokens.SpacingLarge),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -347,6 +354,7 @@ private fun WasherSkuRow(
 private fun WasherAttachSection(
     groups: Map<String, List<PenguinLifeWasherAttachItem>>,
     selectedSkuIds: Set<String>,
+    enabled: Boolean,
     onAction: (PenguinLifeWasherAction) -> Unit,
 ) {
     Section(title = "附加商品") {
@@ -366,7 +374,7 @@ private fun WasherAttachSection(
                     Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = Tokens.ListRowMinHeight)
-                        .clickable {
+                        .clickable(enabled = enabled) {
                             onAction(
                                 PenguinLifeWasherAction.ToggleAttach(
                                     selected?.skuId ?: onePortion.skuId,

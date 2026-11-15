@@ -301,6 +301,8 @@ internal class PenguinLifeWasherSessionCoordinator
         private suspend fun preparePayment(
             session: PenguinLifeWasherSession,
         ): PenguinLifeWasherSession {
+            // 先行置忙（星火取 token 需数秒）：按钮立即转为禁用反馈。
+            mutableState.value = PenguinLifeWasherSessionState.PreparingToken(session)
             val intercepted = prepareInterceptionToken(session)
             mutableState.value = PenguinLifeWasherSessionState.Previewing(intercepted)
             val autoPreview =

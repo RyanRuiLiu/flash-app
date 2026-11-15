@@ -12,6 +12,7 @@ import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherSku
 internal enum class PenguinLifeWasherPhase {
     Loading,
     Selecting,
+    PreparingToken,
     Previewing,
     CheckingDevice,
     CreatingOrder,
@@ -139,6 +140,14 @@ internal fun PenguinLifeWasherSessionState.toWasherUiState(): PenguinLifeWasherU
                 estimatedPrice = session.estimatedPrice,
                 errorMessage = errorMessage,
                 canSubmit = session.selectedSkuId != null,
+            )
+        }
+
+        is PenguinLifeWasherSessionState.PreparingToken -> {
+            baseBusy(
+                session,
+                PenguinLifeWasherPhase.PreparingToken,
+                PenguinLifeWasherSessionCopy.PREPARING_TOKEN,
             )
         }
 
