@@ -134,7 +134,7 @@ internal class PenguinLifeWasherViewModel
                             fields =
                                 mapOf(
                                     PenguinLifeApiConfig.FIELD_PAGE to "1",
-                                    PenguinLifeApiConfig.FIELD_PAGE_SIZE to "50",
+                                    PenguinLifeApiConfig.FIELD_PAGE_SIZE to PAGE_SIZE,
                                     PenguinLifeApiConfig.FIELD_ORDER_STATUS to STATUS_PENDING_QUERY,
                                     PenguinLifeApiConfig.FIELD_DISPLAY_TAG to
                                         DISPLAY_TAG_WASH_AND_DRY,
@@ -164,5 +164,6 @@ internal class PenguinLifeWasherViewModel
             const val WHILE_SUBSCRIBED_MS = 5_000L
             const val STATUS_PENDING_QUERY = "100"
             const val DISPLAY_TAG_WASH_AND_DRY = "001"
+            const val PAGE_SIZE = "10"
         }
     }
