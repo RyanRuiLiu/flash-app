@@ -81,8 +81,8 @@ private suspend fun resolveUsePointsInPromotions(
 
 private const val AFTER_PAY_CHANNEL_METHOD = 15
 private const val LOCATION_CHECK_REQUIRED = "需要位置校验"
-private const val POINTS_CHECK_FAILED = "积分检查失败，已改用不积分开阀"
-private const val POINTS_RISK_FALLBACK = "积分不可用，已改用不积分开阀"
+private const val POINTS_CHECK_FAILED = "积分检查失败，本次不使用积分"
+private const val POINTS_RISK_FALLBACK = "积分不可用，本次不使用积分"
 
 private object Settlement {
     const val CREATING_RETRY_MS = 1_500L

@@ -185,7 +185,7 @@ private fun WasherScreenContent(
 
         uiState.device == null -> {
             Text(
-                text = uiState.errorMessage ?: "洗衣机",
+                text = uiState.errorMessage ?: "设备信息加载失败",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.error,
                 modifier =

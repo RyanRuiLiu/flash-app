@@ -85,7 +85,7 @@ private fun WaterStatsGrid(
             modifier = Modifier.padding(top = Tokens.SpacingTiny),
         )
         WaterGridDataRow(
-            period = "近7天",
+            period = "近 7 天",
             stats = stats?.last7Days,
             showValueLoading = showValueLoading,
             emphasized = false,

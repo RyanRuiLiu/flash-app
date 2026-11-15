@@ -46,17 +46,17 @@ import androidx.compose.ui.unit.dp
 private const val DOOR_RING_VISUAL_SIZE_DP = 38
 private const val DOOR_RING_STROKE_DP = 4
 private const val DOOR_RING_HOST_SIZE_DP = 40
-private const val MINE_STROKE_DP = 1
+private const val OUTER_STROKE_DP = 1
 private const val DISK_EDGE_RELATIVE_ALPHA = 0.7f
 private const val DISK_CENTER_RELATIVE_ALPHA = 0.5f
 private const val TRACK_RELATIVE_ALPHA = 0.7f
-private const val MINE_STROKE_COLOR_ALPHA = 0.7f
+private const val OUTER_STROKE_COLOR_ALPHA = 0.7f
 
 /** 水控授权描边色：紫（仅在未占用的喷头上显示）。 */
 private val WATER_STROKE_COLOR = Color(0xFFA855F7)
 private const val INDETERMINATE_ROTATION_MILLIS = 700
 private const val FULL_CIRCLE_DEGREES = 360f
-private const val MINE_STROKE_ALPHA_EPSILON = 0.01f
+private const val OUTER_STROKE_ALPHA_EPSILON = 0.01f
 private const val ARC_START_DEGREES = -90f
 private const val INDETERMINATE_SWEEP_DEGREES = 90f
 
@@ -145,12 +145,12 @@ private fun rememberOuterStrokeAnim(
     val colorSpec = ShowerDoorRingMotion.colorTween()
     val floatSpec = ShowerDoorRingMotion.floatTween()
     val animatedMineColor by animateColorAsState(
-        targetValue = MaterialTheme.colorScheme.error.copy(alpha = MINE_STROKE_COLOR_ALPHA),
+        targetValue = MaterialTheme.colorScheme.error.copy(alpha = OUTER_STROKE_COLOR_ALPHA),
         animationSpec = colorSpec,
         label = "showerRingMineStrokeColor",
     )
     val animatedWaterColor by animateColorAsState(
-        targetValue = WATER_STROKE_COLOR.copy(alpha = MINE_STROKE_COLOR_ALPHA),
+        targetValue = WATER_STROKE_COLOR.copy(alpha = OUTER_STROKE_COLOR_ALPHA),
         animationSpec = colorSpec,
         label = "showerRingWaterStrokeColor",
     )
@@ -232,7 +232,7 @@ private fun ShowerDoorRingCanvas(
         val visualPx = visualSizeMinPx.coerceAtMost(size.minDimension).coerceAtLeast(0f)
         val strokeRadius = (visualPx / 2f - DOOR_RING_STROKE_DP.dp.toPx() / 2f).coerceAtLeast(0f)
         val diskRadius = (visualPx / 2f - DOOR_RING_STROKE_DP.dp.toPx()).coerceAtLeast(0f)
-        val mineRadius = (visualPx / 2f + MINE_STROKE_DP.dp.toPx() / 2f).coerceAtLeast(0f)
+        val mineRadius = (visualPx / 2f + OUTER_STROKE_DP.dp.toPx() / 2f).coerceAtLeast(0f)
         val arcTopLeft =
             Offset(
                 x = center.x - strokeRadius,
@@ -323,25 +323,25 @@ private fun DrawScope.drawOuterStroke(
 ) {
     val mineAlpha = state.mineStrokeAlpha.coerceIn(0f, 1f)
     val waterAlpha = state.waterStrokeAlpha.coerceIn(0f, 1f)
-    if (mineAlpha >= MINE_STROKE_ALPHA_EPSILON) {
+    if (mineAlpha >= OUTER_STROKE_ALPHA_EPSILON) {
         drawCircle(
             color = state.mineStrokeColor.copy(alpha = state.mineStrokeColor.alpha * mineAlpha),
             radius = radius,
             center = center,
             style =
                 Stroke(
-                    width = MINE_STROKE_DP.dp.toPx(),
+                    width = OUTER_STROKE_DP.dp.toPx(),
                     cap = StrokeCap.Round,
                 ),
         )
-    } else if (waterAlpha >= MINE_STROKE_ALPHA_EPSILON) {
+    } else if (waterAlpha >= OUTER_STROKE_ALPHA_EPSILON) {
         drawCircle(
             color = state.waterStrokeColor.copy(alpha = state.waterStrokeColor.alpha * waterAlpha),
             radius = radius,
             center = center,
             style =
                 Stroke(
-                    width = MINE_STROKE_DP.dp.toPx(),
+                    width = OUTER_STROKE_DP.dp.toPx(),
                     cap = StrokeCap.Round,
                 ),
         )
