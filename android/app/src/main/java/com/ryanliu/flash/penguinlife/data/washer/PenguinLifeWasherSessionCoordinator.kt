@@ -10,6 +10,8 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -72,18 +74,33 @@ internal class PenguinLifeWasherSessionCoordinator
             loadJob =
                 scope.launch {
                     try {
-                        val device =
-                            deviceRepository
-                                .fetchWasherDevice(goodsId)
-                                .orAbort(null, PenguinLifeWasherSessionCopy.LOAD_FAILED)
-                        val skus =
-                            deviceRepository
-                                .fetchWasherSkus(goodsId)
-                                .orAbort(null, PenguinLifeWasherSessionCopy.LOAD_FAILED)
-                        val attachItems =
-                            deviceRepository
-                                .fetchWasherAttachItems(goodsId)
-                                .orAbort(null, PenguinLifeWasherSessionCopy.LOAD_FAILED)
+                        // details/skus/attachList 相互无依赖，并发加载；任一失败即整次失败。
+                        val (device, skus, attachItems) =
+                            coroutineScope {
+                                val deviceDeferred =
+                                    async {
+                                        deviceRepository
+                                            .fetchWasherDevice(goodsId)
+                                            .orAbort(null, PenguinLifeWasherSessionCopy.LOAD_FAILED)
+                                    }
+                                val skusDeferred =
+                                    async {
+                                        deviceRepository
+                                            .fetchWasherSkus(goodsId)
+                                            .orAbort(null, PenguinLifeWasherSessionCopy.LOAD_FAILED)
+                                    }
+                                val attachDeferred =
+                                    async {
+                                        deviceRepository
+                                            .fetchWasherAttachItems(goodsId)
+                                            .orAbort(null, PenguinLifeWasherSessionCopy.LOAD_FAILED)
+                                    }
+                                Triple(
+                                    deviceDeferred.await(),
+                                    skusDeferred.await(),
+                                    attachDeferred.await(),
+                                )
+                            }
                         // 预选上次选中的洗衣类型（全局）；无记录时取第一个可扫码机型。
                         val lastSkuName = lastSkuStore.lastSkuName.first()
                         val defaultSku =

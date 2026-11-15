@@ -96,7 +96,7 @@ internal class PenguinLifeWasherCardViewModel
                 initialValue = PenguinLifeWasherCardUiState(),
             )
 
-        /** 回前台 / 下拉刷新；进行中时跳过本次触发。 */
+        /** 回前台 / 下拉刷新；进行中时跳过本次触发。订单与设备状态全部并发。 */
         fun refreshOnEntry() {
             if (refreshJob?.isActive == true) {
                 return
@@ -104,12 +104,19 @@ internal class PenguinLifeWasherCardViewModel
             refreshJob =
                 viewModelScope.launch {
                     val goodsIds = devices.map { device -> device.goodsId }.toSet()
-                    if (sessionStore.session.value.isLoggedIn) {
-                        refreshRunningOrders(goodsIds)
-                    } else {
-                        runningOrders.value = emptyMap()
+                    coroutineScope {
+                        val orders =
+                            async {
+                                if (sessionStore.session.value.isLoggedIn) {
+                                    refreshRunningOrders(goodsIds)
+                                } else {
+                                    runningOrders.value = emptyMap()
+                                }
+                            }
+                        val entries = async { refreshDeviceEntries(goodsIds) }
+                        orders.await()
+                        entries.await()
                     }
-                    refreshDeviceEntries(goodsIds)
                 }
         }
 
