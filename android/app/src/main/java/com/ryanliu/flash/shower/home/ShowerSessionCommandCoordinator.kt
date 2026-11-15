@@ -11,11 +11,16 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
 import timber.log.Timber
 
-/** 分配/结算命令单飞（Mutex）；仅真实 HTTP 命令期间置 in-flight。 */
+/**
+ * 分配/结算命令编排：in-flight 粒度为喷头格。
+ *
+ * 多账号可并行：不同喷头的命令同时进行，互不阻塞；同一格进行中重复点击忽略；
+ * 分配进行中的学号视作占用，参与下一轮账号选择。
+ */
 @Singleton
 class ShowerSessionCommandCoordinator
     @Inject
@@ -24,50 +29,49 @@ class ShowerSessionCommandCoordinator
         private val messageBus: ShowerHomeMessageBus,
         @ShowerCoroutineScope private val scope: CoroutineScope,
     ) {
-        private val mutex = Mutex()
-        private val inFlightState = MutableStateFlow(false)
-        private val pendingDoorNoState = MutableStateFlow<Int?>(null)
+        private val pendingDoorNosState = MutableStateFlow<Set<Int>>(emptySet())
 
-        /** 是否有进行中的 assign/settle。 */
-        val isInFlight: StateFlow<Boolean> = inFlightState.asStateFlow()
+        /** 命令进行中的喷头号集合：各格独立转圈。 */
+        val pendingDoorNos: StateFlow<Set<Int>> = pendingDoorNosState.asStateFlow()
 
-        /** 命令进行中被点击的喷头号；命令结束后为 null。 */
-        val pendingDoorNo: StateFlow<Int?> = pendingDoorNoState.asStateFlow()
+        /** 分配命令进行中的学号集合：账号选择时视作占用。 */
+        private val pendingAssignStudentIds = MutableStateFlow<Set<String>>(emptySet())
 
-        /** 处理喷头整格点击。 */
+        /** 处理喷头整格点击（主线程调用：检查与标记同帧原子）。 */
         fun onDoorClick(door: ShowerDoor) {
-            scope.launch {
-                if (!mutex.tryLock()) {
-                    return@launch
-                }
-                try {
-                    dispatchClick(door)
-                } finally {
-                    mutex.unlock()
-                }
+            if (door.doorNo in pendingDoorNosState.value) {
+                return
             }
-        }
-
-        private suspend fun dispatchClick(door: ShowerDoor) {
             val credentials = repository.credentials.value
             val action =
                 ShowerDoorClickActions.resolve(
                     door = door,
                     doors = repository.doors.value,
+                    busyStudentIds = pendingAssignStudentIds.value,
                     pairs = credentials.pairs,
                     isConfigured = credentials.isConfigured,
                     deviceOnline = repository.deviceOnline.value,
                 )
             when (action) {
                 is ShowerDoorClickAction.Assign -> {
-                    runHttpInFlight(pendingDoorNo = door.doorNo) {
-                        postAssign(doorId = door.doorNo, pair = action.pair)
+                    markPending(door.doorNo, action.pair.studentId.trim())
+                    scope.launch {
+                        try {
+                            postAssign(doorId = door.doorNo, pair = action.pair)
+                        } finally {
+                            clearPending(door.doorNo, action.pair.studentId.trim())
+                        }
                     }
                 }
 
                 is ShowerDoorClickAction.Settle -> {
-                    runHttpInFlight(pendingDoorNo = door.doorNo) {
-                        postSettle(pair = action.pair)
+                    markPending(door.doorNo, studentId = null)
+                    scope.launch {
+                        try {
+                            postSettle(pair = action.pair)
+                        } finally {
+                            clearPending(door.doorNo, studentId = null)
+                        }
                     }
                 }
 
@@ -83,17 +87,23 @@ class ShowerSessionCommandCoordinator
             }
         }
 
-        private suspend fun runHttpInFlight(
-            pendingDoorNo: Int,
-            block: suspend () -> Unit,
+        private fun markPending(
+            doorNo: Int,
+            studentId: String?,
         ) {
-            inFlightState.value = true
-            pendingDoorNoState.value = pendingDoorNo
-            try {
-                block()
-            } finally {
-                inFlightState.value = false
-                pendingDoorNoState.value = null
+            pendingDoorNosState.update { current -> current + doorNo }
+            if (studentId != null) {
+                pendingAssignStudentIds.update { current -> current + studentId }
+            }
+        }
+
+        private fun clearPending(
+            doorNo: Int,
+            studentId: String?,
+        ) {
+            pendingDoorNosState.update { current -> current - doorNo }
+            if (studentId != null) {
+                pendingAssignStudentIds.update { current -> current - studentId }
             }
         }
 

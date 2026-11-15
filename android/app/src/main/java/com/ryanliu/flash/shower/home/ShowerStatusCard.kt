@@ -62,8 +62,7 @@ fun ShowerStatusCard(
     val deviceOnline by repository.deviceOnline.collectAsStateWithLifecycle()
     val doors by repository.doors.collectAsStateWithLifecycle()
     val clockSkewSeconds by repository.clockSkewSeconds.collectAsStateWithLifecycle()
-    val isCommandInFlight by viewModel.commandCoordinator.isInFlight.collectAsStateWithLifecycle()
-    val pendingDoorNo by viewModel.commandCoordinator.pendingDoorNo.collectAsStateWithLifecycle()
+    val pendingDoorNos by viewModel.commandCoordinator.pendingDoorNos.collectAsStateWithLifecycle()
     val credentials by repository.credentials.collectAsStateWithLifecycle()
 
     val displayPhase =
@@ -95,8 +94,7 @@ fun ShowerStatusCard(
                 doors = doors,
                 clockSkewSeconds = clockSkewSeconds,
                 credentials = credentials,
-                isCommandInFlight = isCommandInFlight,
-                pendingDoorNo = pendingDoorNo,
+                pendingDoorNos = pendingDoorNos,
                 onDoorClick = viewModel.commandCoordinator::onDoorClick,
             )
         }
@@ -109,8 +107,7 @@ private fun ShowerStatusContentSlot(
     doors: List<ShowerDoor>,
     clockSkewSeconds: Double,
     credentials: ShowerCredentials,
-    isCommandInFlight: Boolean,
-    pendingDoorNo: Int?,
+    pendingDoorNos: Set<Int>,
     onDoorClick: (ShowerDoor) -> Unit,
 ) {
     val phaseMotion = ShowerDoorRingMotion.floatTween()
@@ -145,8 +142,7 @@ private fun ShowerStatusContentSlot(
                     doors = doors,
                     clockSkewSeconds = clockSkewSeconds,
                     credentials = credentials,
-                    isCommandInFlight = isCommandInFlight,
-                    pendingDoorNo = pendingDoorNo,
+                    pendingDoorNos = pendingDoorNos,
                     onDoorClick = onDoorClick,
                 )
             }
@@ -159,8 +155,7 @@ private fun ShowerDoorGrid(
     doors: List<ShowerDoor>,
     clockSkewSeconds: Double,
     credentials: ShowerCredentials,
-    isCommandInFlight: Boolean,
-    pendingDoorNo: Int?,
+    pendingDoorNos: Set<Int>,
     onDoorClick: (ShowerDoor) -> Unit,
 ) {
     var tickEpoch by remember { mutableLongStateOf(0L) }
@@ -184,8 +179,7 @@ private fun ShowerDoorGrid(
                 door = door,
                 serverNowSeconds = serverNowSeconds,
                 credentials = credentials,
-                isCommandInFlight = isCommandInFlight,
-                pendingDoorNo = pendingDoorNo,
+                pendingDoorNos = pendingDoorNos,
                 onClick = { onDoorClick(door) },
                 modifier = Modifier.weight(1f),
             )
@@ -198,41 +192,19 @@ private fun ShowerDoorCell(
     door: ShowerDoor,
     serverNowSeconds: Long,
     credentials: ShowerCredentials,
-    isCommandInFlight: Boolean,
-    pendingDoorNo: Int?,
+    pendingDoorNos: Set<Int>,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val ringMode =
-        ShowerDoorInFlightPresentation.ringMode(
-            isCommandInFlight = isCommandInFlight,
-            pendingDoorNo = pendingDoorNo,
-            doorNo = door.doorNo,
-        )
-    val baseStateColor = showerDoorStateColor(state = door.state)
-    val stateColor =
-        ShowerDoorInFlightPresentation.ringStateColor(
-            baseColor = baseStateColor,
-            mode = ringMode,
-        )
+    val isPending = door.doorNo in pendingDoorNos
+    val stateColor = showerDoorStateColor(state = door.state)
     val progress = ShowerDoorStatePresentation.progressFraction(door, serverNowSeconds)
     val legendLabel = ShowerDoorStatePresentation.legendLabel(state = door.state)
     val assignedDuration =
         ShowerDoorClickActions.assignedDurationSeconds(door, serverNowSeconds)
     val isMine =
         door.certno.isNotBlank() && credentials.pairs.any { pair -> pair.studentId == door.certno }
-    val doorNumberColor =
-        when (ringMode) {
-            ShowerDoorInFlightPresentation.RingMode.DimmedPeer -> {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            }
-
-            ShowerDoorInFlightPresentation.RingMode.Normal,
-            ShowerDoorInFlightPresentation.RingMode.PendingTarget,
-            -> {
-                MaterialTheme.colorScheme.onSurface
-            }
-        }
+    val doorNumberColor = MaterialTheme.colorScheme.onSurface
     val cellContentDescription =
         buildString {
             append("${door.doorNo}号，$legendLabel")
@@ -240,7 +212,7 @@ private fun ShowerDoorCell(
                 append("，分配")
                 append(ShowerDoorClickActions.formatDuration(assignedDuration))
             }
-            if (ringMode == ShowerDoorInFlightPresentation.RingMode.PendingTarget) {
+            if (isPending) {
                 append("，")
                 append(ShowerDoorInFlightPresentation.IN_FLIGHT_CONTENT_DESCRIPTION_SUFFIX)
             }
@@ -254,10 +226,10 @@ private fun ShowerDoorCell(
             stateColor = stateColor,
             progress = progress,
             isMine = isMine,
-            showIndeterminate = ringMode == ShowerDoorInFlightPresentation.RingMode.PendingTarget,
+            showIndeterminate = isPending,
             doorNumberColor = doorNumberColor,
-            // 命令进行中整排不可点（原版 interactionEnabled && !isCommandInFlight 同义）。
-            clickEnabled = !isCommandInFlight,
+            // 进行中格自禁重复点击；其余格不受影响，可并行操作其它喷头。
+            clickEnabled = !isPending,
             contentDescription = cellContentDescription,
             onClick = onClick,
         )

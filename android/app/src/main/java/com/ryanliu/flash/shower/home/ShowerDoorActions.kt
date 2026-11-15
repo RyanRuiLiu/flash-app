@@ -12,6 +12,7 @@ internal object ShowerDoorClickActions {
     /**
      * @param door 被点击的喷头。
      * @param doors 当前喷头列表（判断各账密对是否已占用）。
+     * @param busyStudentIds 分配命令进行中的学号（并行时视作占用）。
      * @param pairs 账密对（添加顺序）。
      * @param isConfigured 凭据是否齐备。
      * @param deviceOnline 设备是否在线。
@@ -19,6 +20,7 @@ internal object ShowerDoorClickActions {
     fun resolve(
         door: ShowerDoor,
         doors: List<ShowerDoor>,
+        busyStudentIds: Set<String>,
         pairs: List<ShowerCredentialPair>,
         isConfigured: Boolean,
         deviceOnline: Boolean,
@@ -34,7 +36,7 @@ internal object ShowerDoorClickActions {
                 }
 
                 else -> {
-                    nextFreePair(doors, pairs)?.let { pair ->
+                    nextFreePair(doors, busyStudentIds, pairs)?.let { pair ->
                         ShowerDoorClickAction.Assign(pair)
                     } ?: ShowerDoorClickAction.AllPairsBusy
                 }
@@ -48,15 +50,17 @@ internal object ShowerDoorClickActions {
             ShowerDoorClickAction.None
         }
 
-    /** 优先级：第一个学号没有占用任何喷头的账密对；全部占用时返回 null。 */
+    /** 优先级：第一个学号未占用（列表占用 ∪ 进行中分配）的账密对；全部占用返回 null。 */
     private fun nextFreePair(
         doors: List<ShowerDoor>,
+        busyStudentIds: Set<String>,
         pairs: List<ShowerCredentialPair>,
     ): ShowerCredentialPair? =
         pairs.firstOrNull { pair ->
-            doors.none { candidate ->
-                candidate.certno == pair.studentId && activeStates.contains(candidate.state)
-            }
+            pair.studentId !in busyStudentIds &&
+                doors.none { candidate ->
+                    candidate.certno == pair.studentId && activeStates.contains(candidate.state)
+                }
         }
 
     fun statusLabel(state: String): String =

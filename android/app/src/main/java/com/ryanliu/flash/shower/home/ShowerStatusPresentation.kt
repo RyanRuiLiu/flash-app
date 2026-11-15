@@ -52,58 +52,9 @@ internal sealed interface ShowerStatusContentPhase {
     data object Grid : ShowerStatusContentPhase
 }
 
-/** 命令进行中圆环展示（目标动效 + 其余弱化；原版 RemoteShowerDoorInFlightPresentation 对齐）。 */
+/** 命令进行中的单格圆环展示：进行中格转不确定弧，其余格不受影响（多账号并行）。 */
 internal object ShowerDoorInFlightPresentation {
-    const val DIMMED_STATE_ALPHA = 0.4f
     const val IN_FLIGHT_CONTENT_DESCRIPTION_SUFFIX = "正在处理"
-
-    /** 单格圆环在命令进行中的视觉模式。 */
-    internal enum class RingMode {
-        Normal,
-        PendingTarget,
-        DimmedPeer,
-    }
-
-    /**
-     * @param isCommandInFlight 是否有进行中的 assign/settle。
-     * @param pendingDoorNo 被点击喷头号；无网络命令时为 null。
-     * @param doorNo 当前格喷头号。
-     */
-    fun ringMode(
-        isCommandInFlight: Boolean,
-        pendingDoorNo: Int?,
-        doorNo: Int,
-    ): RingMode =
-        when {
-            !isCommandInFlight -> RingMode.Normal
-            pendingDoorNo == doorNo -> RingMode.PendingTarget
-            else -> RingMode.DimmedPeer
-        }
-
-    /**
-     * 圆环分层色：在 [stateColor] 已有 alpha（含弱化）上再乘 [layerAlpha]，
-     * **MUST NOT** 用 `copy(alpha = layerAlpha)` 覆盖，否则弱化会被轨线/淡填冲掉。
-     */
-    fun paintColor(
-        stateColor: Color,
-        layerAlpha: Float,
-    ): Color =
-        stateColor.copy(
-            alpha = (stateColor.alpha * layerAlpha.coerceIn(0f, 1f)).coerceIn(0f, 1f),
-        )
-
-    /**
-     * @param baseColor 该格 API 状态色（未弱化）。
-     * @param mode 圆环视觉模式。
-     */
-    fun ringStateColor(
-        baseColor: Color,
-        mode: RingMode,
-    ): Color =
-        when (mode) {
-            RingMode.DimmedPeer -> baseColor.copy(alpha = DIMMED_STATE_ALPHA)
-            RingMode.Normal, RingMode.PendingTarget -> baseColor
-        }
 }
 
 internal object ShowerDoorStatePresentation {
