@@ -1,6 +1,6 @@
 package com.ryanliu.flash.penguinlife.remote
 
-import com.ryanliu.flash.penguinlife.session.PenguinLifeSessionHolder
+import com.ryanliu.flash.penguinlife.core.PenguinLifeSessionHolder
 import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.serialization.SerializationException

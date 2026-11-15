@@ -5,6 +5,7 @@ import android.os.Build
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.ryanliu.flash.BuildConfig
 import com.ryanliu.flash.penguinlife.PenguinLifeDispenseController
+import com.ryanliu.flash.penguinlife.core.PenguinLifeSessionHolder
 import com.ryanliu.flash.penguinlife.data.PenguinLifeBalanceRepository
 import com.ryanliu.flash.penguinlife.data.PenguinLifeDevicePreferences
 import com.ryanliu.flash.penguinlife.data.PenguinLifeDeviceRepository
@@ -21,7 +22,6 @@ import com.ryanliu.flash.penguinlife.remote.PenguinLifeSignCalculator
 import com.ryanliu.flash.penguinlife.session.PenguinLifeKeystoreSecretCipher
 import com.ryanliu.flash.penguinlife.session.PenguinLifeLocalSessionStore
 import com.ryanliu.flash.penguinlife.session.PenguinLifeSecretCipher
-import com.ryanliu.flash.penguinlife.session.PenguinLifeSessionHolder
 import com.ryanliu.flash.penguinlife.session.PenguinLifeSessionRepository
 import dagger.Module
 import dagger.Provides

@@ -1,12 +1,12 @@
 package com.ryanliu.flash.penguinlife.data
 
+import com.ryanliu.flash.penguinlife.core.PenguinLifeSessionHolder
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiService
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeAuthInterceptor
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeJson
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeOrderRisk
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeRemoteDataSource
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeSignCalculator
-import com.ryanliu.flash.penguinlife.session.PenguinLifeSessionHolder
 import kotlinx.coroutines.test.runTest
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient

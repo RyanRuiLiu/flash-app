@@ -1,5 +1,7 @@
 package com.ryanliu.flash.penguinlife.session
 
+import com.ryanliu.flash.penguinlife.core.PenguinLifeSession
+import com.ryanliu.flash.penguinlife.core.PenguinLifeSessionHolder
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiConfig
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiEnvelope
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeError

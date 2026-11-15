@@ -16,6 +16,7 @@ import com.ryanliu.flash.penguinlife.data.buildSessionFacts
 import com.ryanliu.flash.penguinlife.data.buildWaterUnlockPromotionsJson
 import com.ryanliu.flash.penguinlife.data.evaluateWaterSyncPoll
 import com.ryanliu.flash.penguinlife.data.isWaterDispenser
+import com.ryanliu.flash.penguinlife.data.penguinLifeUserMessage
 import com.ryanliu.flash.penguinlife.data.resolveGoodsRoute
 import com.ryanliu.flash.penguinlife.data.resolveOutlineCoordinates
 import com.ryanliu.flash.penguinlife.data.resolveWaterAdmissionMode
@@ -24,7 +25,6 @@ import com.ryanliu.flash.penguinlife.data.runDispenseAdmission
 import com.ryanliu.flash.penguinlife.data.runWaterAfterPayQuietPrep
 import com.ryanliu.flash.penguinlife.data.validateAfterPaymentIdentity
 import com.ryanliu.flash.penguinlife.di.PenguinLifeCoroutineScope
-import com.ryanliu.flash.penguinlife.remote.penguinLifeUserMessage
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton

@@ -102,6 +102,7 @@ dependencies {
     ksp(libs.hilt.android.compiler)
 
     testImplementation(libs.junit4)
+    testImplementation(libs.konsist)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.robolectric)

@@ -14,13 +14,6 @@ import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherOrderDto
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherPayChannelDto
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherPrePayDto
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherPreviewDto
-import com.ryanliu.flash.penguinlife.remote.toCombineDetail
-import com.ryanliu.flash.penguinlife.remote.toDomain
-import com.ryanliu.flash.penguinlife.remote.toHealth
-import com.ryanliu.flash.penguinlife.remote.toOrderSnapshot
-import com.ryanliu.flash.penguinlife.remote.toPayChannel
-import com.ryanliu.flash.penguinlife.remote.toPrePay
-import com.ryanliu.flash.penguinlife.remote.toWasherCreatedOrder
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.serialization.builtins.ListSerializer

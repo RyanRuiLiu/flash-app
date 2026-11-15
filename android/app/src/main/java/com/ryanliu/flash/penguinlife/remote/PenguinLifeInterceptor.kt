@@ -1,6 +1,6 @@
 package com.ryanliu.flash.penguinlife.remote
 
-import com.ryanliu.flash.penguinlife.session.PenguinLifeSessionHolder
+import com.ryanliu.flash.penguinlife.core.PenguinLifeSessionHolder
 import okhttp3.Interceptor
 import okhttp3.Response
 

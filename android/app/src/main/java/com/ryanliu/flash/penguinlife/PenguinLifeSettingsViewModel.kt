@@ -2,11 +2,11 @@ package com.ryanliu.flash.penguinlife
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ryanliu.flash.penguinlife.core.PenguinLifeSession
+import com.ryanliu.flash.penguinlife.core.PenguinLifeSessionHolder
 import com.ryanliu.flash.penguinlife.data.PenguinLifeDevicePreferences
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterRepository
-import com.ryanliu.flash.penguinlife.remote.penguinLifeUserMessage
-import com.ryanliu.flash.penguinlife.session.PenguinLifeSession
-import com.ryanliu.flash.penguinlife.session.PenguinLifeSessionHolder
+import com.ryanliu.flash.penguinlife.data.penguinLifeUserMessage
 import com.ryanliu.flash.penguinlife.session.PenguinLifeSessionRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject

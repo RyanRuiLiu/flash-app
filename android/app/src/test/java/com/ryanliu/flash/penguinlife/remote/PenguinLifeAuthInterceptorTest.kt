@@ -1,7 +1,7 @@
 package com.ryanliu.flash.penguinlife.remote
 
-import com.ryanliu.flash.penguinlife.session.PenguinLifeSession
-import com.ryanliu.flash.penguinlife.session.PenguinLifeSessionHolder
+import com.ryanliu.flash.penguinlife.core.PenguinLifeSession
+import com.ryanliu.flash.penguinlife.core.PenguinLifeSessionHolder
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.mockwebserver.MockResponse

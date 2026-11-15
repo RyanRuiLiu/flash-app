@@ -1,4 +1,4 @@
-package com.ryanliu.flash.penguinlife.session
+package com.ryanliu.flash.penguinlife.core
 
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit

@@ -2,10 +2,10 @@ package com.ryanliu.flash.penguinlife.data.washer
 
 import android.app.Activity
 import com.ryanliu.flash.penguinlife.data.PenguinLifeDeviceRepository
+import com.ryanliu.flash.penguinlife.data.penguinLifeBusinessMessageOrNull
 import com.ryanliu.flash.penguinlife.di.PenguinLifeCoroutineScope
 import com.ryanliu.flash.penguinlife.payment.PenguinLifeWasherPaymentGateway
 import com.ryanliu.flash.penguinlife.payment.PenguinLifeWasherPaymentResult
-import com.ryanliu.flash.penguinlife.remote.penguinLifeBusinessMessageOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope

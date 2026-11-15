@@ -4,6 +4,9 @@ import com.ryanliu.flash.penguinlife.data.PenguinLifeShopOutlineSnapshot
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherAttachItem
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherDevice
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherSku
+import com.ryanliu.flash.penguinlife.data.washer.toDomain
+import com.ryanliu.flash.penguinlife.data.washer.toWasherDevice
+import com.ryanliu.flash.penguinlife.data.washer.toWasherSku
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiConfig
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiEnvelope
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeError
@@ -14,9 +17,6 @@ import com.ryanliu.flash.penguinlife.remote.PenguinLifeRemoteDataSource
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeShopOutlineDto
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherAttachItemDto
 import com.ryanliu.flash.penguinlife.remote.decodeData
-import com.ryanliu.flash.penguinlife.remote.toDomain
-import com.ryanliu.flash.penguinlife.remote.toWasherDevice
-import com.ryanliu.flash.penguinlife.remote.toWasherSku
 import kotlinx.serialization.builtins.ListSerializer
 
 /** 设备域仓库：details / skus / 店铺轮廓 / 准入检查 / 后付渠道 / 洗衣机加载。 */

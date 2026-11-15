@@ -1,12 +1,13 @@
-package com.ryanliu.flash.penguinlife.remote
+package com.ryanliu.flash.penguinlife.data.washer
 
-import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherCombineDetail
-import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherCreatedOrder
-import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherHealth
-import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherOrderSnapshot
-import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherPayChannel
-import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherPrePay
-import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherSubOrder
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeJson
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherCombineDetailDto
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherCombineOrderDto
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherCreateDto
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherHealthDto
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherOrderDto
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherPayChannelDto
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherPrePayDto
 
 /** `trade/create` → 建单结果。 */
 internal fun PenguinLifeWasherCreateDto.toWasherCreatedOrder(): PenguinLifeWasherCreatedOrder =
@@ -24,27 +25,6 @@ internal fun PenguinLifeWasherCreateDto.toWasherCreatedOrder(): PenguinLifeWashe
                 )
             },
     )
-
-/**
- * 从组合单子订单中找洗衣机订单：以 combine detail 的 `goodsCategory == "00"` 为准。
- */
-internal fun PenguinLifeWasherCreateDto.washerSubOrder(
-    combineDetail: PenguinLifeWasherCombineDetailDto?,
-): PenguinLifeWasherSubOrderDto? {
-    val washerOrderNos =
-        combineDetail
-            ?.tradeOrders
-            ?.filter { order -> order.tradeOrderItems.any { item -> item.goodsCategory == "00" } }
-            ?.map { order -> order.orderNo }
-            ?.toSet()
-            .orEmpty()
-    if (washerOrderNos.isEmpty()) {
-        return null
-    }
-    return tradeCreateResultDtos.firstOrNull { subOrder ->
-        subOrder.orderId in washerOrderNos || subOrder.tradeNo in washerOrderNos
-    }
-}
 
 /** `trade/combine/detail` → 组合单领域快照。 */
 internal fun PenguinLifeWasherCombineDetailDto.toCombineDetail(

@@ -1,10 +1,10 @@
-package com.ryanliu.flash.penguinlife.remote
+package com.ryanliu.flash.penguinlife.data.washer
 
-import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherAttachItem
-import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherDevice
-import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherPreview
-import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherPreviewItem
-import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherSku
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeGoodsDetailDto
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeGoodsSkuDto
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherAttachItemDto
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherPreviewDto
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherPreviewItemDto
 
 /** `goods/normal/details` → 洗衣机领域快照。 */
 internal fun PenguinLifeGoodsDetailDto.toWasherDevice(): PenguinLifeWasherDevice =

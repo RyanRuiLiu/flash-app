@@ -9,7 +9,7 @@ import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterHomeStats
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterRepository
 import com.ryanliu.flash.penguinlife.data.aggregateWaterStats
 import com.ryanliu.flash.penguinlife.data.nextWaterFilterGoodsId
-import com.ryanliu.flash.penguinlife.remote.penguinLifeUserMessage
+import com.ryanliu.flash.penguinlife.data.penguinLifeUserMessage
 import com.ryanliu.flash.penguinlife.session.PenguinLifeLocalSessionStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
