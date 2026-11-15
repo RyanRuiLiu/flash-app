@@ -51,7 +51,6 @@ internal data class PenguinLifeWasherUiState(
     val selectedAttachSkuIds: Set<String> = emptySet(),
     val preview: PenguinLifeWasherPreview? = null,
     val estimatedPrice: String? = null,
-    val isPreviewing: Boolean = false,
     val errorMessage: String? = null,
     val busyLabel: String? = null,
     val canSubmit: Boolean = false,
@@ -138,7 +137,6 @@ internal fun PenguinLifeWasherSessionState.toWasherUiState(): PenguinLifeWasherU
                 selectedAttachSkuIds = session.selectedAttachSkuIds,
                 preview = session.preview,
                 estimatedPrice = session.estimatedPrice,
-                isPreviewing = isPreviewing,
                 errorMessage = errorMessage,
                 canSubmit = session.selectedSkuId != null,
             )

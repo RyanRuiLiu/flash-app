@@ -79,8 +79,6 @@ class ShowerLiveDataSource
             }
         }
 
-        fun policyShouldConnect(): Boolean = policyShouldConnect.get()
-
         /** 有效应连接：策略允许且 App 在前台。 */
         fun shouldStayConnected(): Boolean = policyShouldConnect.get() && appForeground.get()
 
@@ -95,8 +93,6 @@ class ShowerLiveDataSource
                 sessionEnsureHandler.get()?.invoke()
             }
         }
-
-        fun isAppForeground(): Boolean = appForeground.get()
 
         /** 强制断线再连。 */
         fun beginForceReconnect(): CompletableDeferred<Result<Unit>> {
@@ -114,45 +110,6 @@ class ShowerLiveDataSource
             return waiter
         }
 
-        /** Ensure：有活跃 socket 且已 bootstrap → success；否则开连/复用 waiter。 */
-        fun beginEnsureConnected(): CompletableDeferred<Result<Unit>> {
-            cancelReconnect()
-            backoffMs.set(RECONNECT_BACKOFF_INITIAL_MS)
-            val waiter =
-                when {
-                    !shouldStayConnected() -> {
-                        closeCurrent(clearLiveSnapshot = true)
-                        CompletableDeferred(
-                            value = Result.failure(IllegalStateException("不应连接")),
-                        )
-                    }
-
-                    socketRef.get() != null && hasCompletedLiveRefresh -> {
-                        CompletableDeferred(value = Result.success(Unit))
-                    }
-
-                    else -> {
-                        val pending =
-                            snapshotWaiters.get()?.takeIf { item -> !item.isCompleted }
-                        if (pending != null) {
-                            pending
-                        } else {
-                            val created = CompletableDeferred<Result<Unit>>()
-                            snapshotWaiters.set(created)
-                            if (socketRef.get() == null) {
-                                openSocket()
-                            } else {
-                                armBootstrapDeadline(generation.get())
-                            }
-                            created
-                        }
-                    }
-                }
-            return waiter
-        }
-
-        suspend fun forceReconnectAndAwaitSnapshot(): Result<Unit> = beginForceReconnect().await()
-
         /** 网络可用时：重置退避并请求 Coordinator Ensure。 */
         fun onNetworkAvailable() {
             if (!shouldStayConnected()) {
@@ -165,8 +122,6 @@ class ShowerLiveDataSource
             backoffMs.set(RECONNECT_BACKOFF_INITIAL_MS)
             sessionEnsureHandler.get()?.invoke()
         }
-
-        fun hasActiveSocket(): Boolean = socketRef.get() != null
 
         /** 关开关 / 无可见卡：清空快照并停止重连。 */
         fun disconnect() {

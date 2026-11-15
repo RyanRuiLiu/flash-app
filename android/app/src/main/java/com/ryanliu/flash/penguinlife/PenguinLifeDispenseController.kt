@@ -348,7 +348,6 @@ class PenguinLifeDispenseController
         )
 
         private companion object {
-            const val FALLBACK_FATAL = "操作失败"
             const val SETTLE_FAILED = "结算失败"
             const val USAGE_ENDED = "使用结束"
             const val DEVICE_FAULT = "设备故障"

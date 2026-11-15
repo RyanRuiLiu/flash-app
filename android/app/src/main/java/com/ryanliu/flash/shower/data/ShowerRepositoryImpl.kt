@@ -118,14 +118,6 @@ class ShowerRepositoryImpl
             liveDataSource.onNetworkAvailable()
         }
 
-        override fun setLivePolicyShouldConnect(connected: Boolean) {
-            liveDataSource.setPolicyShouldConnect(connected)
-        }
-
-        override fun disconnectLive() {
-            liveDataSource.disconnect()
-        }
-
         override fun beginLiveBootstrap(): CompletableDeferred<Result<Unit>> {
             liveDataSource.setPolicyShouldConnect(connected = true)
             return liveDataSource.beginForceReconnect()

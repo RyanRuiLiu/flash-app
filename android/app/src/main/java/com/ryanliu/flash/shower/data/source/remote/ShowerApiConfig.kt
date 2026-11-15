@@ -64,9 +64,6 @@ internal object ShowerApiConfig {
     /** 命令结果的成功取值。 */
     const val STATUS_OK = "ok"
 
-    /** 命令成功且服务端未提供文案时的 Toast 文案。 */
-    const val COMMAND_OK_MESSAGE = "操作成功"
-
     /** 无响应体可解析时的失败 Toast 文案。 */
     const val NETWORK_FAILURE_MESSAGE = "网络异常"
 }

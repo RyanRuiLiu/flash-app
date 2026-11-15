@@ -14,12 +14,6 @@ interface PenguinLifeApiService {
     ): PenguinLifeApiEnvelope
 
     @retrofit2.http.FormUrlEncoded
-    @retrofit2.http.POST(PenguinLifeApiConfig.PATH_NEED_CAPTCHA)
-    suspend fun needCaptcha(
-        @retrofit2.http.FieldMap fields: Map<String, String>,
-    ): PenguinLifeApiEnvelope
-
-    @retrofit2.http.FormUrlEncoded
     @retrofit2.http.POST(PenguinLifeApiConfig.PATH_USER_REG)
     suspend fun userReg(
         @retrofit2.http.FieldMap fields: Map<String, String>,

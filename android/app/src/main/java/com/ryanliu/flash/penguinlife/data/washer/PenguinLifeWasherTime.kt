@@ -35,5 +35,4 @@ private const val SECONDS_PER_MINUTE = 60L
 internal data class PenguinLifeWasherDeviceFaultDto(
     val faultDesc: String? = null,
     val solution: String? = null,
-    val ifFault: Boolean = false,
 )

@@ -15,7 +15,6 @@ internal data class PenguinLifeWasherAttachItemDto(
     val isDefault: Boolean = false,
     val copies: Int = 1,
     val description: String? = null,
-    val skuMisc: JsonElement? = null,
 )
 
 /** `trade/preview/v4` 成功信封 `data`。 */
@@ -40,7 +39,6 @@ internal data class PenguinLifeWasherPreviewItemDto(
     val num: Int? = null,
     val realPrice: String? = null,
     val skuNameForOther: String? = null,
-    val skuFeature: String? = null,
 )
 
 /**

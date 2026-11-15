@@ -48,15 +48,6 @@ internal class PenguinLifeWasherSessionCoordinator
         private var loadJob: Job? = null
         private var paymentJob: Job? = null
 
-        /** 轮询间隔；测试置 0。 */
-        internal var pollDelayMillis: Long = POLL_DELAY_MILLIS
-
-        /** `order/pay_status` 轮询次数。 */
-        internal var payStatusAttempts: Int = PAY_STATUS_ATTEMPTS
-
-        /** `machine/sync` 与 `machine/device_is_start` 轮询次数。 */
-        internal var startAttempts: Int = START_ATTEMPTS
-
         /** 当前状态；UI 只 collect。 */
         val state: StateFlow<PenguinLifeWasherSessionState> = mutableState.asStateFlow()
 
@@ -231,17 +222,6 @@ internal class PenguinLifeWasherSessionCoordinator
             }
             val session = retryableSession() ?: return
             launchPayment { retry(session, activity) }
-        }
-
-        /** 运行页手动刷新。 */
-        fun refreshRunning() {
-            val session =
-                (mutableState.value as? PenguinLifeWasherSessionState.Running)?.session ?: return
-            scope.launch {
-                paymentMutex.withLock {
-                    loadDetail(session)
-                }
-            }
         }
 
         private fun payableSession(): PenguinLifeWasherSession? =
@@ -436,7 +416,7 @@ internal class PenguinLifeWasherSessionCoordinator
                         PenguinLifeWasherSessionCopy.PAY_FAILED,
                     )
             mutableState.value = PenguinLifeWasherSessionState.PollingPayStatus(session)
-            if (!pollUntilTrue(payStatusAttempts, pollDelayMillis) {
+            if (!pollUntilTrue(PAY_STATUS_ATTEMPTS, POLL_DELAY_MILLIS) {
                     orderRepository
                         .payStatus(orderNo)
                         .onFailure { error -> Timber.w(error, "支付状态轮询失败") }
@@ -455,7 +435,7 @@ internal class PenguinLifeWasherSessionCoordinator
                         session,
                         PenguinLifeWasherSessionCopy.START_FAILED,
                     )
-            if (!pollUntilTrue(startAttempts, pollDelayMillis) {
+            if (!pollUntilTrue(START_ATTEMPTS, POLL_DELAY_MILLIS) {
                     orderRepository
                         .deviceIsStart(startOrderNo)
                         .onFailure { error -> Timber.w(error, "设备启动轮询失败") }
@@ -485,7 +465,7 @@ internal class PenguinLifeWasherSessionCoordinator
             if (msgId.isNullOrBlank()) {
                 return
             }
-            if (!pollUntilTrue(startAttempts, pollDelayMillis) {
+            if (!pollUntilTrue(START_ATTEMPTS, POLL_DELAY_MILLIS) {
                     orderRepository
                         .syncMachine(msgId)
                         .onFailure { error -> Timber.w(error, "设备同步轮询失败") }

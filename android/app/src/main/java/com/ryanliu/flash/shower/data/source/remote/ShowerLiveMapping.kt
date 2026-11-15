@@ -20,11 +20,7 @@ internal object ShowerLiveMapping {
     /** 设备在场/名称变化。 */
     const val TYPE_DEVICE_UPDATE = "device.update"
 
-    private val json =
-        Json {
-            ignoreUnknownKeys = true
-            isLenient = true
-        }
+    private val json = ShowerJson
 
     fun parseObject(raw: String): JsonObject? =
         runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()

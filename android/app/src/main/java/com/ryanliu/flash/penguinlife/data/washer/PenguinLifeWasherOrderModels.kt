@@ -48,8 +48,6 @@ object PenguinLifeWasherOrderStatus {
     const val INVALID = 1
     const val RUNNING = 2
     const val COMPLETED = 3
-    const val REFUNDING = 4
-    const val REFUNDED = 5
 }
 
 /** 单个订单/子订单的运行快照。 */

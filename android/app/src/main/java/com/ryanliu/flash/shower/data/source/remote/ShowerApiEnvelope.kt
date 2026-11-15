@@ -34,12 +34,8 @@ data class ShowerApiEnvelope(
             .replace(Regex("\\s+"), " ")
 
     companion object {
-        private val json =
-            Json {
-                ignoreUnknownKeys = true
-                isLenient = true
-            }
+        private val json = ShowerJson
 
-        fun parse(raw: String): ShowerApiEnvelope = json.decodeFromString(raw)
+        fun parse(raw: String): ShowerApiEnvelope = json.decodeFromString(serializer(), raw)
     }
 }

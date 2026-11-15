@@ -44,13 +44,6 @@ internal fun parseAlipayMapResult(result: Map<String, String>?): PenguinLifeWash
         memo = result?.get(FIELD_MEMO),
     )
 
-/** 解析支付宝 SDK 原始结果字符串（测试用）。 */
-internal fun parseAlipayResult(raw: String?): PenguinLifeWasherPaymentResult =
-    parseAlipayStatus(
-        status = extractField(raw, FIELD_RESULT_STATUS),
-        memo = extractField(raw, FIELD_MEMO),
-    )
-
 private fun parseAlipayStatus(
     status: String?,
     memo: String?,

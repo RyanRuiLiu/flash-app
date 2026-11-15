@@ -36,7 +36,6 @@ internal object PenguinLifeApiConfig {
     const val HEADER_ORDER_RISK_TIMESTAMP = "orderRiskTimestamp"
 
     const val PATH_SEND_CODE = "common/sms/sendCode"
-    const val PATH_NEED_CAPTCHA = "common/isNeedCaptcha"
     const val PATH_USER_REG = "user/reg"
     const val PATH_USER_INFO = "user/info"
     const val PATH_USER_BALANCE = "user/balance"
@@ -47,7 +46,6 @@ internal object PenguinLifeApiConfig {
     const val PATH_COMBINE_DETAIL = "trade/combine/detail"
     const val PATH_GOODS_NORMAL_DETAILS = "goods/normal/details"
     const val PATH_GOODS_NORMAL_SKUS = "goods/normal/skus"
-    const val PATH_GOODS_SCAN_V2 = "goods/scan/v2"
     const val PATH_GOODS_ATTACH_LIST_V3 = "goods/attachList/v3"
     const val PATH_TRADE_PREVIEW_V4 = "trade/preview/v4"
     const val PATH_TRADE_CREATE = "trade/create"

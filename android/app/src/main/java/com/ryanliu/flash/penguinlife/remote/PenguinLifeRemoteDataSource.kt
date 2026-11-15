@@ -20,9 +20,6 @@ class PenguinLifeRemoteDataSource(
     suspend fun sendCode(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
         call { api.sendCode(withToken(fields)) }
 
-    suspend fun needCaptcha(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
-        call { api.needCaptcha(withToken(fields)) }
-
     suspend fun userReg(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
         call { api.userReg(withToken(fields)) }
 

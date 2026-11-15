@@ -55,7 +55,6 @@ sealed interface PenguinLifeWasherSessionState {
 
     data class SelectingSku(
         val session: PenguinLifeWasherSession,
-        val isPreviewing: Boolean = false,
         val errorMessage: String? = null,
     ) : PenguinLifeWasherSessionState
 
@@ -133,8 +132,6 @@ object PenguinLifeWasherSessionCopy {
     const val PAY_STATUS_TIMEOUT = "支付结果确认中，请稍后重试"
     const val START_FAILED = "启动失败，请重试"
     const val DETAIL_FAILED = "订单状态加载失败，可稍后刷新"
-    const val LOGIN_REQUIRED = "请先登录胖乖生活"
-    const val WASHER_IN_USE = "该设备正在使用中"
     const val WASHER_STARTED = "洗衣机已启动，可返回主页查看状态"
     const val WASHER_DONE = "本次洗衣已完成"
     const val WASHER_FAULT = "设备异常"

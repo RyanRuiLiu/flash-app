@@ -63,18 +63,6 @@ internal object ShowerDoorClickActions {
                 }
         }
 
-    fun statusLabel(state: String): String =
-        when (state) {
-            "repair" -> "维修中"
-            "disabled" -> "已禁用"
-            "bathing" -> "淋浴中"
-            "paused" -> "已暂停"
-            "waiting" -> "待开"
-            "selected" -> "已选中"
-            "free" -> "空闲"
-            else -> state
-        }
-
     fun showAssignedDuration(state: String): Boolean = activeStates.contains(state)
 
     /** 门域占用组：waiting / bathing / paused。 */
@@ -96,38 +84,6 @@ internal object ShowerDoorClickActions {
             return 0L
         }
         return (serverNowSeconds - door.openTime).coerceAtLeast(0L)
-    }
-
-    fun bathDurationSeconds(
-        door: ShowerDoor,
-        serverNowSeconds: Long,
-    ): Long =
-        when (door.state) {
-            "bathing" -> {
-                if (door.inTime <= 0L) {
-                    door.bathTime.toLong().coerceAtLeast(0L)
-                } else {
-                    (door.bathTime.toLong() + (serverNowSeconds - door.inTime)).coerceAtLeast(0L)
-                }
-            }
-
-            "paused" -> {
-                door.bathTime.toLong().coerceAtLeast(0L)
-            }
-
-            else -> {
-                0L
-            }
-        }
-
-    fun pauseDurationSeconds(
-        door: ShowerDoor,
-        serverNowSeconds: Long,
-    ): Long {
-        if (door.state != "paused" || door.closeTime <= 0L) {
-            return 0L
-        }
-        return (serverNowSeconds - door.closeTime).coerceAtLeast(0L)
     }
 }
 

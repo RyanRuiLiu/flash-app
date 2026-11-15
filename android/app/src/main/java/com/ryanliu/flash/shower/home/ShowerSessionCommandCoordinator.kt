@@ -1,5 +1,6 @@
 package com.ryanliu.flash.shower.home
 
+import com.ryanliu.flash.shower.data.SHOWER_COMMAND_OK_MESSAGE
 import com.ryanliu.flash.shower.data.ShowerCredentialPair
 import com.ryanliu.flash.shower.data.ShowerDoor
 import com.ryanliu.flash.shower.data.ShowerRepository
@@ -137,7 +138,7 @@ class ShowerSessionCommandCoordinator
         private fun emitCommandResult(result: Result<String>) {
             result.fold(
                 onSuccess = { serverMessage ->
-                    messageBus.post(serverMessage.ifBlank { FALLBACK_OK })
+                    messageBus.post(serverMessage.ifBlank { SHOWER_COMMAND_OK_MESSAGE })
                 },
                 onFailure = { error ->
                     Timber.w(error, "浴室指令失败")
@@ -161,7 +162,7 @@ class ShowerSessionCommandCoordinator
             val authorized =
                 when {
                     isKnownWaterStatus(cachedStatus) -> isWaterAuthorized(cachedStatus)
-                    else -> isOccupied(door.state)
+                    else -> ShowerDoorClickActions.isOccupiedState(door.state)
                 }
             val action =
                 if (authorized) {
@@ -220,10 +221,5 @@ class ShowerSessionCommandCoordinator
         private companion object {
             const val UNCONFIGURED_TOAST = "请先在设置中填写 API Key 与账号密码"
             const val ALL_PAIRS_BUSY_TOAST = "所有配置的账号均在占用中"
-            const val FALLBACK_OK = "操作成功"
         }
-
-        /** 门域占用组：水控记忆的初值判据（占用格第一次长按是断水）。 */
-        private fun isOccupied(state: String): Boolean =
-            state in setOf("waiting", "bathing", "paused")
     }

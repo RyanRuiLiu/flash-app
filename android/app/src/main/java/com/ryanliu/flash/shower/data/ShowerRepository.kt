@@ -4,6 +4,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 
+/** 命令成功且服务端未提供文案时的用户提示。 */
+internal const val SHOWER_COMMAND_OK_MESSAGE = "操作成功"
+
 /** 浴室状态模块内凭据与实时喷头 SSOT 的唯一仓库入口；主页与协调器仅经此触达远端。 */
 @Suppress("TooManyFunctions")
 interface ShowerRepository {
@@ -64,12 +67,6 @@ interface ShowerRepository {
 
     /** 实时会话控制：网络恢复。 */
     fun onNetworkAvailable()
-
-    /** 实时会话控制：连接策略（总开关 ∧ 可见卡）。 */
-    fun setLivePolicyShouldConnect(connected: Boolean)
-
-    /** 实时会话控制：断开并清空快照。 */
-    fun disconnectLive()
 
     /** 开启连接策略并强制重连，返回引导完成信号；与 [awaitLiveBootstrap] 配对。 */
     fun beginLiveBootstrap(): CompletableDeferred<Result<Unit>>
