@@ -70,6 +70,8 @@ internal fun PenguinLifeWasherScreen(
     LaunchedEffect(goodsId) {
         viewModel.start(goodsId, deviceName)
     }
+    // 协调器状态跨导航存留：路由 goodsId 与状态不符的一律按未加载处理，避免闪现上一台设备。
+    val stale = uiState.goodsId != goodsId
     val primaryAction = penguinLifeWasherPrimaryAction(uiState)
     Scaffold(
         modifier = modifier,
@@ -81,9 +83,12 @@ internal fun PenguinLifeWasherScreen(
         },
         bottomBar = {
             WasherPrimaryButtonBar(
-                primaryAction = primaryAction,
-                onAction = { action ->
-                    viewModel.onAction(action, activity)
+                label = primaryAction.label.takeIf { !stale },
+                enabled = primaryAction.enabled,
+                onClick = {
+                    primaryAction.action?.let { action ->
+                        viewModel.onAction(action, activity)
+                    }
                 },
             )
         },
@@ -97,6 +102,7 @@ internal fun PenguinLifeWasherScreen(
         ) {
             WasherScreenContent(
                 uiState = uiState,
+                stale = stale,
                 onAction = { action ->
                     viewModel.onAction(action, activity)
                 },
@@ -126,10 +132,11 @@ private fun WasherTopBar(
 
 @Composable
 private fun WasherPrimaryButtonBar(
-    primaryAction: PenguinLifeWasherPrimaryAction,
-    onAction: (PenguinLifeWasherAction) -> Unit,
+    label: String?,
+    enabled: Boolean,
+    onClick: () -> Unit,
 ) {
-    if (primaryAction.label == null) {
+    if (label == null) {
         return
     }
     Column(
@@ -143,13 +150,11 @@ private fun WasherPrimaryButtonBar(
                 ),
     ) {
         Button(
-            onClick = {
-                primaryAction.action?.let { action -> onAction(action) }
-            },
-            enabled = primaryAction.enabled,
+            onClick = onClick,
+            enabled = enabled,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Text(text = primaryAction.label)
+            Text(text = label)
         }
     }
 }
@@ -157,10 +162,11 @@ private fun WasherPrimaryButtonBar(
 @Composable
 private fun WasherScreenContent(
     uiState: PenguinLifeWasherUiState,
+    stale: Boolean,
     onAction: (PenguinLifeWasherAction) -> Unit,
 ) {
     when {
-        uiState.phase == PenguinLifeWasherPhase.Loading -> {
+        stale || uiState.phase == PenguinLifeWasherPhase.Loading -> {
             Row(
                 modifier =
                     Modifier

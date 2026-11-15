@@ -46,6 +46,7 @@ internal sealed interface PenguinLifeWasherAction {
 /** 选程序页 UI 状态；Activity 永远不进入 ViewModel。 */
 internal data class PenguinLifeWasherUiState(
     val phase: PenguinLifeWasherPhase = PenguinLifeWasherPhase.Loading,
+    val goodsId: String = "",
     val deviceName: String = "",
     val device: PenguinLifeWasherDevice? = null,
     val skus: List<PenguinLifeWasherSku> = emptyList(),
@@ -132,12 +133,16 @@ internal fun PenguinLifeWasherSessionState.toWasherUiState(): PenguinLifeWasherU
         }
 
         is PenguinLifeWasherSessionState.LoadingDevice -> {
-            PenguinLifeWasherUiState(deviceName = deviceName)
+            PenguinLifeWasherUiState(
+                goodsId = goodsId,
+                deviceName = deviceName,
+            )
         }
 
         is PenguinLifeWasherSessionState.SelectingSku -> {
             PenguinLifeWasherUiState(
                 phase = PenguinLifeWasherPhase.Selecting,
+                goodsId = session.goodsId,
                 deviceName = session.deviceName,
                 device = session.device,
                 skus = session.skus,
@@ -191,6 +196,7 @@ internal fun PenguinLifeWasherSessionState.toWasherUiState(): PenguinLifeWasherU
         is PenguinLifeWasherSessionState.Running -> {
             PenguinLifeWasherUiState(
                 phase = PenguinLifeWasherPhase.Running,
+                goodsId = session.goodsId,
                 deviceName = session.deviceName,
                 device = session.device,
                 skus = session.skus,
@@ -205,6 +211,7 @@ internal fun PenguinLifeWasherSessionState.toWasherUiState(): PenguinLifeWasherU
         is PenguinLifeWasherSessionState.Completed -> {
             PenguinLifeWasherUiState(
                 phase = PenguinLifeWasherPhase.Completed,
+                goodsId = session.goodsId,
                 deviceName = session.deviceName,
                 device = session.device,
                 skus = session.skus,
@@ -216,6 +223,7 @@ internal fun PenguinLifeWasherSessionState.toWasherUiState(): PenguinLifeWasherU
         is PenguinLifeWasherSessionState.Failed -> {
             PenguinLifeWasherUiState(
                 phase = PenguinLifeWasherPhase.Failed,
+                goodsId = session?.goodsId.orEmpty(),
                 deviceName = session?.deviceName.orEmpty(),
                 device = session?.device,
                 skus = session?.skus.orEmpty(),
@@ -236,6 +244,7 @@ private fun baseBusy(
 ): PenguinLifeWasherUiState =
     PenguinLifeWasherUiState(
         phase = phase,
+        goodsId = session.goodsId,
         deviceName = session.deviceName,
         device = session.device,
         skus = session.skus,
