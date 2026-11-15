@@ -260,7 +260,7 @@ internal class PenguinLifeWasherSessionCoordinator
         }
 
         /**
-         * 截取模式：经星火绑定目标设备并领取会话 token。
+         * 截取模式：经星火选择目标机会话并领取 token。
          * 关闭、已有待支付订单或未选服务时原样返回；每次新的下单尝试重新领取，
          * 以当轮账号的券与积分重新测算。失败按流程中止（Toast 星火侧文案）。
          */
@@ -282,11 +282,8 @@ internal class PenguinLifeWasherSessionCoordinator
 
                 else -> {
                     payTokenProvider
-                        .acquirePayToken(
-                            goodsId = session.goodsId,
-                            shopId = session.device.orgId.orEmpty(),
-                            deviceName = session.deviceName,
-                        ).fold(
+                        .acquirePayToken(goodsId = session.goodsId)
+                        .fold(
                             onSuccess = { token -> session.copy(payToken = token) },
                             onFailure = { error ->
                                 abort(

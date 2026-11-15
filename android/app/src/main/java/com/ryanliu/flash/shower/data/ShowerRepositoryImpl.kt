@@ -77,7 +77,7 @@ class ShowerRepositoryImpl
                             ShowerApiConfig.FIELD_CERT_NO to pair.studentId.trim(),
                             ShowerApiConfig.FIELD_PASSWORD to pair.password,
                         ),
-                ).map { envelope -> envelope.snackbarText(fallback = "") }
+                ).map { envelope -> envelope.toastText(fallback = "") }
 
         override suspend fun settleDoor(pair: ShowerCredentialPair): Result<String> =
             remoteDataSource
@@ -88,7 +88,7 @@ class ShowerRepositoryImpl
                             ShowerApiConfig.FIELD_CERT_NO to pair.studentId.trim(),
                             ShowerApiConfig.FIELD_PASSWORD to pair.password,
                         ),
-                ).map { envelope -> envelope.snackbarText(fallback = "") }
+                ).map { envelope -> envelope.toastText(fallback = "") }
 
         override suspend fun waterOpen(doorNo: Int): Result<Unit> =
             remoteDataSource.waterOpen(doorNo).map { envelope -> requireOk(envelope) }
@@ -120,7 +120,7 @@ class ShowerRepositoryImpl
                     waiter.await()
                 }
             } catch (error: TimeoutCancellationException) {
-                // 引导超时统一映射；文案仍走 showerFailureMessage 的「网络异常」回落。
+                // 引导超时统一映射；文案仍走 showerFailureMessage 的「网络异常，请稍后重试」回落。
                 Timber.w(error, "浴室引导等待超时")
                 Result.failure(TimeoutException())
             }

@@ -9,12 +9,8 @@ interface WasherPayTokenProvider {
     fun isInterceptionEnabled(): Boolean
 
     /**
-     * 领取支付链会话 token：唤醒目标设备的星火绑定并取得该会话 token
-     * （目标机未绑定时自动绑定）。失败时 message 为可直接展示的用户文案（保证非空）。
+     * 领取支付链会话 token：从星火常用设备中选择目标机并取得会话 token。
+     * 目标机未绑定或缺少 NQT 绑定时失败；message 为可直接展示的用户文案（保证非空）。
      */
-    suspend fun acquirePayToken(
-        goodsId: String,
-        shopId: String,
-        deviceName: String,
-    ): Result<String>
+    suspend fun acquirePayToken(goodsId: String): Result<String>
 }

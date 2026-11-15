@@ -2,8 +2,6 @@ package com.ryanliu.flash.xinghuo.data
 
 import com.ryanliu.flash.core.washerpay.WasherPayTokenProvider
 import com.ryanliu.flash.xinghuo.remote.XinghuoEnvelope
-import com.ryanliu.flash.xinghuo.remote.XinghuoMachineBindRequest
-import com.ryanliu.flash.xinghuo.remote.XinghuoMachineBoundDto
 import com.ryanliu.flash.xinghuo.remote.XinghuoMachineListDto
 import com.ryanliu.flash.xinghuo.remote.XinghuoMachineSessionDto
 import com.ryanliu.flash.xinghuo.remote.XinghuoRemoteDataSource
@@ -13,8 +11,9 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.serialization.SerializationException
 
 /**
- * 截取模式支付链 token 提供者：绑定目标设备并领取会话 token。
+ * 截取模式支付链 token 提供者：从星火常用设备中选择目标机并领取会话 token。
  *
+ * 目标机未在星火绑定或绑定缺少 NQT 码时快速失败，不发起选择请求。
  * 星火会话失效（信封 401）时以已存账密自动重登一次后重试；失败 message 均为用户文案。
  */
 @Singleton
@@ -26,13 +25,9 @@ class XinghuoWasherPayTokenProvider
     ) : WasherPayTokenProvider {
         override fun isInterceptionEnabled(): Boolean = repository.settings.value.enabled
 
-        override suspend fun acquirePayToken(
-            goodsId: String,
-            shopId: String,
-            deviceName: String,
-        ): Result<String> =
+        override suspend fun acquirePayToken(goodsId: String): Result<String> =
             try {
-                Result.success(runAcquisition(goodsId, shopId, deviceName))
+                Result.success(runAcquisition(goodsId))
             } catch (error: CancellationException) {
                 throw error
             } catch (error: IllegalStateException) {
@@ -43,39 +38,17 @@ class XinghuoWasherPayTokenProvider
                 Result.failure(IllegalStateException(error.xinghuoUserMessage()))
             }
 
-        private suspend fun runAcquisition(
-            goodsId: String,
-            shopId: String,
-            deviceName: String,
-        ): String {
+        private suspend fun runAcquisition(goodsId: String): String {
             val machines =
                 authorized { remote.machineList() }
                     .requireData(XinghuoMachineListDto.serializer())
                     .list
-            // 目标机未绑定时以无码形态自动绑定（星火前端同款兜底），
-            // 绑定响应即含新条目 id。
-            val boundId =
-                machines.firstOrNull { item -> item.machineId == goodsId }?.id
-                    ?: authorized {
-                        remote.machineBind(
-                            XinghuoMachineBindRequest(
-                                name =
-                                    deviceName.ifBlank {
-                                        BIND_NAME_FALLBACK +
-                                            goodsId.takeLast(
-                                                4,
-                                            )
-                                    },
-                                machineId = goodsId,
-                                category = CATEGORY_WASHER,
-                                shopId = shopId,
-                                codeType = "",
-                                codeValue = goodsId,
-                            ),
-                        )
-                    }.requireData(XinghuoMachineBoundDto.serializer()).id
+            val machine =
+                machines.firstOrNull { item ->
+                    item.machineId == goodsId && item.codeType == CODE_TYPE_NQT
+                } ?: throw IllegalStateException(UNBOUND_MESSAGE)
             val session =
-                authorized { remote.machineSelect(boundId) }
+                authorized { remote.machineSelect(machine.id) }
                     .requireData(XinghuoMachineSessionDto.serializer())
             return session.token.takeIf { it.isNotBlank() }
                 ?: throw IllegalStateException(SESSION_EMPTY_MESSAGE)
@@ -111,8 +84,8 @@ class XinghuoWasherPayTokenProvider
             )
 
         private companion object {
-            const val BIND_NAME_FALLBACK = "洗衣机"
-            const val CATEGORY_WASHER = "洗衣机"
+            const val CODE_TYPE_NQT = "NQT"
+            const val UNBOUND_MESSAGE = "该设备未在星火助手完成绑定，请先在星火助手绑定后重试"
             const val SESSION_EMPTY_MESSAGE = "获取洗衣会话失败，请重试"
             const val RELAUNCH_FAILED_MESSAGE = "星火助手登录失效，请重新登录"
         }

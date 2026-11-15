@@ -116,12 +116,12 @@ private fun HomePullToRefreshContent(
         ) {
             item { PenguinLifeBalanceCard() }
             item { PenguinLifeWaterCard() }
-            item { PenguinLifeDeviceControlCard() }
             item {
                 com.ryanliu.flash.penguinlife.washer.PenguinLifeWasherCard(
                     onOpenDevice = onOpenWasher,
                 )
             }
+            item { PenguinLifeDeviceControlCard() }
             item { ShowerStatusCard() }
         }
         if (showPullIndicator) {

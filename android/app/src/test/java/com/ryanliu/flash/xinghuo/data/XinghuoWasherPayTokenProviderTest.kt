@@ -50,11 +50,7 @@ internal class XinghuoWasherPayTokenProviderTest {
             enqueueJson(selectJson)
 
             val result =
-                provider.acquirePayToken(
-                    "1101169506",
-                    "200103230",
-                    "南通大学5号机",
-                )
+                provider.acquirePayToken("1101169506")
 
             assertTrue(result.isSuccess)
             assertEquals("session-token", result.getOrNull())
@@ -68,11 +64,7 @@ internal class XinghuoWasherPayTokenProviderTest {
             enqueueJson(selectJson)
 
             val result =
-                provider.acquirePayToken(
-                    "1101169506",
-                    "200103230",
-                    "南通大学5号机",
-                )
+                provider.acquirePayToken("1101169506")
 
             assertTrue(result.isSuccess)
             assertEquals("session-token", result.getOrNull())
@@ -80,23 +72,33 @@ internal class XinghuoWasherPayTokenProviderTest {
         }
 
     @Test
-    fun acquire_unboundTarget_autobindsThenSelects() =
+    fun acquire_unboundTarget_failsWithoutSelect() =
         runTest {
             enqueueJson(machineListJson) // 清单只有 5 号，目标 7 号未绑定
-            enqueueJson("""{"code":0,"msg":"绑定成功","data":{"id":418}}""")
-            enqueueJson(selectJson)
 
-            val result =
-                provider.acquirePayToken(
-                    "1101169508",
-                    "200103230",
-                    "南通大学7号机",
-                )
+            val result = provider.acquirePayToken("1101169508")
 
-            assertTrue(result.isSuccess)
-            assertEquals("session-token", result.getOrNull())
-            val recorded = server.takeRequest()
-            assertEquals("/api/machine/list", recorded.path)
+            assertTrue(result.isFailure)
+            assertEquals(
+                "该设备未在星火助手完成绑定，请先在星火助手绑定后重试",
+                result.exceptionOrNull()?.message,
+            )
+            assertEquals(1, server.requestCount)
+        }
+
+    @Test
+    fun acquire_bindingWithoutNqt_failsWithoutSelect() =
+        runTest {
+            enqueueJson(machineListWithoutNqtJson)
+
+            val result = provider.acquirePayToken("1101169508")
+
+            assertTrue(result.isFailure)
+            assertEquals(
+                "该设备未在星火助手完成绑定，请先在星火助手绑定后重试",
+                result.exceptionOrNull()?.message,
+            )
+            assertEquals(1, server.requestCount)
         }
 
     @Test
@@ -106,12 +108,8 @@ internal class XinghuoWasherPayTokenProviderTest {
                 MockResponse().setResponseCode(500).setBody("""{"code":-1,"msg":"boom"}"""),
             )
             val result =
-                provider.acquirePayToken(
-                    "1101169506",
-                    "200103230",
-                    "南通大学5号机",
-                )
-            assertEquals("网络异常", result.exceptionOrNull()?.message)
+                provider.acquirePayToken("1101169506")
+            assertEquals("网络异常，请稍后重试", result.exceptionOrNull()?.message)
         }
 
     private fun enqueueJson(body: String) {
@@ -123,7 +121,16 @@ internal class XinghuoWasherPayTokenProviderTest {
     private val machineListJson =
         """
         {"code":0,"msg":"ok","data":{"list":[
-            {"id":297,"machine_id":"1101169506","shop_id":"200103230"}
+            {"id":297,"machine_id":"1101169506","shop_id":"200103230",
+            "code_type":"NQT","code_value":"uuid-5"}
+        ]}}
+        """
+
+    private val machineListWithoutNqtJson =
+        """
+        {"code":0,"msg":"ok","data":{"list":[
+            {"id":418,"machine_id":"1101169508","shop_id":"200103230",
+            "code_type":"","code_value":"1101169508"}
         ]}}
         """
 

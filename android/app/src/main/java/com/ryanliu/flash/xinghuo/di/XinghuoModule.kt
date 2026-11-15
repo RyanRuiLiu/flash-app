@@ -137,6 +137,7 @@ internal object XinghuoModule {
                 .readTimeout(COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
                 .writeTimeout(COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
                 .callTimeout(COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .retryOnConnectionFailure(false)
                 .addInterceptor(XinghuoAuthInterceptor(sessionHolder))
         if (BuildConfig.DEBUG) {
             val logging =
@@ -174,7 +175,7 @@ internal object XinghuoModule {
     private const val DATASTORE_FILE_NAME = "xinghuo"
     private const val KEY_ALIAS_XINGHUO = "xinghuo_credentials"
     private const val CONNECT_TIMEOUT_SECONDS = 10L
-    private const val COMMAND_TIMEOUT_SECONDS = 30L
+    private const val COMMAND_TIMEOUT_SECONDS = 10L
 }
 
 /** 星火侧跨模块契约绑定。 */

@@ -21,8 +21,8 @@ data class ShowerApiEnvelope(
     val isOk: Boolean
         get() = status == ShowerApiConfig.STATUS_OK
 
-    /** Snackbar 文案：terminalMessage 归一为单行；为空回落到 fallback。 */
-    fun snackbarText(fallback: String): String =
+    /** Toast 文案：terminalMessage 归一为单行；为空回落到 fallback。 */
+    fun toastText(fallback: String): String =
         normalize(terminalMessage).ifEmpty { normalize(fallback) }
 
     private fun normalize(value: String): String =

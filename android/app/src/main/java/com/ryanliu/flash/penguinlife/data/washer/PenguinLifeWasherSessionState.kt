@@ -62,7 +62,7 @@ sealed interface PenguinLifeWasherSessionState {
         val errorMessage: String? = null,
     ) : PenguinLifeWasherSessionState
 
-    /** 截取模式：星火绑定目标设备并领取支付链会话。 */
+    /** 截取模式：星火选择目标机会话并领取支付链 token。 */
     data class PreparingToken(
         val session: PenguinLifeWasherSession,
     ) : PenguinLifeWasherSessionState
@@ -150,5 +150,5 @@ object PenguinLifeWasherSessionCopy {
     const val WASHER_STARTED = "洗衣机已启动，可返回主页查看状态"
     const val WASHER_DONE = "本次洗衣已完成"
     const val WASHER_FAULT = "设备异常"
-    const val MISSING_IMEI = "缺少设备 IMEI"
+    const val MISSING_IMEI = "无法获取设备编号"
 }

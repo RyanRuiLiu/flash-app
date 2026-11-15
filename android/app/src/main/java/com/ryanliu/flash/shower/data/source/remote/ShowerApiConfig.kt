@@ -65,5 +65,5 @@ internal object ShowerApiConfig {
     const val STATUS_OK = "ok"
 
     /** 无响应体可解析时的失败 Toast 文案。 */
-    const val NETWORK_FAILURE_MESSAGE = "网络异常"
+    const val NETWORK_FAILURE_MESSAGE = "网络异常，请稍后重试"
 }

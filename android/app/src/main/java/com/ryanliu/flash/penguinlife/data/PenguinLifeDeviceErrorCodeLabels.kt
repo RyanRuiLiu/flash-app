@@ -25,7 +25,7 @@ internal enum class PenguinLifeDeviceErrorCodeClass(
     /** 软占用：可能他人在用，也可能自己未结束的会话（由 water/sync 区分）。 */
     IN_USE(LABEL_IN_USE, "设备工作中，请更换设备使用"),
     RESERVED(LABEL_RESERVED, "设备被预约，请更换设备使用"),
-    TIMEOUT(LABEL_TIMEOUT, "连接超时了"),
+    TIMEOUT(LABEL_TIMEOUT, "设备连接超时，请重试"),
     UNBOUND(LABEL_UNBOUND, "设备未绑定，请联系商家绑定后再使用"),
     DISABLED(LABEL_DISABLED, "设备已停用，请联系商家处理"),
     OFFLINE(

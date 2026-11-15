@@ -7,4 +7,4 @@ internal fun Throwable.xinghuoUserMessage(): String =
         else -> NETWORK_FAILURE_MESSAGE
     }
 
-private const val NETWORK_FAILURE_MESSAGE = "网络异常"
+private const val NETWORK_FAILURE_MESSAGE = "网络异常，请稍后重试"

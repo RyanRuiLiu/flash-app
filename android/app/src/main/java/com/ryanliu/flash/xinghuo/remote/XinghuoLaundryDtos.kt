@@ -9,6 +9,7 @@ data class XinghuoMachineItemDto(
     val id: Long,
     @SerialName("machine_id") val machineId: String = "",
     @SerialName("shop_id") val shopId: String = "",
+    @SerialName("code_type") val codeType: String = "",
 )
 
 /** `machine/list` 成功信封 `data`。 */
@@ -31,21 +32,4 @@ data class XinghuoMachineSessionDto(
     @SerialName("shop_id") val shopId: String = "",
     val token: String = "",
     @SerialName("qr_upload_id") val qrUploadId: Long = 0,
-)
-
-/** `machine/bind` 请求体：无码形态 code_value 填 machine_id（星火前端同款兜底）。 */
-@Serializable
-data class XinghuoMachineBindRequest(
-    val name: String,
-    @SerialName("machine_id") val machineId: String,
-    val category: String,
-    @SerialName("shop_id") val shopId: String,
-    @SerialName("code_type") val codeType: String,
-    @SerialName("code_value") val codeValue: String,
-)
-
-/** `machine/bind` 成功信封 `data`：新绑定条目 id。 */
-@Serializable
-data class XinghuoMachineBoundDto(
-    val id: Long,
 )

@@ -103,7 +103,7 @@ internal class PenguinLifeDispenseAdmissionTest {
                 detail(payment = "pre") to "该设备不支持后付开阀",
                 detail(orgId = null) to "无法获取店铺信息，暂不能开阀",
                 detail(imei = "") to "无法获取设备编号，暂不能开阀",
-                detail(shopId = null) to "无法获取店铺 ID，暂不能开阀",
+                detail(shopId = null) to "无法获取店铺编号，暂不能开阀",
             )
         cases.forEach { (snapshot, message) ->
             val result = validateAfterPaymentIdentity(snapshot)
@@ -141,7 +141,7 @@ internal class PenguinLifeDispenseAdmissionTest {
             penguinLifeDeviceGoodsUserMessage(deviceErrorCode = "4204", deviceErrorMsg = "原文"),
         )
         assertEquals(
-            "连接超时了",
+            "设备连接超时，请重试",
             penguinLifeDeviceGoodsUserMessage(deviceErrorCode = "-100", deviceErrorMsg = null),
         )
         assertEquals(

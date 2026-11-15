@@ -76,7 +76,7 @@ class PenguinLifeWasherCardStateTest {
 
         assertEquals("空闲", state.valueText)
         assertEquals(
-            PenguinLifeWasherCardAction.Message("缺少设备 IMEI"),
+            PenguinLifeWasherCardAction.Message("无法获取设备编号"),
             state.action,
         )
     }

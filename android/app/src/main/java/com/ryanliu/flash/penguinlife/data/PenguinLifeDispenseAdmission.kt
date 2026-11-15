@@ -174,7 +174,7 @@ internal fun blockFreshIfSoftInUse(
 private const val VALIDATION_PAYMENT_NOT_AFTER = "该设备不支持后付开阀"
 private const val VALIDATION_MISSING_ORG_ID = "无法获取店铺信息，暂不能开阀"
 private const val VALIDATION_MISSING_IMEI = "无法获取设备编号，暂不能开阀"
-private const val VALIDATION_MISSING_SHOP_ID = "无法获取店铺 ID，暂不能开阀"
+private const val VALIDATION_MISSING_SHOP_ID = "无法获取店铺编号，暂不能开阀"
 
 private const val UNSUPPORTED_DEVICE_TYPE = "暂不支持该设备类型"
 
