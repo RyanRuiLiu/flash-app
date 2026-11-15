@@ -53,12 +53,13 @@ import com.ryanliu.flash.penguinlife.data.LABEL_RESERVED
 import com.ryanliu.flash.penguinlife.data.penguinLifeDeviceStatusLabel
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherAttachItem
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherSku
+import com.ryanliu.flash.ui.component.FlashToastEffect
 import com.ryanliu.flash.ui.theme.Tokens
 import com.ryanliu.flash.ui.theme.flashSwitchColors
 
 private const val PAGE_TITLE = "洗衣机"
 
-/** 洗衣机选程序页：设备、待支付订单、洗衣类型、附加商品分区与底部主按钮。 */
+/** 洗衣机选程序页：设备、洗衣类型、附加商品分区与底部主按钮。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PenguinLifeWasherScreen(
@@ -70,6 +71,7 @@ internal fun PenguinLifeWasherScreen(
 ) {
     val activity = LocalActivity.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    FlashToastEffect(messages = viewModel.messages)
     LaunchedEffect(goodsId) {
         viewModel.start(goodsId, deviceName)
     }
@@ -251,12 +253,6 @@ private fun WasherDeviceSection(uiState: PenguinLifeWasherUiState) {
                 )
             },
         )
-        uiState.statusMessage?.let { message ->
-            WasherMessageRow(text = message, isError = false)
-        }
-        uiState.errorMessage?.let { message ->
-            WasherMessageRow(text = message, isError = true)
-        }
     }
 }
 
@@ -284,27 +280,6 @@ private fun Section(
             ),
     )
     content()
-}
-
-@Composable
-private fun WasherMessageRow(
-    text: String,
-    isError: Boolean,
-) {
-    ListItem(
-        headlineContent = {
-            Text(
-                text = text,
-                style = MaterialTheme.typography.bodySmall,
-                color =
-                    if (isError) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-            )
-        },
-    )
 }
 
 @Composable

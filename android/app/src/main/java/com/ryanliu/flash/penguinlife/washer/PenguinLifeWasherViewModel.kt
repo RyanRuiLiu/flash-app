@@ -5,9 +5,15 @@ import androidx.lifecycle.viewModelScope
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherSessionCoordinator
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 
 /** 洗衣机选程序 ViewModel；协调器管状态，页面只做映射与动作转发。 */
@@ -18,6 +24,20 @@ internal class PenguinLifeWasherViewModel
         private val coordinator: PenguinLifeWasherSessionCoordinator,
     ) : ViewModel() {
         private var startedGoodsId: String? = null
+
+        private val _messages = MutableSharedFlow<String>(extraBufferCapacity = MESSAGE_BUFFER)
+
+        /** 一次性操作反馈（Toast 通道，不回放）。 */
+        val messages: SharedFlow<String> = _messages.asSharedFlow()
+
+        init {
+            coordinator.state
+                .map { state -> state.penguinLifeWasherFeedback() }
+                .distinctUntilChanged()
+                .onEach { feedback ->
+                    feedback?.let { message -> _messages.tryEmit(message) }
+                }.launchIn(viewModelScope)
+        }
 
         /** 页面状态。 */
         val uiState: StateFlow<PenguinLifeWasherUiState> =
@@ -85,5 +105,6 @@ internal class PenguinLifeWasherViewModel
 
         private companion object {
             const val WHILE_SUBSCRIBED_MS = 5_000L
+            const val MESSAGE_BUFFER = 8
         }
     }

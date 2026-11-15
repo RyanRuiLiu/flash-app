@@ -58,7 +58,6 @@ internal data class PenguinLifeWasherUiState(
     val isPreviewing: Boolean = false,
     val errorMessage: String? = null,
     val busyLabel: String? = null,
-    val statusMessage: String? = null,
     val canSubmit: Boolean = false,
     val canRetryPay: Boolean = false,
 )
@@ -204,7 +203,6 @@ internal fun PenguinLifeWasherSessionState.toWasherUiState(): PenguinLifeWasherU
                 selectedSkuId = session.selectedSkuId,
                 selectedAttachSkuIds = session.selectedAttachSkuIds,
                 estimatedPrice = session.estimatedPrice,
-                statusMessage = message ?: PenguinLifeWasherSessionCopy.WASHER_STARTED,
             )
         }
 
@@ -216,7 +214,6 @@ internal fun PenguinLifeWasherSessionState.toWasherUiState(): PenguinLifeWasherU
                 device = session.device,
                 skus = session.skus,
                 attachItems = session.attachItems,
-                statusMessage = PenguinLifeWasherSessionCopy.WASHER_DONE,
             )
         }
 
@@ -231,9 +228,30 @@ internal fun PenguinLifeWasherSessionState.toWasherUiState(): PenguinLifeWasherU
                 selectedSkuId = session?.selectedSkuId,
                 selectedAttachSkuIds = session?.selectedAttachSkuIds.orEmpty(),
                 estimatedPrice = session?.estimatedPrice,
-                errorMessage = message,
+                // 有设备内容（表单可见）的失败走 Toast 反馈；仅整页无内容时在页面显示。
+                errorMessage = if (session?.device == null) message else null,
                 canRetryPay = canRetryPay,
             )
+        }
+    }
+
+/** 状态机 message → 一次性操作反馈（Toast 通道）；页面级失败（无设备内容）返回 null。 */
+internal fun PenguinLifeWasherSessionState.penguinLifeWasherFeedback(): String? =
+    when (this) {
+        is PenguinLifeWasherSessionState.Failed -> {
+            if (session?.device == null) null else message
+        }
+
+        is PenguinLifeWasherSessionState.Running -> {
+            message ?: PenguinLifeWasherSessionCopy.WASHER_STARTED
+        }
+
+        is PenguinLifeWasherSessionState.Completed -> {
+            PenguinLifeWasherSessionCopy.WASHER_DONE
+        }
+
+        else -> {
+            null
         }
     }
 
