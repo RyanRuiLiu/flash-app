@@ -11,10 +11,10 @@
 | `gradlew ktlintFormat` | 格式自动修复 |
 
 - 签名材料：`android/keystore.properties` + `android/release.jks`（本机文件，绝不入库）
-- 每次代码变更：构建门禁通过后提交，并自动安装到调试设备（用户已授权）：
+- 每次代码变更：构建门禁通过后提交，并自动安装到调试设备（用户已授权）。调试构建（`com.ryanliu.flash.debug`，含 Timber 日志与 HTTP 日志）为装机默认变体，用于真机验证与 logcat 追溯：
 
 ```powershell
-adb -s 192.168.1.3:40721 install -r app/build/outputs/apk/release/app-release.apk
+adb -s <设备序列号> install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 ## 代码风格与结构

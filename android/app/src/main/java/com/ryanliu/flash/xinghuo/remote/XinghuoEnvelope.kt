@@ -24,9 +24,7 @@ data class XinghuoEnvelope(
             throw IllegalStateException(msg.orEmpty().ifEmpty { FAILURE_MESSAGE })
         }
     }
-
-    private companion object {
-        const val CODE_OK = 0
-        const val FAILURE_MESSAGE = "操作失败"
-    }
 }
+
+private const val CODE_OK = 0
+private const val FAILURE_MESSAGE = "操作失败"
