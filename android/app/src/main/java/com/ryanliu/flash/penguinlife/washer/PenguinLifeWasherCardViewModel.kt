@@ -172,7 +172,7 @@ internal class PenguinLifeWasherCardViewModel
         }
 
         private companion object {
-            const val PAGE_SIZE = "10"
+            const val PAGE_SIZE = "30"
             const val STATUS_PAID_QUERY = "500"
             const val DISPLAY_TAG_WASH_AND_DRY = "001"
         }

@@ -164,6 +164,6 @@ internal class PenguinLifeWasherViewModel
             const val WHILE_SUBSCRIBED_MS = 5_000L
             const val STATUS_PENDING_QUERY = "100"
             const val DISPLAY_TAG_WASH_AND_DRY = "001"
-            const val PAGE_SIZE = "10"
+            const val PAGE_SIZE = "30"
         }
     }
