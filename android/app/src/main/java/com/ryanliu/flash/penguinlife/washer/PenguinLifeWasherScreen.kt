@@ -33,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
@@ -50,6 +51,9 @@ import com.ryanliu.flash.ui.component.FlashToastEffect
 import com.ryanliu.flash.ui.theme.Tokens
 
 private const val PAGE_TITLE = "洗衣机"
+
+/** 忙碌相位禁用行的内容透明度；取 Material 3 官方 disabled 状态规范值（内容 38% 不透明度，m3.material.io State layers）。 */
+private const val DISABLED_ROW_ALPHA = 0.38f
 
 /** 洗衣机选程序页：设备、洗衣类型、附加商品分区与底部主按钮。 */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -323,7 +327,8 @@ private fun WasherSkuRow(
                 .defaultMinSize(minHeight = Tokens.ListRowMinHeight)
                 .semantics { this.selected = selected }
                 .clickable(enabled = enabled && sku.scanAvailable, onClick = onSelect)
-                .padding(horizontal = Tokens.SpacingLarge),
+                .padding(horizontal = Tokens.SpacingLarge)
+                .alpha(if (enabled) 1f else DISABLED_ROW_ALPHA),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -380,7 +385,8 @@ private fun WasherAttachSection(
                                     selected?.skuId ?: onePortion.skuId,
                                 ),
                             )
-                        }.padding(horizontal = Tokens.SpacingLarge),
+                        }.padding(horizontal = Tokens.SpacingLarge)
+                        .alpha(if (enabled) 1f else DISABLED_ROW_ALPHA),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
