@@ -15,4 +15,17 @@ interface XinghuoApiService {
     suspend fun login(
         @retrofit2.http.Body request: XinghuoLoginRequest,
     ): XinghuoEnvelope
+
+    @retrofit2.http.GET(XinghuoApiConfig.PATH_MACHINE_LIST)
+    suspend fun machineList(): XinghuoEnvelope
+
+    @retrofit2.http.POST(XinghuoApiConfig.PATH_MACHINE_SELECT)
+    suspend fun machineSelect(
+        @retrofit2.http.Body request: XinghuoMachineSelectRequest,
+    ): XinghuoEnvelope
+
+    @retrofit2.http.POST(XinghuoApiConfig.PATH_ORDER_PREVIEW)
+    suspend fun orderPreview(
+        @retrofit2.http.Body request: XinghuoOrderPreviewRequest,
+    ): XinghuoEnvelope
 }

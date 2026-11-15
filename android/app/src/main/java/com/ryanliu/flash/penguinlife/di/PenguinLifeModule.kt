@@ -285,6 +285,18 @@ internal object PenguinLifeDataModule {
 
     @Provides
     @Singleton
+    fun provideWasherInterceptionStore(
+        @PenguinLifeDataStore dataStore:
+            androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>,
+        @PenguinLifeSecretCipher secretCipher: FlashSecretCipher,
+    ): com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherInterceptionStore =
+        com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherInterceptionStore(
+            dataStore = dataStore,
+            secretCipher = secretCipher,
+        )
+
+    @Provides
+    @Singleton
     fun provideWasherOrderRepository(
         remote: PenguinLifeRemoteDataSource,
     ): com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherOrderRepository =

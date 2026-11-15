@@ -116,10 +116,59 @@ internal class PenguinLifeAuthInterceptorTest {
         assertEquals(FIXED_TIMESTAMP, recorded.getHeader("orderRiskTimestamp"))
     }
 
+    @Test
+    fun intercept_tokenOverrideTag_usesOverrideForAuthorizationAndSigns() {
+        server.enqueue(MockResponse().setBody("{}"))
+        val request =
+            Request
+                .Builder()
+                .url(server.url("/trade/preview/v4"))
+                .tag(PenguinLifeTokenOverride::class.java, PenguinLifeTokenOverride(OVERRIDE_TOKEN))
+                .build()
+        client.newCall(request).execute().use {}
+        val recorded = server.takeRequest()
+        assertEquals(OVERRIDE_TOKEN, recorded.getHeader("Authorization"))
+        val expectedSign =
+            signCalculator.sign(
+                "/trade/preview/v4",
+                token = OVERRIDE_TOKEN,
+                timestamp = FIXED_TIMESTAMP,
+            )
+        assertEquals(expectedSign, recorded.getHeader("sign"))
+    }
+
+    @Test
+    fun intercept_tokenOverrideTag_withRiskSignsOverrideToken() {
+        server.enqueue(MockResponse().setBody("{}"))
+        val request =
+            Request
+                .Builder()
+                .url(server.url("/trade/create"))
+                .tag(PenguinLifeTokenOverride::class.java, PenguinLifeTokenOverride(OVERRIDE_TOKEN))
+                .tag(
+                    PenguinLifeOrderRisk::class.java,
+                    PenguinLifeOrderRisk(imei = RISK_IMEI, lat = RISK_LAT, lng = RISK_LNG),
+                ).build()
+        client.newCall(request).execute().use {}
+        val recorded = server.takeRequest()
+        assertEquals(OVERRIDE_TOKEN, recorded.getHeader("Authorization"))
+        val expectedRiskSign =
+            signCalculator.orderRiskSign(
+                token = OVERRIDE_TOKEN,
+                timestamp = FIXED_TIMESTAMP,
+                imei = RISK_IMEI,
+                lat = RISK_LAT,
+                lng = RISK_LNG,
+                encodedPath = "/trade/create",
+            )
+        assertEquals(expectedRiskSign, recorded.getHeader("orderRiskSign"))
+    }
+
     private companion object {
         const val TEST_SECRET = "test-secret-not-production"
         const val FIXED_TIMESTAMP = "1700000000000"
         const val TOKEN = "abc-token"
+        const val OVERRIDE_TOKEN = "pool-session-token"
         const val TEST_PHONE_BRAND = "unit-test"
         const val RISK_IMEI = "862270066969169"
         const val RISK_LAT = "31.973454"

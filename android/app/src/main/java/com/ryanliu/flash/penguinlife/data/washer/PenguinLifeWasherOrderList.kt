@@ -95,6 +95,24 @@ internal fun PenguinLifeWasherOrderListItem.toWasherRunningOrder(
     )
 }
 
+/** 从订单详情快照映射正在使用的洗衣机订单（截取单登记路径）；状态不是使用中时返回 null。 */
+internal fun PenguinLifeWasherOrderSnapshot.toWasherRunningOrder(
+    goodsId: String,
+): PenguinLifeWasherRunningOrder? {
+    if (orderStatus != PenguinLifeWasherOrderStatus.RUNNING) {
+        return null
+    }
+    return PenguinLifeWasherRunningOrder(
+        goodsId = goodsId,
+        orderNo = orderNo,
+        orderId = orderId,
+        completeTimeEpochMs = penguinLifeWasherParseCompleteTime(completeTime),
+        machineFunctionName = machineFunctionName,
+        markMinutes = markMinutes,
+        payPrice = payPrice,
+    )
+}
+
 /** 用 `order/detail` 的真实完成时间（机器回报，可能长于标记时长）补齐倒计时；失败保持 null，卡片回退「使用中」。 */
 internal suspend fun PenguinLifeWasherRunningOrder.withServerCompleteTime(
     fetchDetail: suspend (String) -> Result<PenguinLifeWasherOrderSnapshot>,

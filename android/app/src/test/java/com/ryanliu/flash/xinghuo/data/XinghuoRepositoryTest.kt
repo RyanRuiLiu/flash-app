@@ -53,6 +53,7 @@ internal class XinghuoRepositoryTest {
                         secretCipher = FakeXinghuoSecretCipher(),
                     ),
                 remote = buildRemote(),
+                sessionHolder = sessionHolder,
             )
     }
 

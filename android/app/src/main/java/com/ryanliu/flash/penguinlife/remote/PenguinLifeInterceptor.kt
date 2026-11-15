@@ -2,6 +2,7 @@ package com.ryanliu.flash.penguinlife.remote
 
 import com.ryanliu.flash.penguinlife.core.PenguinLifeSessionHolder
 import okhttp3.Interceptor
+import okhttp3.Request
 import okhttp3.Response
 import timber.log.Timber
 
@@ -18,7 +19,9 @@ data class PenguinLifeOrderRisk(
 /**
  * 为每个请求附加官方 App 鉴权头并计算 sign；不修改请求 body。
  *
- * 无 token 时不设置 Authorization；有 token 时 Authorization 与 sign 明文 token 一致。
+ * 请求 tag 携带 [PenguinLifeTokenOverride] 时（洗衣机截取模式支付链）以覆盖 token
+ * 计算 sign 与 Authorization；否则使用会话 Holder（无 token 时不设置 Authorization），
+ * Authorization 与 sign/orderRiskSign 明文 token 保持一致。
  */
 internal class PenguinLifeAuthInterceptor(
     private val sessionHolder: PenguinLifeSessionHolder,
@@ -28,13 +31,24 @@ internal class PenguinLifeAuthInterceptor(
 ) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val original = chain.request()
+        val override = original.tag(PenguinLifeTokenOverride::class.java)
+        if (override != null) {
+            return proceed(chain, original, override.token)
+        }
         // OkHttp 工作线程等待磁盘水合：主线程不再为会话装载阻塞；超时按当前内存会话继续。
         val hydrated = sessionHolder.awaitHydration(HYDRATION_WAIT_TIMEOUT_MS)
         if (!hydrated) {
             Timber.w("会话水合等待超时，本次请求按当前内存会话发出")
         }
+        return proceed(chain, original, sessionHolder.session.token)
+    }
+
+    private fun proceed(
+        chain: Interceptor.Chain,
+        original: Request,
+        token: String,
+    ): Response {
         val timestamp = clock().toString()
-        val token = sessionHolder.session.token
         val sign =
             signCalculator.sign(
                 encodedPath = original.url.encodedPath,

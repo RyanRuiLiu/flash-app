@@ -9,8 +9,9 @@ import retrofit2.HttpException
 /**
  * 胖乖生活远端数据源：Retrofit 端点薄封装。
  *
- * 统一职责：body token 自动附加（调用方已传不覆盖）与传输错误包装（所有非取消
- * 异常 → [Result.failure]，含 Retrofit 对非 2xx 的 HttpException 与解析异常）。
+ * 统一职责：body token 自动附加（调用方已传不覆盖；支付链截取模式经 tokenOverride
+ * 覆盖）与传输错误包装（所有非取消异常 → [Result.failure]，含 Retrofit 对非 2xx 的
+ * HttpException 与解析异常）。
  */
 @Suppress("TooManyFunctions")
 class PenguinLifeRemoteDataSource(
@@ -35,8 +36,11 @@ class PenguinLifeRemoteDataSource(
     suspend fun orderList(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
         call { api.orderList(withToken(fields)) }
 
-    suspend fun orderDetail(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
-        call { api.orderDetail(withToken(fields)) }
+    suspend fun orderDetail(
+        fields: Map<String, String>,
+        tokenOverride: PenguinLifeTokenOverride? = null,
+    ): Result<PenguinLifeApiEnvelope> =
+        call { api.orderDetail(withToken(fields, tokenOverride), tokenOverride) }
 
     suspend fun goodsNormalDetails(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
         call { api.goodsNormalDetails(withToken(fields)) }
@@ -83,41 +87,70 @@ class PenguinLifeRemoteDataSource(
     suspend fun goodsAttachListV3(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
         call { api.goodsAttachListV3(withToken(fields)) }
 
-    suspend fun tradePreviewV4(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
-        call { api.tradePreviewV4(withToken(fields)) }
+    suspend fun tradePreviewV4(
+        fields: Map<String, String>,
+        tokenOverride: PenguinLifeTokenOverride? = null,
+    ): Result<PenguinLifeApiEnvelope> =
+        call { api.tradePreviewV4(withToken(fields, tokenOverride), tokenOverride) }
 
     suspend fun tradeCreate(
         fields: Map<String, String>,
         risk: PenguinLifeOrderRisk,
-    ): Result<PenguinLifeApiEnvelope> = call { api.tradeCreate(withToken(fields), risk) }
+        tokenOverride: PenguinLifeTokenOverride? = null,
+    ): Result<PenguinLifeApiEnvelope> =
+        call { api.tradeCreate(withToken(fields, tokenOverride), risk, tokenOverride) }
 
-    suspend fun payChannelPrePay(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
-        call { api.payChannelPrePay(withToken(fields)) }
+    suspend fun payChannelPrePay(
+        fields: Map<String, String>,
+        tokenOverride: PenguinLifeTokenOverride? = null,
+    ): Result<PenguinLifeApiEnvelope> =
+        call { api.payChannelPrePay(withToken(fields, tokenOverride), tokenOverride) }
 
-    suspend fun payChannelAgainPay(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
-        call { api.payChannelAgainPay(withToken(fields)) }
+    suspend fun payChannelAgainPay(
+        fields: Map<String, String>,
+        tokenOverride: PenguinLifeTokenOverride? = null,
+    ): Result<PenguinLifeApiEnvelope> =
+        call { api.payChannelAgainPay(withToken(fields, tokenOverride), tokenOverride) }
 
-    suspend fun payUnifyPrepay(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
-        call { api.payUnifyPrepay(withToken(fields)) }
+    suspend fun payUnifyPrepay(
+        fields: Map<String, String>,
+        tokenOverride: PenguinLifeTokenOverride? = null,
+    ): Result<PenguinLifeApiEnvelope> =
+        call { api.payUnifyPrepay(withToken(fields, tokenOverride), tokenOverride) }
 
-    suspend fun orderPayStatus(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
-        call { api.orderPayStatus(withToken(fields)) }
+    suspend fun orderPayStatus(
+        fields: Map<String, String>,
+        tokenOverride: PenguinLifeTokenOverride? = null,
+    ): Result<PenguinLifeApiEnvelope> =
+        call { api.orderPayStatus(withToken(fields, tokenOverride), tokenOverride) }
 
-    suspend fun machineSync(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
-        call { api.machineSync(withToken(fields)) }
+    suspend fun machineSync(
+        fields: Map<String, String>,
+        tokenOverride: PenguinLifeTokenOverride? = null,
+    ): Result<PenguinLifeApiEnvelope> =
+        call { api.machineSync(withToken(fields, tokenOverride), tokenOverride) }
 
-    suspend fun machineDeviceIsStart(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
-        call { api.machineDeviceIsStart(withToken(fields)) }
+    suspend fun machineDeviceIsStart(
+        fields: Map<String, String>,
+        tokenOverride: PenguinLifeTokenOverride? = null,
+    ): Result<PenguinLifeApiEnvelope> =
+        call { api.machineDeviceIsStart(withToken(fields, tokenOverride), tokenOverride) }
 
-    suspend fun tradeCombineDetail(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
-        call { api.tradeCombineDetail(withToken(fields)) }
+    suspend fun tradeCombineDetail(
+        fields: Map<String, String>,
+        tokenOverride: PenguinLifeTokenOverride? = null,
+    ): Result<PenguinLifeApiEnvelope> =
+        call { api.tradeCombineDetail(withToken(fields, tokenOverride), tokenOverride) }
 
     suspend fun tradeCheckDeviceStatus(
         fields: Map<String, String>,
     ): Result<PenguinLifeApiEnvelope> = call { api.tradeCheckDeviceStatus(withToken(fields)) }
 
-    suspend fun tradeDeviceFindFault(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
-        call { api.tradeDeviceFindFault(withToken(fields)) }
+    suspend fun tradeDeviceFindFault(
+        fields: Map<String, String>,
+        tokenOverride: PenguinLifeTokenOverride? = null,
+    ): Result<PenguinLifeApiEnvelope> =
+        call { api.tradeDeviceFindFault(withToken(fields, tokenOverride), tokenOverride) }
 
     private suspend fun call(
         block: suspend () -> PenguinLifeApiEnvelope,
@@ -138,8 +171,11 @@ class PenguinLifeRemoteDataSource(
             Result.failure(error)
         }
 
-    private fun withToken(fields: Map<String, String>): Map<String, String> {
-        val token = sessionHolder.session.token
+    private fun withToken(
+        fields: Map<String, String>,
+        tokenOverride: PenguinLifeTokenOverride? = null,
+    ): Map<String, String> {
+        val token = tokenOverride?.token ?: sessionHolder.session.token
         return if (token.isNotBlank() && PenguinLifeApiConfig.HEADER_TOKEN !in fields) {
             fields + (PenguinLifeApiConfig.HEADER_TOKEN to token)
         } else {

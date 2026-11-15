@@ -20,7 +20,7 @@ adb -s <设备序列号> install -r app/build/outputs/apk/debug/app-debug.apk
 ## 代码风格与结构
 
 - 单模块 `:app`，分层架构（UI 层 → 数据层），无 domain 层
-- 包按数据源划分：`home/`、`settings/`、`penguinlife/`、`shower/`，新增后台即新增包；`core/security/` 为跨数据源共享加解密；`ui/` 与 `navigation/` 为壳层公共部分
+- 包按数据源划分：`home/`、`settings/`、`penguinlife/`、`shower/`、`xinghuo/`，新增后台即新增包；`core/security/` 为跨数据源共享加解密，`core/washerpay/` 为跨模块契约接口（洗衣机支付链 token 提供）；`ui/` 与 `navigation/` 为壳层公共部分
 - 分层规则由 Konsist 测试固化（`app/src/test/.../ArchitectureTest.kt`），新增依赖前先跑 `gradlew build` 验证
 - 依赖注入 Hilt；导航 Navigation Compose 类型安全路由；UI 为 Material 3，静态默认配色跟随系统深浅色
 - 转场期间导航与弹栈操作经 RESUMED 守卫阻断（防出屏页残留交互清空内容树）

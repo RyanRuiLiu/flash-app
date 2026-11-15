@@ -10,6 +10,7 @@ import com.ryanliu.flash.xinghuo.data.XinghuoSettingsState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import timber.log.Timber
 
@@ -67,6 +68,18 @@ class XinghuoLocalDataSource(
     suspend fun clearAuth() {
         saveLogin(XinghuoSession(), password = "")
     }
+
+    /** 已存登录凭据（解密后）；未配置或损坏返回 null，供会话失效自动重登。 */
+    suspend fun storedCredentials(): Pair<String, String>? =
+        dataStore.data.first().let { stored ->
+            val account = decodeField(stored[XinghuoPreferenceKeys.ACCOUNT])
+            val password = decodeField(stored[XinghuoPreferenceKeys.PASSWORD])
+            if (account.isNullOrBlank() || password.isNullOrBlank()) {
+                null
+            } else {
+                account to password
+            }
+        }
 
     private fun publish(
         enabled: Boolean,

@@ -18,4 +18,7 @@ interface XinghuoRepository {
 
     /** 退出登录：清除本地登录信息；服务端无注销接口，token 不作废。 */
     suspend fun logout()
+
+    /** 确保可用会话 token：有则复用；无凭据报未登录；有凭据自动重登。失败 message 为用户文案。 */
+    suspend fun ensureSessionToken(): Result<String>
 }

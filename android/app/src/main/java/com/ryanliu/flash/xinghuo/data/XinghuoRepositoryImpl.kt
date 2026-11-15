@@ -1,6 +1,7 @@
 package com.ryanliu.flash.xinghuo.data
 
 import com.ryanliu.flash.xinghuo.core.XinghuoSession
+import com.ryanliu.flash.xinghuo.core.XinghuoSessionHolder
 import com.ryanliu.flash.xinghuo.data.source.local.XinghuoLocalDataSource
 import com.ryanliu.flash.xinghuo.remote.XinghuoApiConfig
 import com.ryanliu.flash.xinghuo.remote.XinghuoEnvelope
@@ -18,6 +19,7 @@ class XinghuoRepositoryImpl
     constructor(
         private val local: XinghuoLocalDataSource,
         private val remote: XinghuoRemoteDataSource,
+        private val sessionHolder: XinghuoSessionHolder,
     ) : XinghuoRepository {
         override val settings: StateFlow<XinghuoSettingsState> = local.settings
 
@@ -49,6 +51,15 @@ class XinghuoRepositoryImpl
             local.clearAuth()
         }
 
+        override suspend fun ensureSessionToken(): Result<String> =
+            sessionHolder.session.token
+                .takeIf { it.isNotBlank() }
+                ?.let { Result.success(it) }
+                ?: local.storedCredentials()?.let { (account, password) ->
+                    login(account, password).map { sessionHolder.session.token }
+                }
+                ?: Result.failure(IllegalStateException(NOT_LOGGED_IN_MESSAGE))
+
         private fun XinghuoEnvelope.decodeToken(): String =
             (data as? JsonObject)?.get(XinghuoApiConfig.FIELD_TOKEN)?.asStringOrNull().orEmpty()
     }
@@ -58,3 +69,4 @@ private fun kotlinx.serialization.json.JsonElement?.asStringOrNull(): String? =
     (this as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content
 
 private const val LOGIN_NO_TOKEN_MESSAGE = "登录失败，请重试"
+private const val NOT_LOGGED_IN_MESSAGE = "星火助手未登录"

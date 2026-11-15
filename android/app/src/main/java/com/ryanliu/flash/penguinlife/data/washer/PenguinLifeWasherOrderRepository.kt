@@ -5,10 +5,16 @@ import com.ryanliu.flash.penguinlife.data.PenguinLifeShopOutlineSnapshot
 /** 洗衣机订单命令；MUST NOT 做展示用 Flow 缓存。 */
 @Suppress("TooManyFunctions")
 internal interface PenguinLifeWasherOrderRepository {
+    /**
+     * 价格测算；`payToken` 非空时（截取模式）支付链会话 token 覆盖本人会话，
+     * `promotionsJson` 为显式选中项（重算），缺省空数组（自动选优）。
+     */
     suspend fun preview(
         itemsJson: String,
-        isAutoSelectPromotion: String,
+        promotionsJson: String = "[]",
+        isAutoSelectPromotion: String = "1",
         forbiddenPromotionsJson: String,
+        payToken: String? = null,
     ): Result<PenguinLifeWasherPreview>
 
     suspend fun fetchPayChannels(
@@ -17,11 +23,13 @@ internal interface PenguinLifeWasherOrderRepository {
         payPrice: String,
         orgId: String,
         combineOrderStatus: Boolean,
+        payToken: String? = null,
     ): Result<List<PenguinLifeWasherPayChannel>>
 
     suspend fun fetchAgainPayChannels(
         orderNo: String,
         shopId: String,
+        payToken: String? = null,
     ): Result<List<PenguinLifeWasherPayChannel>>
 
     suspend fun checkDevice(goodsId: String): Result<PenguinLifeWasherHealth>
@@ -40,22 +48,31 @@ internal interface PenguinLifeWasherOrderRepository {
         lng: String,
         itemsJson: String,
         promotionsJson: String,
+        payToken: String? = null,
     ): Result<PenguinLifeWasherCreatedOrder>
 
     suspend fun prepay(
         orderNo: String,
         payType: String = "13",
         againFlag: String = "1",
+        payToken: String? = null,
     ): Result<PenguinLifeWasherPrePay>
 
     suspend fun payStatus(
         orderNo: String,
         payType: String = "13",
+        payToken: String? = null,
     ): Result<Boolean>
 
-    suspend fun deviceIsStart(orderNo: String): Result<Boolean>
+    suspend fun deviceIsStart(
+        orderNo: String,
+        payToken: String? = null,
+    ): Result<Boolean>
 
-    suspend fun fetchOrderDetail(orderId: String): Result<PenguinLifeWasherOrderSnapshot>
+    suspend fun fetchOrderDetail(
+        orderId: String,
+        payToken: String? = null,
+    ): Result<PenguinLifeWasherOrderSnapshot>
 
     /** `order/list` 第 1 页（状态码 500 查询域）条目；洗衣机卡设备状态查询。 */
     suspend fun fetchWasherStatusOrders(
@@ -68,7 +85,10 @@ internal interface PenguinLifeWasherOrderRepository {
         goodsId: String,
     ): Result<PenguinLifeShopOutlineSnapshot>
 
-    suspend fun fetchCombineDetail(combineNo: String): Result<PenguinLifeWasherCombineDetail>
+    suspend fun fetchCombineDetail(
+        combineNo: String,
+        payToken: String? = null,
+    ): Result<PenguinLifeWasherCombineDetail>
 
     suspend fun fetchFaultSolution(orderNo: String): String?
 }

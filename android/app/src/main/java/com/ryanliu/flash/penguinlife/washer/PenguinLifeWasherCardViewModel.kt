@@ -6,6 +6,7 @@ import com.ryanliu.flash.penguinlife.data.PenguinLifeDeviceRepository
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWasherStatusEntry
 import com.ryanliu.flash.penguinlife.data.toWasherStatusEntry
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherDevices
+import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherInterceptionStore
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherOrderRepository
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherPreset
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherRunningOrder
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import timber.log.Timber
@@ -46,6 +48,7 @@ internal class PenguinLifeWasherCardViewModel
         private val deviceRepository: PenguinLifeDeviceRepository,
         private val orderRepository: PenguinLifeWasherOrderRepository,
         private val sessionStore: PenguinLifeLocalSessionStore,
+        private val interceptionStore: PenguinLifeWasherInterceptionStore,
     ) : ViewModel() {
         /** 设备清单（开发期配置）。 */
         val devices: List<PenguinLifeWasherPreset> = PenguinLifeWasherDevices.ALL
@@ -156,27 +159,66 @@ internal class PenguinLifeWasherCardViewModel
                     pageSize = PAGE_SIZE,
                     displayTag = DISPLAY_TAG_WASH_AND_DRY,
                 )
-            if (result.isFailure) {
-                Timber.w(result.exceptionOrNull(), "运行订单刷新失败，运行单已清空")
-                runningOrders.value = emptyMap()
-                return
+            val own =
+                if (result.isFailure) {
+                    Timber.w(result.exceptionOrNull(), "运行订单刷新失败，运行单已清空")
+                    emptyMap()
+                } else {
+                    coroutineScope {
+                        result
+                            .getOrDefault(emptyList())
+                            .mapNotNull { item -> item.toWasherRunningOrder(goodsIds) }
+                            .map { order ->
+                                async {
+                                    order
+                                        .withServerCompleteTime { orderId ->
+                                            orderRepository.fetchOrderDetail(orderId)
+                                        }.withFaultSolution { orderNo ->
+                                            orderRepository.fetchFaultSolution(orderNo)
+                                        }
+                                }
+                            }.awaitAll()
+                    }.associateBy { order -> order.goodsId }
+                }
+            val intercepted = refreshInterceptionOrders(goodsIds)
+            // 同设备并存时截取单优先（物理上同一台机器不会同时运行两单）。
+            runningOrders.value = own + intercepted
+        }
+
+        /** 截取单：逐笔凭登记的池会话查询运行态；已完成/已失效/token 失效即移除登记。 */
+        private suspend fun refreshInterceptionOrders(
+            goodsIds: Set<String>,
+        ): Map<String, PenguinLifeWasherRunningOrder> {
+            val entries = interceptionStore.entries.first()
+            if (entries.isEmpty()) {
+                return emptyMap()
             }
-            runningOrders.value =
-                coroutineScope {
-                    result
-                        .getOrDefault(emptyList())
-                        .mapNotNull { item -> item.toWasherRunningOrder(goodsIds) }
-                        .map { order ->
-                            async {
-                                order
-                                    .withServerCompleteTime { orderId ->
-                                        orderRepository.fetchOrderDetail(orderId)
-                                    }.withFaultSolution { orderNo ->
-                                        orderRepository.fetchFaultSolution(orderNo)
-                                    }
-                            }
-                        }.awaitAll()
-                }.associateBy { order -> order.goodsId }
+            return coroutineScope {
+                entries
+                    .filter { entry -> entry.goodsId in goodsIds }
+                    .map { entry ->
+                        async {
+                            orderRepository
+                                .fetchOrderDetail(entry.orderId, payToken = entry.payToken)
+                                .map { detail -> detail.toWasherRunningOrder(entry.goodsId) }
+                                .fold(
+                                    onSuccess = { order ->
+                                        if (order == null) {
+                                            interceptionStore.remove(entry.orderId)
+                                        }
+                                        order?.let { entry.orderId to it }
+                                    },
+                                    onFailure = { error ->
+                                        Timber.w(error, "截取订单状态查询失败，移除登记")
+                                        interceptionStore.remove(entry.orderId)
+                                        null
+                                    },
+                                )
+                        }
+                    }.awaitAll()
+                    .filterNotNull()
+                    .toMap()
+            }
         }
 
         private companion object {

@@ -6,6 +6,7 @@ import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiConfig
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeOrderRisk
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeRemoteDataSource
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeShopOutlineDto
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeTokenOverride
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherCombineDetailDto
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherCreateDto
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherHealthDto
@@ -28,19 +29,22 @@ internal class PenguinLifeWasherOrderRepositoryImpl
     ) : PenguinLifeWasherOrderRepository {
         override suspend fun preview(
             itemsJson: String,
+            promotionsJson: String,
             isAutoSelectPromotion: String,
             forbiddenPromotionsJson: String,
+            payToken: String?,
         ): Result<PenguinLifeWasherPreview> =
             remote
                 .tradePreviewV4(
                     mapOf(
-                        PenguinLifeApiConfig.FIELD_PROMOTIONS to "[]",
+                        PenguinLifeApiConfig.FIELD_PROMOTIONS to promotionsJson,
                         PenguinLifeApiConfig.FIELD_ITEMS to itemsJson,
                         PenguinLifeApiConfig.FIELD_IS_AUTO_SELECT_PROMOTION to
                             isAutoSelectPromotion,
                         PenguinLifeApiConfig.FIELD_FORBIDDEN_PROMOTIONS to
                             forbiddenPromotionsJson,
                     ),
+                    tokenOverride = payToken?.let(::PenguinLifeTokenOverride),
                 ).mapCatching { envelope ->
                     envelope.requireSuccess()
                     envelope.requireData(PenguinLifeWasherPreviewDto.serializer()).toDomain()
@@ -52,6 +56,7 @@ internal class PenguinLifeWasherOrderRepositoryImpl
             payPrice: String,
             orgId: String,
             combineOrderStatus: Boolean,
+            payToken: String?,
         ): Result<List<PenguinLifeWasherPayChannel>> =
             remote
                 .payChannelPrePay(
@@ -66,6 +71,7 @@ internal class PenguinLifeWasherOrderRepositoryImpl
                             combineOrderStatus.toString(),
                         PenguinLifeApiConfig.FIELD_CONFIRM_SELECTED_STATUS to "false",
                     ),
+                    tokenOverride = payToken?.let(::PenguinLifeTokenOverride),
                 ).mapCatching { envelope ->
                     envelope.requireSuccess()
                     envelope
@@ -76,6 +82,7 @@ internal class PenguinLifeWasherOrderRepositoryImpl
         override suspend fun fetchAgainPayChannels(
             orderNo: String,
             shopId: String,
+            payToken: String?,
         ): Result<List<PenguinLifeWasherPayChannel>> =
             remote
                 .payChannelAgainPay(
@@ -84,6 +91,7 @@ internal class PenguinLifeWasherOrderRepositoryImpl
                         PenguinLifeApiConfig.FIELD_CONFIRM_SELECTED_STATUS to "false",
                         PenguinLifeApiConfig.FIELD_SHOP_ID to shopId,
                     ),
+                    tokenOverride = payToken?.let(::PenguinLifeTokenOverride),
                 ).mapCatching { envelope ->
                     envelope.requireSuccess()
                     envelope
@@ -132,6 +140,7 @@ internal class PenguinLifeWasherOrderRepositoryImpl
             lng: String,
             itemsJson: String,
             promotionsJson: String,
+            payToken: String?,
         ): Result<PenguinLifeWasherCreatedOrder> =
             remote
                 .tradeCreate(
@@ -147,6 +156,7 @@ internal class PenguinLifeWasherOrderRepositoryImpl
                             lng = lng,
                             categoryCode = categoryCode,
                         ),
+                    tokenOverride = payToken?.let(::PenguinLifeTokenOverride),
                 ).mapCatching { envelope ->
                     envelope.requireSuccess()
                     envelope
@@ -159,6 +169,7 @@ internal class PenguinLifeWasherOrderRepositoryImpl
             orderNo: String,
             payType: String,
             againFlag: String,
+            payToken: String?,
         ): Result<PenguinLifeWasherPrePay> =
             remote
                 .payUnifyPrepay(
@@ -167,6 +178,7 @@ internal class PenguinLifeWasherOrderRepositoryImpl
                         PenguinLifeApiConfig.FIELD_PAY_TYPE to payType,
                         PenguinLifeApiConfig.FIELD_AGAIN_FLAG to againFlag,
                     ),
+                    tokenOverride = payToken?.let(::PenguinLifeTokenOverride),
                 ).mapCatching { envelope ->
                     envelope.requireSuccess()
                     envelope.requireData(PenguinLifeWasherPrePayDto.serializer()).toPrePay()
@@ -175,6 +187,7 @@ internal class PenguinLifeWasherOrderRepositoryImpl
         override suspend fun payStatus(
             orderNo: String,
             payType: String,
+            payToken: String?,
         ): Result<Boolean> =
             remote
                 .orderPayStatus(
@@ -182,15 +195,20 @@ internal class PenguinLifeWasherOrderRepositoryImpl
                         PenguinLifeApiConfig.FIELD_ORDER_NO to orderNo,
                         PenguinLifeApiConfig.FIELD_PAY_TYPE to payType,
                     ),
+                    tokenOverride = payToken?.let(::PenguinLifeTokenOverride),
                 ).mapCatching { envelope ->
                     envelope.requireSuccess()
                     envelope.decodeBooleanData() ?: false
                 }
 
-        override suspend fun deviceIsStart(orderNo: String): Result<Boolean> =
+        override suspend fun deviceIsStart(
+            orderNo: String,
+            payToken: String?,
+        ): Result<Boolean> =
             remote
                 .machineDeviceIsStart(
                     mapOf(PenguinLifeApiConfig.FIELD_ORDER_NO to orderNo),
+                    tokenOverride = payToken?.let(::PenguinLifeTokenOverride),
                 ).mapCatching { envelope ->
                     envelope.requireSuccess()
                     envelope.decodeBooleanData() ?: false
@@ -198,10 +216,12 @@ internal class PenguinLifeWasherOrderRepositoryImpl
 
         override suspend fun fetchOrderDetail(
             orderId: String,
+            payToken: String?,
         ): Result<PenguinLifeWasherOrderSnapshot> =
             remote
                 .orderDetail(
                     mapOf(PenguinLifeApiConfig.FIELD_ORDER_ID to orderId),
+                    tokenOverride = payToken?.let(::PenguinLifeTokenOverride),
                 ).mapCatching { envelope ->
                     envelope.requireSuccess()
                     envelope.requireData(PenguinLifeWasherOrderDto.serializer()).toOrderSnapshot()
@@ -244,10 +264,12 @@ internal class PenguinLifeWasherOrderRepositoryImpl
 
         override suspend fun fetchCombineDetail(
             combineNo: String,
+            payToken: String?,
         ): Result<PenguinLifeWasherCombineDetail> =
             remote
                 .tradeCombineDetail(
                     mapOf(PenguinLifeApiConfig.FIELD_COMBINE_NO to combineNo),
+                    tokenOverride = payToken?.let(::PenguinLifeTokenOverride),
                 ).mapCatching { envelope ->
                     envelope.requireSuccess()
                     envelope

@@ -8,15 +8,18 @@ import androidx.datastore.preferences.preferencesDataStoreFile
 import com.ryanliu.flash.BuildConfig
 import com.ryanliu.flash.core.security.FlashKeystoreSecretCipher
 import com.ryanliu.flash.core.security.FlashSecretCipher
+import com.ryanliu.flash.core.washerpay.WasherPayTokenProvider
 import com.ryanliu.flash.xinghuo.core.XinghuoSessionHolder
 import com.ryanliu.flash.xinghuo.data.XinghuoRepository
 import com.ryanliu.flash.xinghuo.data.XinghuoRepositoryImpl
+import com.ryanliu.flash.xinghuo.data.XinghuoWasherPayTokenProvider
 import com.ryanliu.flash.xinghuo.data.source.local.XinghuoLocalDataSource
 import com.ryanliu.flash.xinghuo.remote.XinghuoApiConfig
 import com.ryanliu.flash.xinghuo.remote.XinghuoApiService
 import com.ryanliu.flash.xinghuo.remote.XinghuoAuthInterceptor
 import com.ryanliu.flash.xinghuo.remote.XinghuoJson
 import com.ryanliu.flash.xinghuo.remote.XinghuoRemoteDataSource
+import dagger.Binds
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -172,4 +175,15 @@ internal object XinghuoModule {
     private const val KEY_ALIAS_XINGHUO = "xinghuo_credentials"
     private const val CONNECT_TIMEOUT_SECONDS = 10L
     private const val COMMAND_TIMEOUT_SECONDS = 30L
+}
+
+/** 星火侧跨模块契约绑定。 */
+@Module
+@InstallIn(SingletonComponent::class)
+internal abstract class XinghuoBindingsModule {
+    @Binds
+    @Singleton
+    abstract fun bindWasherPayTokenProvider(
+        impl: XinghuoWasherPayTokenProvider,
+    ): WasherPayTokenProvider
 }

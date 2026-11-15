@@ -17,6 +17,8 @@ data class PenguinLifeWasherSession(
     val preview: PenguinLifeWasherPreview? = null,
     val createdOrder: PenguinLifeWasherCreatedOrder? = null,
     val washerOrder: PenguinLifeWasherOrderSnapshot? = null,
+    /** 截取模式支付链会话 token（星火分配）；null 走本人会话。进程内随会话存在。 */
+    val payToken: String? = null,
 ) {
     val selectedSku: PenguinLifeWasherSku?
         get() = skus.firstOrNull { sku -> sku.skuId == selectedSkuId }

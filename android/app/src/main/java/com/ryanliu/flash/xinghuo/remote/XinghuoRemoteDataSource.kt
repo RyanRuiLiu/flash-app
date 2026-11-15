@@ -21,6 +21,17 @@ class XinghuoRemoteDataSource(
     ): Result<XinghuoEnvelope> =
         call { api.login(XinghuoLoginRequest(account = account, password = password)) }
 
+    /** 常用设备清单。 */
+    suspend fun machineList(): Result<XinghuoEnvelope> = call { api.machineList() }
+
+    /** 唤醒绑定设备，换取会话对象。 */
+    suspend fun machineSelect(id: Long): Result<XinghuoEnvelope> =
+        call { api.machineSelect(XinghuoMachineSelectRequest(id = id)) }
+
+    /** 按会话测算所选服务的最优卡券，换发会话 token。 */
+    suspend fun orderPreview(request: XinghuoOrderPreviewRequest): Result<XinghuoEnvelope> =
+        call { api.orderPreview(request) }
+
     private suspend fun call(block: suspend () -> XinghuoEnvelope): Result<XinghuoEnvelope> =
         try {
             Result.success(block())
