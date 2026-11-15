@@ -6,12 +6,13 @@ data class PenguinLifeWasherPreset(
     val name: String,
 )
 
-/** 个人洗衣机清单：开发期配置（goodsId 取自设备状态卡既有预设），无运行时自定义。 */
+/** 个人洗衣机清单：开发期配置（goodsId 为同园区洗衣机），无运行时自定义。 */
 object PenguinLifeWasherDevices {
     val ALL: List<PenguinLifeWasherPreset> =
         listOf(
             PenguinLifeWasherPreset(goodsId = "1101169505", name = "4号-左"),
             PenguinLifeWasherPreset(goodsId = "1101169506", name = "5号-中"),
             PenguinLifeWasherPreset(goodsId = "1101169507", name = "6号-右"),
+            PenguinLifeWasherPreset(goodsId = "1101169508", name = "7号"),
         )
 }
