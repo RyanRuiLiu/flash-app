@@ -357,15 +357,26 @@ private fun WasherAttachSection(
                     ?: items.minByOrNull { item -> item.copies }
                     ?: return@forEach
             val display = selected ?: onePortion
-            ListItem(
-                headlineContent = {
-                    Text(
-                        text =
-                            items.firstOrNull()?.categoryName?.takeIf { it.isNotBlank() }
-                                ?: "附加商品",
-                    )
-                },
-                supportingContent = {
+            val title =
+                items.firstOrNull()?.categoryName?.takeIf { it.isNotBlank() }
+                    ?: "附加商品"
+            // 行结构与洗衣类型行一致（同高、同内边距），仅行尾选择控件换成 Checkbox。
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = Tokens.ListRowMinHeight)
+                        .clickable {
+                            onAction(
+                                PenguinLifeWasherAction.ToggleAttach(
+                                    selected?.skuId ?: onePortion.skuId,
+                                ),
+                            )
+                        }.padding(horizontal = Tokens.SpacingLarge),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = title, style = MaterialTheme.typography.bodyLarge)
                     display.description?.takeIf { it.isNotBlank() }?.let { description ->
                         Text(
                             text = description,
@@ -373,29 +384,15 @@ private fun WasherAttachSection(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                },
-                trailingContent = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "¥${display.price.orEmpty()} / 份",
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(end = Tokens.SpacingMedium),
-                        )
-                        Checkbox(
-                            checked = selected != null,
-                            onCheckedChange = null,
-                        )
-                    }
-                },
-                modifier =
-                    Modifier.clickable {
-                        onAction(
-                            PenguinLifeWasherAction.ToggleAttach(
-                                selected?.skuId ?: onePortion.skuId,
-                            ),
-                        )
-                    },
-            )
+                }
+                Text(
+                    text = "¥${display.price.orEmpty()} / 份",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(end = Tokens.SpacingXSmall),
+                )
+                Checkbox(checked = selected != null, onCheckedChange = null)
+            }
         }
     }
 }
