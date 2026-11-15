@@ -6,22 +6,28 @@
 
 - 范围：Flash Android 端应用（单 Activity + Jetpack Compose 壳层），个人设备侧载使用
 - 外部系统：
-  - 胖乖生活 API：登录会话、设备、订单、账户
-  - 浴室后台：WSS 实时喷头状态
-  - 星火助手：洗衣机辅助数据源（规划中，未接入）
+  - 胖乖生活 API：登录会话、设备、订单、账户、支付
+  - NTU Shower 后端：喷头现态与实时推送（`GET /api/v1/doors`、`WS /api/v1/stream`）、分配 / 结算 / 水控板直控命令
 
 ## 2. Building Block View（构建块视图）
 
-- 单模块 `:app`，两层架构：UI 层（Jetpack Compose + ViewModel）→ 数据层（Repository + 数据源），无 domain 层
-- 包按数据源划分：`penguinlife/`、`xinghuo/`、`shower/` 各自内聚网络、会话与偏好；`home/`、`settings/` 为页面宿主；`ui/theme/`、`navigation/` 为壳层公共部分
-- 依赖方向：数据源包互不依赖，亦不依赖壳层实现；壳层经导航与入口接口消费各数据源
-- 依赖注入 Hilt；导航 Navigation Compose 类型安全路由（Home ↔ Settings）；Material 3 静态默认配色跟随系统深浅色
+- 单模块 `:app`，按层与数据源划分包：
+  - `core/security/`：共享加解密（Android Keystore AES-256-GCM，按模块 keyAlias 隔离）
+  - `penguinlife/`：胖乖生活域——`remote/`（Retrofit 网关）、`session/`（会话存储）、`data/`（仓库与领域逻辑，含 `washer/`）、`washer/` 与根包（UI 与编排）、`payment/`、`di/`
+  - `shower/`：浴室域——`data/`（凭据与仓库，`source/remote|local` 数据源）、`home/`（状态卡与协调器）、`settings/`、`di/`
+  - `penguinlife/core/`：会话模型与内存 SSOT（低层共享件，remote 可依赖）
+  - `home/`、`settings/`、`navigation/`：页面宿主与路由；`ui/`：主题与共享组件
+- 分层规则由 Konsist 测试固化（`app/src/test/.../ArchitectureTest.kt`）：remote 不依赖 data/session；session 不依赖 data；UI 包不 import remote；home/settings/navigation 不触达后端 remote 数据源；两数据源域互不依赖
+- 依赖注入 Hilt；导航 Navigation Compose 类型安全路由（Home ↔ Settings）；Material 3 静态配色跟随系统深浅色
 
 ## 3. Crosscutting Concepts（横切概念）
 
 - 转场期导航阻断：目的地生命周期 RESUMED 守卫，出屏页残留交互不触发二次弹栈
 - 深色主题：Compose 跟随系统 + `values-night` 深色窗口背景
-- 质量门禁：`gradlew build`（Android Lint、单元测试、detekt、ktlint）
+- 日志：Timber，调试构建装树输出、发布构建静默；失败路径必须落日志或向用户提示
+- 错误处理：取消异常必须向上传播；DataStore 写失败向用户提示；错误文案单一来源
+- 凭据安全：敏感字段经共享加解密后落 Preferences DataStore；HTTP 以 Bearer 携带 API Key
+- 质量门禁：`gradlew build`（Android Lint、单元测试含 Konsist 架构测试、detekt、ktlint）
 - 语言约定：界面文案、注释、文档中文；标识符英文
 
 ## 4. Glossary（术语表）
@@ -30,5 +36,6 @@
 | --- | --- |
 | 首页（Home） | 顶部功能卡片流的页面 |
 | 设置页（Settings） | 配置平铺展示的页面 |
-| 数据源包 | 按后台划分的自洽功能包 |
+| 数据源域 | 按后台划分的自洽功能包（penguinlife / shower） |
 | 卡片 | 首页的功能展示单元，可聚合多个数据源 |
+| 水控板直控 | 绕过会话直接对水控板授权出水 / 断水的命令域 |

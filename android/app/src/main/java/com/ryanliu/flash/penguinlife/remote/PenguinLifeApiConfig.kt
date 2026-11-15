@@ -3,7 +3,7 @@ package com.ryanliu.flash.penguinlife.remote
 /**
  * 胖乖生活官方 App 网关常量：头部名、版本串与全部接口路径。
  *
- * `Version` 与 UA 对齐官方 App 1.143.1（build 291）；签名串使用同一 VERSION。
+ * `Version` 与 UA 使用官方 App 1.143.1（build 291）的取值；签名串使用同一 VERSION。
  */
 internal object PenguinLifeApiConfig {
     const val BASE_URL = "https://userapi.qiekj.com/"
