@@ -135,6 +135,7 @@ internal class PenguinLifeWasherSessionCoordinator
             val sku =
                 current.session.skus.firstOrNull { item -> item.skuId == skuId }
                     ?: return
+            // 选择变化即放弃未支付旧单（服务端自动过期，不会扣款）：确保按新选择重新建单。
             val session =
                 current.session.copy(
                     selectedSkuId = skuId,
@@ -145,6 +146,8 @@ internal class PenguinLifeWasherSessionCoordinator
                             current.session.selectedAttachSkuIds
                         },
                     preview = null,
+                    createdOrder = null,
+                    washerOrder = null,
                 )
             mutableState.value = PenguinLifeWasherSessionState.SelectingSku(session)
             sku.name?.let { name -> scope.launch { lastSkuStore.store(name) } }
@@ -173,8 +176,14 @@ internal class PenguinLifeWasherSessionCoordinator
                     (current.session.selectedAttachSkuIds - categorySkuIds) + attachSkuId
                 }
             if (selected != current.session.selectedAttachSkuIds) {
+                // 选择变化即放弃未支付旧单（服务端自动过期）：确保按新选择重新建单。
                 val session =
-                    current.session.copy(selectedAttachSkuIds = selected, preview = null)
+                    current.session.copy(
+                        selectedAttachSkuIds = selected,
+                        preview = null,
+                        createdOrder = null,
+                        washerOrder = null,
+                    )
                 mutableState.value = PenguinLifeWasherSessionState.SelectingSku(session)
             }
         }
