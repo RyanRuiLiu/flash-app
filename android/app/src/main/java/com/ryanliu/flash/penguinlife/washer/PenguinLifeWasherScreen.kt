@@ -54,6 +54,10 @@ import com.ryanliu.flash.ui.theme.flashSwitchColors
 
 private const val PAGE_TITLE = "洗衣机"
 
+/** 行首选中指示器直径与指示器-内容间距；未选行预留同宽空位。 */
+private const val SELECTION_INDICATOR_SIZE_DP = 24
+private const val SELECTION_INDICATOR_GAP_DP = 8
+
 /** 洗衣机选程序页：设备、待支付订单、洗衣类型、附加商品分区与底部主按钮。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -401,11 +405,16 @@ private fun WasherSkuRow(
                 imageVector = Icons.Filled.Check,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(24.dp),
+                modifier = Modifier.size(SELECTION_INDICATOR_SIZE_DP.dp),
             )
-            Spacer(modifier = Modifier.width(Tokens.SpacingXSmall))
+            Spacer(modifier = Modifier.width(SELECTION_INDICATOR_GAP_DP.dp))
         } else {
-            Spacer(modifier = Modifier.width(Tokens.SpacingMedium + Tokens.SpacingXSmall))
+            Spacer(
+                modifier =
+                    Modifier.width(
+                        (SELECTION_INDICATOR_SIZE_DP + SELECTION_INDICATOR_GAP_DP).dp,
+                    ),
+            )
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -423,7 +432,7 @@ private fun WasherSkuRow(
         }
         Text(
             text = "¥${sku.discountPrice ?: sku.price.orEmpty()}",
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
             color = contentColor,
         )
     }
