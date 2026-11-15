@@ -1,15 +1,17 @@
 package com.ryanliu.flash.shower.home
 
-import androidx.compose.foundation.background
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,6 +22,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -38,8 +44,7 @@ import kotlinx.coroutines.isActive
 private const val TICK_INTERVAL_MS = 1_000L
 private const val MILLIS_PER_SECOND = 1000.0
 private const val DOOR_CONTENT_SLOT_HEIGHT_DP = 40
-private const val LEGEND_DOT_SIZE_DP = 8
-private const val LEGEND_DOT_LABEL_GAP_DP = 2
+private const val LOADING_CONTENT_DESCRIPTION = "加载中"
 
 /** 浴室状态主页卡（纯展示 + 圆环点击；刷新由协调器编排）。 */
 @Composable
@@ -84,7 +89,6 @@ fun ShowerStatusCard(
                     .fillMaxWidth()
                     .padding(Tokens.SpacingLarge),
         ) {
-            ShowerStatusLegend()
             ShowerStatusContentSlot(
                 displayPhase = displayPhase,
                 doors = doors,
@@ -108,28 +112,31 @@ private fun ShowerStatusContentSlot(
     pendingDoorNo: Int?,
     onDoorClick: (ShowerDoor) -> Unit,
 ) {
-    Box(
+    val phaseMotion = ShowerDoorRingMotion.floatTween()
+    AnimatedContent(
+        targetState = displayPhase,
         modifier =
             Modifier
                 .fillMaxWidth()
                 .height(DOOR_CONTENT_SLOT_HEIGHT_DP.dp),
+        transitionSpec = {
+            fadeIn(animationSpec = phaseMotion) togetherWith fadeOut(animationSpec = phaseMotion)
+        },
+        label = "showerDoorContentPhase",
         contentAlignment = Alignment.Center,
-    ) {
-        when (displayPhase) {
+    ) { phase ->
+        when (phase) {
             ShowerStatusContentPhase.Loading -> {
-                FlashShimmerBlock()
+                FlashShimmerBlock(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .semantics { contentDescription = LOADING_CONTENT_DESCRIPTION },
+                )
             }
 
             is ShowerStatusContentPhase.Message -> {
-                Text(
-                    text = displayPhase.text,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.fillMaxWidth(),
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                ShowerDoorGridStatusMessage(text = phase.text)
             }
 
             ShowerStatusContentPhase.Grid -> {
@@ -140,37 +147,6 @@ private fun ShowerStatusContentSlot(
                     isCommandInFlight = isCommandInFlight,
                     pendingDoorNo = pendingDoorNo,
                     onDoorClick = onDoorClick,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ShowerStatusLegend() {
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(bottom = Tokens.SpacingXSmall),
-        horizontalArrangement =
-            Arrangement.spacedBy(Tokens.SpacingXSmall, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        ShowerDoorStatePresentation.legendStates.forEach { state ->
-            val color = showerDoorStateColor(state = state)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier =
-                        Modifier
-                            .size(LEGEND_DOT_SIZE_DP.dp)
-                            .background(color = color, shape = CircleShape),
-                )
-                Text(
-                    text = ShowerDoorStatePresentation.legendLabel(state = state),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = LEGEND_DOT_LABEL_GAP_DP.dp),
                 )
             }
         }
@@ -226,23 +202,34 @@ private fun ShowerDoorCell(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val stateColor = showerDoorStateColor(state = door.state)
-    val stateColorDimmed =
-        if (isCommandInFlight && pendingDoorNo != door.doorNo) {
-            stateColor.copy(alpha = 0.4f)
-        } else {
-            stateColor
-        }
+    val ringMode =
+        ShowerDoorInFlightPresentation.ringMode(
+            isCommandInFlight = isCommandInFlight,
+            pendingDoorNo = pendingDoorNo,
+            doorNo = door.doorNo,
+        )
+    val baseStateColor = showerDoorStateColor(state = door.state)
+    val stateColor =
+        ShowerDoorInFlightPresentation.ringStateColor(
+            baseColor = baseStateColor,
+            mode = ringMode,
+        )
     val progress = ShowerDoorStatePresentation.progressFraction(door, serverNowSeconds)
     val legendLabel = ShowerDoorStatePresentation.legendLabel(state = door.state)
     val assignedDuration =
         ShowerDoorClickActions.assignedDurationSeconds(door, serverNowSeconds)
     val isMine = studentId.isNotBlank() && door.certno == studentId
     val doorNumberColor =
-        if (isCommandInFlight && pendingDoorNo != door.doorNo) {
-            MaterialTheme.colorScheme.onSurfaceVariant
-        } else {
-            MaterialTheme.colorScheme.onSurface
+        when (ringMode) {
+            ShowerDoorInFlightPresentation.RingMode.DimmedPeer -> {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            }
+
+            ShowerDoorInFlightPresentation.RingMode.Normal,
+            ShowerDoorInFlightPresentation.RingMode.PendingTarget,
+            -> {
+                MaterialTheme.colorScheme.onSurface
+            }
         }
     val cellContentDescription =
         buildString {
@@ -251,8 +238,9 @@ private fun ShowerDoorCell(
                 append("，分配")
                 append(ShowerDoorClickActions.formatDuration(assignedDuration))
             }
-            if (isCommandInFlight && pendingDoorNo == door.doorNo) {
-                append("，正在处理")
+            if (ringMode == ShowerDoorInFlightPresentation.RingMode.PendingTarget) {
+                append("，")
+                append(ShowerDoorInFlightPresentation.IN_FLIGHT_CONTENT_DESCRIPTION_SUFFIX)
             }
         }
     Box(
@@ -261,13 +249,45 @@ private fun ShowerDoorCell(
     ) {
         ShowerDoorProgressRing(
             doorNo = door.doorNo,
-            stateColor = stateColorDimmed,
+            stateColor = stateColor,
             progress = progress,
             isMine = isMine,
-            showIndeterminate = isCommandInFlight && pendingDoorNo == door.doorNo,
+            showIndeterminate = ringMode == ShowerDoorInFlightPresentation.RingMode.PendingTarget,
             doorNumberColor = doorNumberColor,
+            // 命令进行中整排不可点（原版 interactionEnabled && !isCommandInFlight 同义）。
+            clickEnabled = !isCommandInFlight,
             contentDescription = cellContentDescription,
             onClick = onClick,
+        )
+    }
+}
+
+@Composable
+private fun ShowerDoorGridStatusMessage(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    val messageStyle =
+        MaterialTheme.typography.titleMedium.copy(
+            platformStyle = PlatformTextStyle(includeFontPadding = false),
+            lineHeightStyle =
+                LineHeightStyle(
+                    alignment = LineHeightStyle.Alignment.Center,
+                    trim = LineHeightStyle.Trim.Both,
+                ),
+        )
+    Box(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = messageStyle,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.fillMaxWidth(),
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

@@ -50,12 +50,29 @@ private const val DISK_EDGE_RELATIVE_ALPHA = 0.7f
 private const val DISK_CENTER_RELATIVE_ALPHA = 0.5f
 private const val TRACK_RELATIVE_ALPHA = 0.7f
 private const val MINE_STROKE_COLOR_ALPHA = 0.7f
-private const val RING_MOTION_MILLIS = 250
 private const val INDETERMINATE_ROTATION_MILLIS = 700
 private const val FULL_CIRCLE_DEGREES = 360f
 private const val MINE_STROKE_ALPHA_EPSILON = 0.01f
 private const val ARC_START_DEGREES = -90f
 private const val INDETERMINATE_SWEEP_DEGREES = 90f
+
+/**
+ * 喷头环 / 内容槽统一内容变动动效（原版 RemoteShowerDoorRingMotion 对齐）。
+ *
+ * 状态色、dim、数字色、确定进度、「我的」描边显现、内容槽相位共用同一时长与缓动。
+ */
+internal object ShowerDoorRingMotion {
+    /** 统一内容变动补间时长（毫秒）。 */
+    const val CONTENT_MOTION_MILLIS = 250
+
+    /** 统一 float 补间（进度 / 「我的」描边 α / 相位 fade）。 */
+    fun floatTween(): TweenSpec<Float> =
+        tween(durationMillis = CONTENT_MOTION_MILLIS, easing = FastOutSlowInEasing)
+
+    /** 统一颜色补间（状态色 / 数字色）。 */
+    fun colorTween(): TweenSpec<Color> =
+        tween(durationMillis = CONTENT_MOTION_MILLIS, easing = FastOutSlowInEasing)
+}
 
 /** 喷头进度环：38dp 进度可视 + 环外 error 描边宿主 + M3 圆形 ripple。 */
 @Composable
@@ -66,6 +83,7 @@ internal fun ShowerDoorProgressRing(
     isMine: Boolean,
     showIndeterminate: Boolean,
     doorNumberColor: Color,
+    clickEnabled: Boolean,
     contentDescription: String,
     onClick: () -> Unit,
 ) {
@@ -91,6 +109,7 @@ internal fun ShowerDoorProgressRing(
         ShowerDoorNumberOverlay(
             doorNo = doorNo,
             doorNumberColor = animated.doorNumberColor,
+            clickEnabled = clickEnabled,
             contentDescription = contentDescription,
             onClick = onClick,
         )
@@ -115,8 +134,8 @@ private fun rememberAnimatedRingState(
     isMine: Boolean,
     showIndeterminate: Boolean,
 ): RingAnimState {
-    val colorSpec = ringTween<Color>()
-    val floatSpec = ringTween<Float>()
+    val colorSpec = ShowerDoorRingMotion.colorTween()
+    val floatSpec = ShowerDoorRingMotion.floatTween()
     val animatedStateColor by animateColorAsState(
         targetValue = stateColor,
         animationSpec = colorSpec,
@@ -148,7 +167,11 @@ private fun rememberAnimatedRingState(
         targetValue = FULL_CIRCLE_DEGREES,
         animationSpec =
             infiniteRepeatable(
-                animation = ringTween<Float>(durationMillis = INDETERMINATE_ROTATION_MILLIS),
+                animation =
+                    tween(
+                        durationMillis = INDETERMINATE_ROTATION_MILLIS,
+                        easing = LinearEasing,
+                    ),
                 repeatMode = RepeatMode.Restart,
             ),
         label = "showerRingRotation",
@@ -223,8 +246,8 @@ private fun DrawScope.drawRingDisk(
             Brush.radialGradient(
                 colors =
                     listOf(
-                        state.stateColor.copy(alpha = DISK_CENTER_RELATIVE_ALPHA),
-                        state.stateColor.copy(alpha = DISK_EDGE_RELATIVE_ALPHA),
+                        showerDoorRingPaintColor(state.stateColor, DISK_CENTER_RELATIVE_ALPHA),
+                        showerDoorRingPaintColor(state.stateColor, DISK_EDGE_RELATIVE_ALPHA),
                     ),
                 center = center,
                 radius = radius.coerceAtLeast(1f),
@@ -242,11 +265,20 @@ private fun DrawScope.drawRingTrack(
     drawProgressArc(
         topLeft = topLeft,
         ringSize = ringSize,
-        color = state.stateColor.copy(alpha = TRACK_RELATIVE_ALPHA),
+        color = showerDoorRingPaintColor(state.stateColor, TRACK_RELATIVE_ALPHA),
         startAngle = 0f,
         sweepAngle = FULL_CIRCLE_DEGREES,
     )
 }
+
+/** 分层色：在状态色已有 alpha（含弱化）上**乘**系数；覆盖 α 会冲掉弱化。 */
+private fun showerDoorRingPaintColor(
+    stateColor: Color,
+    layerAlpha: Float,
+): Color =
+    stateColor.copy(
+        alpha = (stateColor.alpha * layerAlpha.coerceIn(0f, 1f)).coerceIn(0f, 1f),
+    )
 
 private fun DrawScope.drawMineStroke(
     center: Offset,
@@ -294,6 +326,7 @@ private fun DrawScope.drawProgressArc(
 private fun ShowerDoorNumberOverlay(
     doorNo: Int,
     doorNumberColor: Color,
+    clickEnabled: Boolean,
     contentDescription: String,
     onClick: () -> Unit,
 ) {
@@ -315,6 +348,7 @@ private fun ShowerDoorNumberOverlay(
                 .clip(CircleShape)
                 .semantics { this.contentDescription = contentDescription }
                 .clickable(
+                    enabled = clickEnabled,
                     interactionSource = interactionSource,
                     indication = ripple(bounded = true),
                     onClick = onClick,
@@ -329,9 +363,3 @@ private fun ShowerDoorNumberOverlay(
         )
     }
 }
-
-private inline fun <reified T> ringTween(durationMillis: Int = RING_MOTION_MILLIS): TweenSpec<T> =
-    tween(
-        durationMillis = durationMillis,
-        easing = FastOutSlowInEasing,
-    )
