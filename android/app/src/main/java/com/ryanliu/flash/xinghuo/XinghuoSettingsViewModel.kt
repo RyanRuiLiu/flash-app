@@ -56,7 +56,7 @@ class XinghuoSettingsViewModel
 
         /** 设置分区 UI 状态。 */
         val uiState: StateFlow<XinghuoSettingsUiState> =
-            combine(repository.settingsState, draft) { settings, form ->
+            combine(repository.settings, draft) { settings, form ->
                 XinghuoSettingsUiState(
                     enabled = settings.enabled,
                     session = settings.session,
@@ -84,11 +84,12 @@ class XinghuoSettingsViewModel
             }
         }
 
-        /** 登录表单字段输入。 */
+        /** 登录账号输入。 */
         fun onAccountChange(value: String) {
             draft.update { current -> current.copy(accountInput = value) }
         }
 
+        /** 登录密码输入。 */
         fun onPasswordChange(value: String) {
             draft.update { current -> current.copy(passwordInput = value) }
         }

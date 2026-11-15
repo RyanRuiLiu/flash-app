@@ -24,10 +24,10 @@ class XinghuoLocalDataSource(
     private val sessionHolder: XinghuoSessionHolder,
     private val secretCipher: FlashSecretCipher,
 ) {
-    private val stateFlow = MutableStateFlow(XinghuoSettingsState())
+    private val settingsState = MutableStateFlow(XinghuoSettingsState())
 
     /** 当前本地配置与会话；构造后经 syncHolder / saveLogin 立即持有当前值。 */
-    val settingsState: StateFlow<XinghuoSettingsState> = stateFlow.asStateFlow()
+    val settings: StateFlow<XinghuoSettingsState> = settingsState.asStateFlow()
 
     suspend fun syncHolder(stored: Preferences) {
         when (val decoded = stored.decodeAuth()) {
@@ -47,7 +47,7 @@ class XinghuoLocalDataSource(
         dataStore.edit { prefs ->
             prefs[XinghuoPreferenceKeys.ENABLED] = enabled
         }
-        stateFlow.update { current -> current.copy(enabled = enabled) }
+        settingsState.update { current -> current.copy(enabled = enabled) }
     }
 
     /** 保存登录信息：账号、密码、token 各自加密落盘，并发布进程内会话。 */
@@ -60,7 +60,7 @@ class XinghuoLocalDataSource(
             prefs[XinghuoPreferenceKeys.PASSWORD] = encryptField(password)
             prefs[XinghuoPreferenceKeys.TOKEN] = encryptField(session.token)
         }
-        publish(stateFlow.value.enabled, session)
+        publish(settingsState.value.enabled, session)
     }
 
     /** 清除本地登录信息（开关不动）。 */
@@ -73,7 +73,7 @@ class XinghuoLocalDataSource(
         session: XinghuoSession,
     ) {
         sessionHolder.set(session)
-        stateFlow.update { current -> current.copy(enabled = enabled, session = session) }
+        settingsState.update { current -> current.copy(enabled = enabled, session = session) }
     }
 
     private fun encryptField(plaintext: String): String =
