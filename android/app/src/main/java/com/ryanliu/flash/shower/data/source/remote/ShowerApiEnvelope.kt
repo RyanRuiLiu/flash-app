@@ -2,7 +2,6 @@ package com.ryanliu.flash.shower.data.source.remote
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 
 /**
  * ntu-shower 的命令结果。

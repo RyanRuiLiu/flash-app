@@ -4,7 +4,9 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import java.io.IOException
 import java.util.Collections
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
@@ -58,7 +60,7 @@ class PenguinLifeWaterDetailCache(
     ) {
         cache[orderId] = detail
         val snapshot = synchronized(cache) { LinkedHashMap(cache) }
-        runCatching {
+        try {
             dataStore.edit { preferences ->
                 preferences[cacheKey] =
                     Json.encodeToString(
@@ -66,15 +68,23 @@ class PenguinLifeWaterDetailCache(
                         snapshot.mapValues { it.value.toString() },
                     )
             }
-        }.onFailure { error -> Timber.w(error, "饮水详情缓存落盘失败") }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: IOException) {
+            Timber.w(error, "饮水详情缓存落盘失败")
+        }
     }
 
     /** 清空（登出时随会话一并清理），磁盘移除完成后才返回。 */
     suspend fun clear() {
         cache.clear()
-        runCatching {
+        try {
             dataStore.edit { preferences -> preferences.remove(cacheKey) }
-        }.onFailure { error -> Timber.w(error, "饮水详情缓存清盘失败") }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: IOException) {
+            Timber.w(error, "饮水详情缓存清盘失败")
+        }
     }
 
     private companion object {

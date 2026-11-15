@@ -6,7 +6,6 @@ import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiConfig
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeOrderRisk
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeRemoteDataSource
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeShopOutlineDto
-import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherAttachItemDto
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherCombineDetailDto
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherCreateDto
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherHealthDto

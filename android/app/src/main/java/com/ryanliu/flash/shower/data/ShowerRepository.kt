@@ -13,9 +13,6 @@ interface ShowerRepository {
     /** 本地凭据；hydrate 后立刻持有当前值。 */
     val credentials: StateFlow<ShowerCredentials>
 
-    /** 账户代数；凭据变化时递增。 */
-    val accountRevision: StateFlow<Long>
-
     /** 本机 WSS 是否已连接。 */
     val isLiveSocketConnected: StateFlow<Boolean>
 

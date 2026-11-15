@@ -12,7 +12,9 @@ import com.ryanliu.flash.penguinlife.data.nextWaterFilterGoodsId
 import com.ryanliu.flash.penguinlife.data.penguinLifeUserMessage
 import com.ryanliu.flash.penguinlife.session.PenguinLifeLocalSessionStore
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.io.IOException
 import javax.inject.Inject
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -108,9 +110,14 @@ class PenguinLifeWaterCardViewModel
         init {
             viewModelScope.launch {
                 filterGoodsId.value =
-                    runCatching { filterStore.filterGoodsId.first() }
-                        .onFailure { error -> Timber.w(error, "筛选偏好读取失败") }
-                        .getOrNull()
+                    try {
+                        filterStore.filterGoodsId.first()
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: IOException) {
+                        Timber.w(error, "筛选偏好读取失败")
+                        null
+                    }
             }
             viewModelScope.launch {
                 // 首条发射即视为跃迁：冷启动已登录时触发首刷。

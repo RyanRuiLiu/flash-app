@@ -123,13 +123,6 @@ class ShowerLiveDataSource
             sessionEnsureHandler.get()?.invoke()
         }
 
-        /** 关开关 / 无可见卡：清空快照并停止重连。 */
-        fun disconnect() {
-            policyShouldConnect.set(false)
-            cancelReconnect()
-            closeCurrent(clearLiveSnapshot = true)
-        }
-
         private fun pauseForBackground() {
             cancelReconnect()
             generation.incrementAndGet()

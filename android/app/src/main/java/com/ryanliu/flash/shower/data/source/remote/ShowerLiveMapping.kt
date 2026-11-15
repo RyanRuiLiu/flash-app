@@ -2,7 +2,6 @@ package com.ryanliu.flash.shower.data.source.remote
 
 import com.ryanliu.flash.shower.data.ShowerDoor
 import java.time.Instant
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
@@ -58,7 +57,6 @@ internal object ShowerLiveMapping {
                     doorNo = doorNo,
                     state = obj["state"]?.jsonPrimitive?.contentOrNull ?: "free",
                     certno = obj["cert_no"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                    bathTime = obj["bath_time_s"]?.jsonPrimitive?.intOrNull ?: 0,
                     openTime = rfc3339ToEpochSeconds(obj.stringOrNull("open_time")) ?: 0L,
                     inTime = rfc3339ToEpochSeconds(obj.stringOrNull("in_time")) ?: 0L,
                     closeTime = rfc3339ToEpochSeconds(obj.stringOrNull("close_time")) ?: 0L,

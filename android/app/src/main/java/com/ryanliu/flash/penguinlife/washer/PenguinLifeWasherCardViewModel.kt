@@ -9,7 +9,6 @@ import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherDevices
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherOrderRepository
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherPreset
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherRunningOrder
-import com.ryanliu.flash.penguinlife.data.washer.parseWasherOrderListItems
 import com.ryanliu.flash.penguinlife.data.washer.toWasherRunningOrder
 import com.ryanliu.flash.penguinlife.data.washer.withFaultSolution
 import com.ryanliu.flash.penguinlife.data.washer.withServerCompleteTime

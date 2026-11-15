@@ -1,7 +1,6 @@
 package com.ryanliu.flash.penguinlife.data
 
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeAfterPayCreatingDto
-import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiConfig
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeGoodsDetailDto
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeGoodsSkuDto
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeJson

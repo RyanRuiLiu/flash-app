@@ -34,12 +34,9 @@ class ShowerRepositoryImpl
         private val remoteDataSource: ShowerRemoteDataSource,
         private val liveDataSource: ShowerLiveDataSource,
     ) : ShowerRepository {
-        private val accountRevisionState = MutableStateFlow(0L)
         private val isLiveRefreshInFlightState = MutableStateFlow(false)
 
         override val credentials: StateFlow<ShowerCredentials> = localDataSource.credentials
-
-        override val accountRevision: StateFlow<Long> = accountRevisionState.asStateFlow()
 
         override val isLiveSocketConnected: StateFlow<Boolean> = liveStateStore.isSocketConnected
 
@@ -60,19 +57,11 @@ class ShowerRepositoryImpl
             isLiveRefreshInFlightState.asStateFlow()
 
         override suspend fun saveCredentials(credentials: ShowerCredentials) {
-            val previous = this.credentials.value
             localDataSource.saveCredentials(credentials)
-            if (previous != credentials) {
-                accountRevisionState.value += 1L
-            }
         }
 
         override suspend fun clearCredentials() {
-            val previous = credentials.value
             localDataSource.clearCredentials()
-            if (previous != ShowerCredentials()) {
-                accountRevisionState.value += 1L
-            }
         }
 
         override suspend fun assignDoor(
