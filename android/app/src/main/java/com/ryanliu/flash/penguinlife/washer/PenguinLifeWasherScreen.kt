@@ -224,33 +224,24 @@ private fun WasherFormContent(
 @Composable
 private fun WasherDeviceSection(uiState: PenguinLifeWasherUiState) {
     Section(title = "设备") {
-        Text(
-            text = uiState.deviceName.ifBlank { "洗衣机" },
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier =
-                Modifier.padding(
-                    horizontal = Tokens.SpacingLarge,
-                    vertical = Tokens.SpacingXSmall,
-                ),
+        ListItem(
+            headlineContent = {
+                Text(
+                    text = uiState.deviceName.ifBlank { "洗衣机" },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            },
+            supportingContent = {
+                val statusLabel = penguinLifeDeviceStatusLabel(uiState.device?.deviceErrorCode)
+                Text(
+                    text = statusLabel,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = deviceStatusColor(statusLabel),
+                )
+            },
         )
-        val statusLabel =
-            penguinLifeDeviceStatusLabel(uiState.device?.deviceErrorCode)
-        Text(
-            text = statusLabel,
-            style = MaterialTheme.typography.bodyMedium,
-            color = deviceStatusColor(statusLabel),
-            modifier = Modifier.padding(horizontal = Tokens.SpacingLarge),
-        )
-        val announcement = uiState.device?.announcementContent
-        if (!announcement.isNullOrBlank()) {
-            WasherMessageRow(text = announcement, isError = false)
-        }
-        val deviceError = uiState.device?.deviceErrorMsg
-        if (!deviceError.isNullOrBlank()) {
-            WasherMessageRow(text = deviceError, isError = true)
-        }
         uiState.statusMessage?.let { message ->
             WasherMessageRow(text = message, isError = false)
         }
