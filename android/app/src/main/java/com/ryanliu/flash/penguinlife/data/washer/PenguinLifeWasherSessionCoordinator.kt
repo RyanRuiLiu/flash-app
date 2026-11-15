@@ -75,33 +75,7 @@ internal class PenguinLifeWasherSessionCoordinator
             loadJob =
                 scope.launch {
                     try {
-                        // details/skus/attachList 相互无依赖，并发加载；任一失败即整次失败。
-                        val (device, skus, attachItems) =
-                            coroutineScope {
-                                val deviceDeferred =
-                                    async {
-                                        deviceRepository
-                                            .fetchWasherDevice(goodsId)
-                                            .orAbort(null, PenguinLifeWasherSessionCopy.LOAD_FAILED)
-                                    }
-                                val skusDeferred =
-                                    async {
-                                        deviceRepository
-                                            .fetchWasherSkus(goodsId)
-                                            .orAbort(null, PenguinLifeWasherSessionCopy.LOAD_FAILED)
-                                    }
-                                val attachDeferred =
-                                    async {
-                                        deviceRepository
-                                            .fetchWasherAttachItems(goodsId)
-                                            .orAbort(null, PenguinLifeWasherSessionCopy.LOAD_FAILED)
-                                    }
-                                Triple(
-                                    deviceDeferred.await(),
-                                    skusDeferred.await(),
-                                    attachDeferred.await(),
-                                )
-                            }
+                        val (device, skus, attachItems) = loadDeviceParts(goodsId)
                         // 预选上次选中的洗衣类型（全局）；无记录时取第一个可扫码机型。
                         val lastSkuName = lastSkuStore.lastSkuName.first()
                         val defaultSku =
@@ -119,13 +93,54 @@ internal class PenguinLifeWasherSessionCoordinator
                                 attachItems = attachItems,
                                 selectedSkuId = defaultSku?.skuId,
                             )
-                        mutableState.value =
-                            PenguinLifeWasherSessionState.SelectingSku(session)
+                        // 取消后的旧任务不得覆盖新任务的加载态（goodsId 已被新任务改写）。
+                        val current = mutableState.value
+                        if (current is PenguinLifeWasherSessionState.LoadingDevice &&
+                            current.goodsId == goodsId
+                        ) {
+                            mutableState.value =
+                                PenguinLifeWasherSessionState.SelectingSku(session)
+                        }
                     } catch (_: PaymentAbort) {
                         // 失败状态已由 abort()/orAbort() 写入。
                     }
                 }
         }
+
+        /** details/skus/attachList 相互无依赖，并发加载；任一失败即整次失败。 */
+        private suspend fun loadDeviceParts(goodsId: String): DeviceParts =
+            coroutineScope {
+                val deviceDeferred =
+                    async {
+                        deviceRepository
+                            .fetchWasherDevice(goodsId)
+                            .orAbort(null, PenguinLifeWasherSessionCopy.LOAD_FAILED)
+                    }
+                val skusDeferred =
+                    async {
+                        deviceRepository
+                            .fetchWasherSkus(goodsId)
+                            .orAbort(null, PenguinLifeWasherSessionCopy.LOAD_FAILED)
+                    }
+                val attachDeferred =
+                    async {
+                        deviceRepository
+                            .fetchWasherAttachItems(goodsId)
+                            .orAbort(null, PenguinLifeWasherSessionCopy.LOAD_FAILED)
+                    }
+                DeviceParts(
+                    device = deviceDeferred.await(),
+                    skus = skusDeferred.await(),
+                    attachItems = attachDeferred.await(),
+                )
+            }
+
+        /** 设备加载三件套：details 快照、SKU 列表、附加商品列表。 */
+        private data class DeviceParts(
+            val device: PenguinLifeWasherDevice,
+            val skus: List<PenguinLifeWasherSku>,
+            val attachItems: List<PenguinLifeWasherAttachItem>,
+        )
 
         /** 选择洗衣类型；按钮金额由本地 SKU 价格直接计算。 */
         fun selectSku(skuId: String) {

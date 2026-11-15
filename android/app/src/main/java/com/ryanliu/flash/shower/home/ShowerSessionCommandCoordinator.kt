@@ -169,8 +169,8 @@ class ShowerSessionCommandCoordinator
                 } else {
                     ShowerWaterAction.OPEN
                 }
+            markWaterPending(door.doorNo)
             scope.launch {
-                markWaterPending(door.doorNo)
                 try {
                     val commandResult =
                         when (action) {

@@ -28,8 +28,10 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import java.io.IOException
 import javax.inject.Qualifier
 import javax.inject.Singleton
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -184,8 +186,19 @@ internal object PenguinLifeDataModule {
                 secretCipher = secretCipher,
             )
         // 磁盘水合异步进行；HTTP 首请求经 Holder 水合门控等待，主线程不再阻塞。
+        // 数据流终止（磁盘损坏等）时置位门控并落日志：请求按内存凭据继续，不做无界等待。
         scope.launch {
-            dataStore.data.collect { stored -> store.syncHolder(stored) }
+            try {
+                dataStore.data.collect { stored -> store.syncHolder(stored) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: IllegalStateException) {
+                Timber.e(error, "会话数据流终止，后续请求按内存会话发出")
+                sessionHolder.markHydrated()
+            } catch (error: IOException) {
+                Timber.e(error, "会话数据流终止，后续请求按内存会话发出")
+                sessionHolder.markHydrated()
+            }
         }
         return store
     }

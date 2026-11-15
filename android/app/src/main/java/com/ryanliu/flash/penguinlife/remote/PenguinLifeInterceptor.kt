@@ -3,6 +3,7 @@ package com.ryanliu.flash.penguinlife.remote
 import com.ryanliu.flash.penguinlife.core.PenguinLifeSessionHolder
 import okhttp3.Interceptor
 import okhttp3.Response
+import timber.log.Timber
 
 /**
  * 开阀/下单风控上下文：经 OkHttp 请求 tag 传入，触发风控六头附加。
@@ -28,7 +29,10 @@ internal class PenguinLifeAuthInterceptor(
     override fun intercept(chain: Interceptor.Chain): Response {
         val original = chain.request()
         // OkHttp 工作线程等待磁盘水合：主线程不再为会话装载阻塞；超时按当前内存会话继续。
-        sessionHolder.awaitHydration(HYDRATION_WAIT_TIMEOUT_MS)
+        val hydrated = sessionHolder.awaitHydration(HYDRATION_WAIT_TIMEOUT_MS)
+        if (!hydrated) {
+            Timber.w("会话水合等待超时，本次请求按当前内存会话发出")
+        }
         val timestamp = clock().toString()
         val token = sessionHolder.session.token
         val sign =

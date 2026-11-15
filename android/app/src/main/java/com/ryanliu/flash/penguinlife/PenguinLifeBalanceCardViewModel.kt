@@ -8,6 +8,7 @@ import com.ryanliu.flash.penguinlife.data.penguinLifeUserMessage
 import com.ryanliu.flash.penguinlife.session.PenguinLifeLocalSessionStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -37,6 +38,7 @@ class PenguinLifeBalanceCardViewModel
         private val localSessionStore: PenguinLifeLocalSessionStore,
     ) : ViewModel() {
         private val _uiState = MutableStateFlow(PenguinLifeBalanceCardUiState())
+        private var refreshJob: Job? = null
         val uiState: StateFlow<PenguinLifeBalanceCardUiState> = _uiState.asStateFlow()
 
         private val _messages = MutableSharedFlow<String>(extraBufferCapacity = MESSAGE_BUFFER)
@@ -75,29 +77,30 @@ class PenguinLifeBalanceCardViewModel
         }
 
         private fun refresh() {
-            if (_uiState.value.isLoading) {
+            if (refreshJob?.isActive == true) {
                 return
             }
-            viewModelScope.launch {
-                _uiState.value = _uiState.value.copy(isLoading = true, refreshFailed = false)
-                balanceRepository
-                    .fetchBalance()
-                    .fold(
-                        onSuccess = { balance ->
-                            _uiState.value = _uiState.value.copy(balance = balance)
-                        },
-                        onFailure = { error ->
-                            Timber.w(error, "余额刷新失败")
-                            showMessage(error.penguinLifeUserMessage())
-                            _uiState.value =
-                                _uiState.value.copy(
-                                    refreshFailed = true,
-                                )
-                        },
-                    )
-                _uiState.value =
-                    _uiState.value.copy(isLoading = false, hasCompletedRefresh = true)
-            }
+            refreshJob =
+                viewModelScope.launch {
+                    _uiState.value = _uiState.value.copy(isLoading = true, refreshFailed = false)
+                    balanceRepository
+                        .fetchBalance()
+                        .fold(
+                            onSuccess = { balance ->
+                                _uiState.value = _uiState.value.copy(balance = balance)
+                            },
+                            onFailure = { error ->
+                                Timber.w(error, "余额刷新失败")
+                                showMessage(error.penguinLifeUserMessage())
+                                _uiState.value =
+                                    _uiState.value.copy(
+                                        refreshFailed = true,
+                                    )
+                            },
+                        )
+                    _uiState.value =
+                        _uiState.value.copy(isLoading = false, hasCompletedRefresh = true)
+                }
         }
 
         private companion object {

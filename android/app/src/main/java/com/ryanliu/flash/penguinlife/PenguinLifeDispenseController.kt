@@ -28,6 +28,7 @@ import com.ryanliu.flash.penguinlife.di.PenguinLifeCoroutineScope
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -127,7 +128,13 @@ class PenguinLifeDispenseController
             setPhase(goodsId, PenguinLifeDevicePhase.Stopping)
             val job =
                 scope.launch {
-                    runStop(goodsId = goodsId, skuId = skuId)
+                    try {
+                        runStop(goodsId = goodsId, skuId = skuId)
+                    } catch (error: CancellationException) {
+                        // 停水任务被取消时结算链中断：相位必须离开 Stopping，否则该格不可恢复。
+                        setPhase(goodsId, PenguinLifeDevicePhase.Idle)
+                        throw error
+                    }
                 }
             jobs[goodsId] = job
             job.invokeOnCompletion { jobs.remove(goodsId, job) }

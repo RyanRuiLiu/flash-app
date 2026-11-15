@@ -32,8 +32,11 @@ class PenguinLifeWaterDetailCache(
         if (loaded) {
             return
         }
-        loaded = true
-        val raw = dataStore.data.first()[cacheKey] ?: return
+        val raw = dataStore.data.first()[cacheKey]
+        if (raw == null) {
+            loaded = true
+            return
+        }
         runCatching {
             val persisted =
                 Json.decodeFromString(MapSerializer(String.serializer(), String.serializer()), raw)
@@ -43,6 +46,7 @@ class PenguinLifeWaterDetailCache(
                 }
             }
         }.onFailure { error -> Timber.w(error, "饮水详情缓存恢复失败，忽略") }
+        loaded = true
     }
 
     fun get(orderId: String): JsonObject? = cache[orderId]

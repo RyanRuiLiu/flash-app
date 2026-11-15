@@ -13,6 +13,7 @@ import com.ryanliu.flash.penguinlife.data.penguinLifeUserMessage
 import com.ryanliu.flash.penguinlife.session.PenguinLifeLocalSessionStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -57,6 +58,7 @@ class PenguinLifeWaterCardViewModel
     ) : ViewModel() {
         private val filterGoodsId = MutableStateFlow<String?>(null)
         private val refreshState = MutableStateFlow(PenguinLifeWaterRefreshState())
+        private var refreshJob: Job? = null
         private val _messages = MutableSharedFlow<String>(extraBufferCapacity = MESSAGE_BUFFER)
 
         /** 一次性用户消息（Toast 通道，不回放）。 */
@@ -138,7 +140,7 @@ class PenguinLifeWaterCardViewModel
             }
         }
 
-        /** 回前台 / 下拉刷新（登录态）。 */
+        /** 回前台 / 下拉刷新（登录态）；进行中时跳过本次触发。 */
         fun refreshOnEntry() {
             if (localSessionStore.session.value.isLoggedIn) {
                 refresh()
@@ -146,29 +148,30 @@ class PenguinLifeWaterCardViewModel
         }
 
         private fun refresh() {
-            if (refreshState.value.isLoading) {
+            if (refreshJob?.isActive == true) {
                 return
             }
-            viewModelScope.launch {
-                refreshState.value = PenguinLifeWaterRefreshState(isLoading = true)
-                waterRepository
-                    .refreshWaterOrders()
-                    .fold(
-                        onSuccess = {
-                            refreshState.value =
-                                PenguinLifeWaterRefreshState(hasCompletedRefresh = true)
-                        },
-                        onFailure = { error ->
-                            Timber.w(error, "喝水统计刷新失败")
-                            showMessage(error.penguinLifeUserMessage())
-                            refreshState.value =
-                                PenguinLifeWaterRefreshState(
-                                    hasCompletedRefresh = true,
-                                    refreshFailed = true,
-                                )
-                        },
-                    )
-            }
+            refreshJob =
+                viewModelScope.launch {
+                    refreshState.value = PenguinLifeWaterRefreshState(isLoading = true)
+                    waterRepository
+                        .refreshWaterOrders()
+                        .fold(
+                            onSuccess = {
+                                refreshState.value =
+                                    PenguinLifeWaterRefreshState(hasCompletedRefresh = true)
+                            },
+                            onFailure = { error ->
+                                Timber.w(error, "喝水统计刷新失败")
+                                showMessage(error.penguinLifeUserMessage())
+                                refreshState.value =
+                                    PenguinLifeWaterRefreshState(
+                                        hasCompletedRefresh = true,
+                                        refreshFailed = true,
+                                    )
+                            },
+                        )
+                }
         }
 
         private fun waterFilterLabel(filterGoodsId: String?): String =

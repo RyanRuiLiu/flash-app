@@ -1,5 +1,6 @@
 package com.ryanliu.flash.penguinlife.data
 
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.delay
 import timber.log.Timber
 
@@ -115,7 +116,12 @@ internal suspend fun runAfterPaySettlement(
             }
         }
     if (succeededResult.isFailure) {
-        succeededResult.exceptionOrNull()?.let { error -> Timber.w(error, "后付结算失败") }
+        val error = succeededResult.exceptionOrNull()
+        // 取消必须向上传播：结算被中断不等于结算失败，相位由取消方收尾。
+        if (error is CancellationException) {
+            throw error
+        }
+        Timber.w(error, "后付结算失败")
         onFatalMessage(Settlement.SETTLE_FAILED)
         return false
     }

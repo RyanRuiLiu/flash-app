@@ -9,7 +9,9 @@ import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterRepository
 import com.ryanliu.flash.penguinlife.data.penguinLifeUserMessage
 import com.ryanliu.flash.penguinlife.session.PenguinLifeSessionRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.io.IOException
 import javax.inject.Inject
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -73,7 +75,14 @@ class PenguinLifeSettingsViewModel
         /** 切换积分抵扣开关。 */
         fun setUsePointsDiscount(value: Boolean) {
             viewModelScope.launch {
-                devicePreferences.setUsePointsDiscount(value)
+                try {
+                    devicePreferences.setUsePointsDiscount(value)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: IOException) {
+                    Timber.w(error, "积分抵扣开关保存失败")
+                    showMessage("设置保存失败，请重试")
+                }
             }
         }
 
@@ -168,7 +177,13 @@ class PenguinLifeSettingsViewModel
                         .logout()
                         .onFailure { error -> Timber.w(error, "服务端注销失败") }
                         .exceptionOrNull()
-                waterRepository.clearCaches()
+                try {
+                    waterRepository.clearCaches()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: IOException) {
+                    Timber.w(error, "退出登录后清理缓存失败")
+                }
                 showMessage(
                     if (releaseError != null) {
                         releaseError.penguinLifeUserMessage() + "（已清除本地登录信息）"
@@ -184,8 +199,16 @@ class PenguinLifeSettingsViewModel
         fun confirmClearLocalSession() {
             viewModelScope.launch {
                 val token = _uiState.value.session.token
-                sessionRepository.clearLocalSession()
-                waterRepository.clearCaches()
+                try {
+                    sessionRepository.clearLocalSession()
+                    waterRepository.clearCaches()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: IOException) {
+                    Timber.w(error, "清除本地登录信息失败")
+                    showMessage("清除失败，请重试")
+                    return@launch
+                }
                 showMessage("已清除本地登录信息")
                 _uiState.value = PenguinLifeSettingsUiState(tokenInput = token)
             }

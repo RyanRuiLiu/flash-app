@@ -1,6 +1,7 @@
 package com.ryanliu.flash.penguinlife.data
 
 import kotlin.coroutines.cancellation.CancellationException
+import timber.log.Timber
 
 /** 设备会话准入成功后的事实数据（details + skus + 店铺轮廓 + 入口预同步）。 */
 data class PenguinLifeDeviceSessionFacts(
@@ -28,7 +29,7 @@ enum class PenguinLifeWaterAdmissionMode {
 }
 
 /** 准入被拦截（设备硬不可用 / 他用忙碌 / 资料缺失）。 */
-class PenguinLifeAdmissionBlockedException(
+internal class PenguinLifeAdmissionBlockedException(
     override val message: String,
 ) : Exception()
 
@@ -62,7 +63,8 @@ internal suspend fun resolveOutlineCoordinates(
                 lat to lng
             }
         },
-        onFailure = {
+        onFailure = { error ->
+            Timber.w(error, "店铺轮廓获取失败，回退零坐标")
             PenguinLifeAdmissionConstants.FALLBACK_COORDINATE to
                 PenguinLifeAdmissionConstants.FALLBACK_COORDINATE
         },

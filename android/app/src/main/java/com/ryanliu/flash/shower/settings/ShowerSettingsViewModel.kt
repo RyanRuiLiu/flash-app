@@ -6,7 +6,9 @@ import com.ryanliu.flash.shower.data.ShowerCredentialPair
 import com.ryanliu.flash.shower.data.ShowerCredentials
 import com.ryanliu.flash.shower.data.ShowerRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.io.IOException
 import javax.inject.Inject
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -17,6 +19,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import timber.log.Timber
 
 /** 单行账号输入：学号 + 密码。 */
 data class ShowerPairInput(
@@ -123,29 +126,44 @@ class ShowerSettingsViewModel
             }
             viewModelScope.launch {
                 draft.update { current -> current.copy(isSaving = true) }
-                repository.saveCredentials(
-                    ShowerCredentials(
-                        apikey = form.apikeyInput.trim(),
-                        pairs = form.completedPairs(),
-                    ),
-                )
-                draft.update { current ->
-                    current.copy(isSaving = false)
+                try {
+                    repository.saveCredentials(
+                        ShowerCredentials(
+                            apikey = form.apikeyInput.trim(),
+                            pairs = form.completedPairs(),
+                        ),
+                    )
+                    showMessage(SAVE_MESSAGE)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: IOException) {
+                    Timber.w(error, "浴室凭据保存失败")
+                    showMessage(SAVE_FAILED_MESSAGE)
+                } finally {
+                    draft.update { current -> current.copy(isSaving = false) }
                 }
-                showMessage(SAVE_MESSAGE)
             }
         }
 
         private fun clearCredentials() {
             viewModelScope.launch {
                 draft.update { current -> current.copy(isClearConfirmVisible = false) }
-                repository.clearCredentials()
-                draft.value = ShowerDraft.from(ShowerCredentials())
+                try {
+                    repository.clearCredentials()
+                    draft.value = ShowerDraft.from(ShowerCredentials())
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: IOException) {
+                    Timber.w(error, "浴室凭据清除失败")
+                    showMessage(CLEAR_FAILED_MESSAGE)
+                }
             }
         }
 
         private companion object {
             const val SAVE_MESSAGE = "已保存"
+            const val SAVE_FAILED_MESSAGE = "保存失败，请重试"
+            const val CLEAR_FAILED_MESSAGE = "清除失败，请重试"
             const val MESSAGE_BUFFER = 8
         }
     }
