@@ -1,3 +1,5 @@
+@file:Suppress("TooManyFunctions")
+
 package com.ryanliu.flash.penguinlife.washer
 
 import androidx.activity.compose.LocalActivity
@@ -30,15 +32,19 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ryanliu.flash.R
+import com.ryanliu.flash.penguinlife.data.penguinLifeDeviceStatusLabel
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherAttachItem
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherSku
 import com.ryanliu.flash.ui.theme.Tokens
 import com.ryanliu.flash.ui.theme.flashSwitchColors
+
+private const val PAGE_TITLE = "洗衣机"
 
 /** 洗衣机选程序页：设备、待支付订单、洗衣类型、附加商品分区与底部主按钮。 */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -60,7 +66,7 @@ internal fun PenguinLifeWasherScreen(
         modifier = modifier,
         topBar = {
             WasherTopBar(
-                title = uiState.deviceName.ifBlank { "洗衣机" },
+                title = PAGE_TITLE,
                 onNavigateBack = onNavigateBack,
             )
         },
@@ -218,9 +224,24 @@ private fun WasherFormContent(
 @Composable
 private fun WasherDeviceSection(uiState: PenguinLifeWasherUiState) {
     Section(title = "设备") {
-        ListItem(
-            headlineContent = { Text(text = uiState.deviceName.ifBlank { "洗衣机" }) },
-            supportingContent = { Text(text = "洗衣设备") },
+        Text(
+            text = uiState.deviceName.ifBlank { "洗衣机" },
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier =
+                Modifier.padding(
+                    horizontal = Tokens.SpacingLarge,
+                    vertical = Tokens.SpacingXSmall,
+                ),
+        )
+        val statusLabel =
+            penguinLifeDeviceStatusLabel(uiState.device?.deviceErrorCode)
+        Text(
+            text = statusLabel,
+            style = MaterialTheme.typography.bodyMedium,
+            color = deviceStatusColor(statusLabel),
+            modifier = Modifier.padding(horizontal = Tokens.SpacingLarge),
         )
         val announcement = uiState.device?.announcementContent
         if (!announcement.isNullOrBlank()) {
@@ -238,6 +259,14 @@ private fun WasherDeviceSection(uiState: PenguinLifeWasherUiState) {
         }
     }
 }
+
+/** 设备状态色：可用/占用为中性色，故障族（超时/未绑定/已停用/离线/故障/异常）用警示色。 */
+@Composable
+private fun deviceStatusColor(statusLabel: String): Color =
+    when (statusLabel) {
+        "空闲", "使用中", "已预约" -> MaterialTheme.colorScheme.onSurfaceVariant
+        else -> MaterialTheme.colorScheme.error
+    }
 
 @Composable
 private fun Section(
