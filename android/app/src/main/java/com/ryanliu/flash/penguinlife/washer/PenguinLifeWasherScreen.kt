@@ -406,14 +406,14 @@ private fun WasherSkuRow(
             if (subtitle.isNotBlank()) {
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
         Text(
             text = "¥${sku.discountPrice ?: sku.price.orEmpty()}",
-            style = MaterialTheme.typography.bodyLarge,
+            style = MaterialTheme.typography.bodyMedium,
             color = contentColor,
             modifier = Modifier.padding(end = Tokens.SpacingXSmall),
         )
@@ -452,7 +452,7 @@ private fun WasherAttachSection(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = "¥${display.price.orEmpty()} / 份",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.padding(end = Tokens.SpacingMedium),
                         )
                         Switch(
