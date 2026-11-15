@@ -215,6 +215,23 @@ internal class PenguinLifeWasherOrderRepositoryImpl
                     envelope.requireData(PenguinLifeWasherOrderDto.serializer()).toOrderSnapshot()
                 }
 
+        override suspend fun fetchWasherStatusOrders(
+            pageSize: String,
+            displayTag: String,
+        ): Result<List<PenguinLifeWasherOrderListItem>> =
+            remote
+                .orderList(
+                    mapOf(
+                        PenguinLifeApiConfig.FIELD_PAGE to ORDER_LIST_PAGE,
+                        PenguinLifeApiConfig.FIELD_PAGE_SIZE to pageSize,
+                        PenguinLifeApiConfig.FIELD_ORDER_STATUS to ORDER_STATUS_PAID_QUERY,
+                        PenguinLifeApiConfig.FIELD_DISPLAY_TAG to displayTag,
+                    ),
+                ).mapCatching { envelope ->
+                    envelope.requireSuccess()
+                    parseWasherOrderListItems(envelope.data)
+                }
+
         override suspend fun fetchShopOutline(
             orgId: Long,
             goodsId: String,
@@ -270,5 +287,7 @@ internal class PenguinLifeWasherOrderRepositoryImpl
 
         private companion object {
             const val CATEGORY_CODE_WASHER = "00"
+            const val ORDER_LIST_PAGE = "1"
+            const val ORDER_STATUS_PAID_QUERY = "500"
         }
     }

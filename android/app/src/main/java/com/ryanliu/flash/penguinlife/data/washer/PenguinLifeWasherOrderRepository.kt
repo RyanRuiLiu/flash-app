@@ -57,6 +57,12 @@ internal interface PenguinLifeWasherOrderRepository {
 
     suspend fun fetchOrderDetail(orderId: String): Result<PenguinLifeWasherOrderSnapshot>
 
+    /** `order/list` 第 1 页（状态码 500 查询域）条目；洗衣机卡设备状态查询。 */
+    suspend fun fetchWasherStatusOrders(
+        pageSize: String,
+        displayTag: String,
+    ): Result<List<PenguinLifeWasherOrderListItem>>
+
     suspend fun fetchShopOutline(
         orgId: Long,
         goodsId: String,

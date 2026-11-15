@@ -13,8 +13,6 @@ import com.ryanliu.flash.penguinlife.data.washer.parseWasherOrderListItems
 import com.ryanliu.flash.penguinlife.data.washer.toWasherRunningOrder
 import com.ryanliu.flash.penguinlife.data.washer.withFaultSolution
 import com.ryanliu.flash.penguinlife.data.washer.withServerCompleteTime
-import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiConfig
-import com.ryanliu.flash.penguinlife.remote.PenguinLifeRemoteDataSource
 import com.ryanliu.flash.penguinlife.session.PenguinLifeLocalSessionStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -43,7 +41,6 @@ internal data class PenguinLifeWasherCardUiState(
 internal class PenguinLifeWasherCardViewModel
     @Inject
     constructor(
-        private val remote: PenguinLifeRemoteDataSource,
         private val deviceRepository: PenguinLifeDeviceRepository,
         private val orderRepository: PenguinLifeWasherOrderRepository,
         private val sessionStore: PenguinLifeLocalSessionStore,
@@ -144,14 +141,9 @@ internal class PenguinLifeWasherCardViewModel
 
         private suspend fun refreshRunningOrders(goodsIds: Set<String>) {
             val result =
-                remote.orderList(
-                    fields =
-                        mapOf(
-                            PenguinLifeApiConfig.FIELD_PAGE to "1",
-                            PenguinLifeApiConfig.FIELD_PAGE_SIZE to PAGE_SIZE,
-                            PenguinLifeApiConfig.FIELD_ORDER_STATUS to STATUS_PAID_QUERY,
-                            PenguinLifeApiConfig.FIELD_DISPLAY_TAG to DISPLAY_TAG_WASH_AND_DRY,
-                        ),
+                orderRepository.fetchWasherStatusOrders(
+                    pageSize = PAGE_SIZE,
+                    displayTag = DISPLAY_TAG_WASH_AND_DRY,
                 )
             if (result.isFailure) {
                 Timber.w(result.exceptionOrNull(), "运行订单刷新失败，运行单已清空")
@@ -160,7 +152,8 @@ internal class PenguinLifeWasherCardViewModel
             }
             runningOrders.value =
                 coroutineScope {
-                    parseWasherOrderListItems(result.getOrNull()?.data)
+                    result
+                        .getOrDefault(emptyList())
                         .mapNotNull { item -> item.toWasherRunningOrder(goodsIds) }
                         .map { order ->
                             async {
@@ -177,7 +170,6 @@ internal class PenguinLifeWasherCardViewModel
 
         private companion object {
             const val PAGE_SIZE = "30"
-            const val STATUS_PAID_QUERY = "500"
             const val DISPLAY_TAG_WASH_AND_DRY = "001"
         }
     }
