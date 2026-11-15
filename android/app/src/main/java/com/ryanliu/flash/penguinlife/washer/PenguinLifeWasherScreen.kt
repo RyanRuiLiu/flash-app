@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -406,7 +407,7 @@ private fun WasherSkuRow(
             if (subtitle.isNotBlank()) {
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -445,7 +446,11 @@ private fun WasherAttachSection(
                 },
                 supportingContent = {
                     display.description?.takeIf { it.isNotBlank() }?.let { description ->
-                        Text(text = description)
+                        Text(
+                            text = description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 },
                 trailingContent = {
@@ -455,19 +460,20 @@ private fun WasherAttachSection(
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.padding(end = Tokens.SpacingMedium),
                         )
-                        Switch(
+                        Checkbox(
                             checked = selected != null,
-                            onCheckedChange = {
-                                onAction(
-                                    PenguinLifeWasherAction.ToggleAttach(
-                                        selected?.skuId ?: onePortion.skuId,
-                                    ),
-                                )
-                            },
-                            colors = flashSwitchColors(),
+                            onCheckedChange = null,
                         )
                     }
                 },
+                modifier =
+                    Modifier.clickable {
+                        onAction(
+                            PenguinLifeWasherAction.ToggleAttach(
+                                selected?.skuId ?: onePortion.skuId,
+                            ),
+                        )
+                    },
             )
         }
     }
