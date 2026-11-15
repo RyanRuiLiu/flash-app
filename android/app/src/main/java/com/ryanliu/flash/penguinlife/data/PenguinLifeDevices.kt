@@ -15,3 +15,11 @@ internal object PenguinLifeDevices {
             PenguinLifeDevice(goodsId = "1100953319", name = "28-2右"),
         )
 }
+
+/** 喝水记录卡筛选清单：预设去掉不参与单独筛选的 28-2左（「全部」仍含其订单）。 */
+internal object PenguinLifeWaterFilterDevices {
+    private val EXCLUDED_GOODS_IDS = setOf("1100953315")
+
+    val ALL: List<PenguinLifeDevice> =
+        PenguinLifeDevices.ALL.filter { device -> device.goodsId !in EXCLUDED_GOODS_IDS }
+}

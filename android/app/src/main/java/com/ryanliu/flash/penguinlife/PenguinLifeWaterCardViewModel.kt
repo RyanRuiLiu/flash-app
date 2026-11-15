@@ -3,7 +3,7 @@ package com.ryanliu.flash.penguinlife
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ryanliu.flash.penguinlife.data.PenguinLifeDevice
-import com.ryanliu.flash.penguinlife.data.PenguinLifeDevices
+import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterFilterDevices
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterFilterStore
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterHomeStats
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterRepository
@@ -56,8 +56,8 @@ class PenguinLifeWaterCardViewModel
         private val filterGoodsId = MutableStateFlow<String?>(null)
         private val refreshState = MutableStateFlow(PenguinLifeWaterRefreshState())
 
-        /** 设备清单（开发期配置）。 */
-        private val devices: List<PenguinLifeDevice> = PenguinLifeDevices.ALL
+        /** 筛选循环设备清单（开发期配置；不含 28-2左）。 */
+        private val filterDevices: List<PenguinLifeDevice> = PenguinLifeWaterFilterDevices.ALL
 
         /** 卡片状态流。 */
         val uiState: StateFlow<PenguinLifeWaterCardUiState> =
@@ -118,9 +118,9 @@ class PenguinLifeWaterCardViewModel
             }
         }
 
-        /** 点击卡片循环设备筛选（预设清单反向：全部 → 右 → 中 → 左 → 全部）。 */
+        /** 点击卡片循环设备筛选（筛选清单反向：全部 → 右 → 中 → 全部）。 */
         fun cycleFilter() {
-            val next = nextWaterFilterGoodsId(filterGoodsId.value, devices)
+            val next = nextWaterFilterGoodsId(filterGoodsId.value, filterDevices)
             filterGoodsId.value = next
             viewModelScope.launch {
                 filterStore.setFilterGoodsId(next)
@@ -160,7 +160,7 @@ class PenguinLifeWaterCardViewModel
         }
 
         private fun waterFilterLabel(filterGoodsId: String?): String =
-            devices
+            filterDevices
                 .firstOrNull { device -> device.goodsId == filterGoodsId }
                 ?.name
                 ?: FILTER_ALL_LABEL
