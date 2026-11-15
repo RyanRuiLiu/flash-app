@@ -47,6 +47,7 @@ class ShowerLocalDataSource(
                 clearCredentials()
             }
         }
+        credentialsHolder.markHydrated()
     }
 
     suspend fun setEnabled(enabled: Boolean) {

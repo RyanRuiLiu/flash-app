@@ -34,9 +34,7 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import okhttp3.Dispatcher
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -179,9 +177,7 @@ internal object PenguinLifeDataModule {
                 sessionHolder = sessionHolder,
                 secretCipher = secretCipher,
             )
-        runBlocking(Dispatchers.IO) {
-            store.syncHolder(dataStore.data.first())
-        }
+        // 磁盘水合异步进行；HTTP 首请求经 Holder 水合门控等待，主线程不再阻塞。
         scope.launch {
             dataStore.data.collect { stored -> store.syncHolder(stored) }
         }

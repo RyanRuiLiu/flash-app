@@ -27,6 +27,8 @@ internal class PenguinLifeAuthInterceptor(
 ) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val original = chain.request()
+        // OkHttp 工作线程等待磁盘水合：主线程不再为会话装载阻塞；超时按当前内存会话继续。
+        sessionHolder.awaitHydration(HYDRATION_WAIT_TIMEOUT_MS)
         val timestamp = clock().toString()
         val token = sessionHolder.session.token
         val sign =
@@ -72,5 +74,9 @@ internal class PenguinLifeAuthInterceptor(
                     }
                 }.build()
         return chain.proceed(signed)
+    }
+
+    private companion object {
+        const val HYDRATION_WAIT_TIMEOUT_MS = 3_000L
     }
 }

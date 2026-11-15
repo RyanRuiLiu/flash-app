@@ -10,6 +10,8 @@ internal class ShowerAuthInterceptor(
 ) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val original = chain.request()
+        // OkHttp 工作线程等待磁盘水合：主线程不再为凭据装载阻塞；超时按当前内存凭据继续。
+        credentialsHolder.awaitHydration(HYDRATION_WAIT_TIMEOUT_MS)
         val identity = credentialsHolder.credentials.token.trim()
         val signed =
             if (identity.isBlank()) {
@@ -21,5 +23,9 @@ internal class ShowerAuthInterceptor(
                     .build()
             }
         return chain.proceed(signed)
+    }
+
+    private companion object {
+        const val HYDRATION_WAIT_TIMEOUT_MS = 3_000L
     }
 }

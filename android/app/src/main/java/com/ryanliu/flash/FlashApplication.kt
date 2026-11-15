@@ -21,7 +21,7 @@ class FlashApplication : Application() {
         }
     }
 
-    /** 注入即触发 DataStore → 内存会话的水合（runBlocking，进程级一次）。 */
+    /** 注入即触发 DataStore → 内存会话的异步水合；HTTP 首请求经 Holder 水合门控等待。 */
     @Inject
     lateinit var localSessionStore: PenguinLifeLocalSessionStore
 

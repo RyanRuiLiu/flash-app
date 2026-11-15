@@ -55,6 +55,7 @@ class PenguinLifeLocalSessionStore(
                 }
             }
         }
+        sessionHolder.markHydrated()
     }
 
     suspend fun saveSession(session: PenguinLifeSession) {

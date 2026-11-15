@@ -24,6 +24,7 @@ internal class PenguinLifeAuthInterceptorTest {
 
     @Before
     fun setUp() {
+        sessionHolder.markHydrated()
         server = MockWebServer()
         server.start()
         client =
