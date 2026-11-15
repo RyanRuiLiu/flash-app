@@ -19,7 +19,7 @@ import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 
 /**
- * 截取模式 token 提供者回归测试：绑定设备 → 测算换发链路、未绑定失败、401 自动重登。
+ * 截取模式 token 提供者回归测试：测算换发链路、目标机未绑定自动绑定、401 自动重登。
  */
 internal class XinghuoWasherPayTokenProviderTest {
     private lateinit var server: MockWebServer
@@ -50,18 +50,17 @@ internal class XinghuoWasherPayTokenProviderTest {
             enqueueJson(selectJson)
             enqueueJson(mintJson)
 
-            val result = provider.acquirePayToken("1101169506", "1056020976", "3")
+            val result =
+                provider.acquirePayToken(
+                    "1101169506",
+                    "200103230",
+                    "1056020976",
+                    "3",
+                    "南通大学5号机",
+                )
 
             assertTrue(result.isSuccess)
             assertEquals("minted-token", result.getOrNull())
-        }
-
-    @Test
-    fun acquire_unboundDevice_failsWithMessage() =
-        runTest {
-            enqueueJson(emptyMachineListJson)
-            val result = provider.acquirePayToken("1101169506", "1056020976", "3")
-            assertEquals("设备未绑定星火助手", result.exceptionOrNull()?.message)
         }
 
     @Test
@@ -72,11 +71,41 @@ internal class XinghuoWasherPayTokenProviderTest {
             enqueueJson(selectJson)
             enqueueJson(mintJson)
 
-            val result = provider.acquirePayToken("1101169506", "1056020976", "3")
+            val result =
+                provider.acquirePayToken(
+                    "1101169506",
+                    "200103230",
+                    "1056020976",
+                    "3",
+                    "南通大学5号机",
+                )
 
             assertTrue(result.isSuccess)
             assertEquals("minted-token", result.getOrNull())
             assertEquals(1, fakeRepository.reloginCalls)
+        }
+
+    @Test
+    fun acquire_unboundTarget_autobindsThenSelects() =
+        runTest {
+            enqueueJson(machineListJson) // 清单只有 5 号，目标 7 号未绑定
+            enqueueJson("""{"code":0,"msg":"绑定成功","data":{"id":418}}""")
+            enqueueJson(selectJson)
+            enqueueJson(mintJson)
+
+            val result =
+                provider.acquirePayToken(
+                    "1101169508",
+                    "200103230",
+                    "1056020988",
+                    "3",
+                    "南通大学7号机",
+                )
+
+            assertTrue(result.isSuccess)
+            assertEquals("minted-token", result.getOrNull())
+            val recorded = server.takeRequest()
+            assertEquals("/api/machine/list", recorded.path)
         }
 
     @Test
@@ -85,7 +114,14 @@ internal class XinghuoWasherPayTokenProviderTest {
             server.enqueue(
                 MockResponse().setResponseCode(500).setBody("""{"code":-1,"msg":"boom"}"""),
             )
-            val result = provider.acquirePayToken("1101169506", "1056020976", "3")
+            val result =
+                provider.acquirePayToken(
+                    "1101169506",
+                    "200103230",
+                    "1056020976",
+                    "3",
+                    "南通大学5号机",
+                )
             assertEquals("网络异常", result.exceptionOrNull()?.message)
         }
 
@@ -111,11 +147,6 @@ internal class XinghuoWasherPayTokenProviderTest {
     private val mintJson =
         """
         {"code":0,"msg":"ok","data":{"token":"minted-token","coupon_applied":true}}
-        """
-
-    private val emptyMachineListJson =
-        """
-        {"code":0,"msg":"ok","data":{"list":[]}}
         """
 
     private fun buildRemote(): XinghuoRemoteDataSource =

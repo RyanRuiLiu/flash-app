@@ -280,8 +280,10 @@ internal class PenguinLifeWasherSessionCoordinator
                         payTokenProvider
                             .acquirePayToken(
                                 goodsId = session.goodsId,
+                                shopId = session.device.orgId.orEmpty(),
                                 skuId = sku.skuId,
                                 skuPrice = sku.price.orEmpty(),
+                                deviceName = session.deviceName,
                             ).fold(
                                 onSuccess = { token -> session.copy(payToken = token) },
                                 onFailure = { error ->

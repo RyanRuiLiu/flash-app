@@ -28,4 +28,9 @@ interface XinghuoApiService {
     suspend fun orderPreview(
         @retrofit2.http.Body request: XinghuoOrderPreviewRequest,
     ): XinghuoEnvelope
+
+    @retrofit2.http.POST(XinghuoApiConfig.PATH_MACHINE_BIND)
+    suspend fun machineBind(
+        @retrofit2.http.Body request: XinghuoMachineBindRequest,
+    ): XinghuoEnvelope
 }

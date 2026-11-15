@@ -28,6 +28,10 @@ class XinghuoRemoteDataSource(
     suspend fun machineSelect(id: Long): Result<XinghuoEnvelope> =
         call { api.machineSelect(XinghuoMachineSelectRequest(id = id)) }
 
+    /** 绑定常用设备，返回新条目 id。 */
+    suspend fun machineBind(request: XinghuoMachineBindRequest): Result<XinghuoEnvelope> =
+        call { api.machineBind(request) }
+
     /** 按会话测算所选服务的最优卡券，换发会话 token。 */
     suspend fun orderPreview(request: XinghuoOrderPreviewRequest): Result<XinghuoEnvelope> =
         call { api.orderPreview(request) }

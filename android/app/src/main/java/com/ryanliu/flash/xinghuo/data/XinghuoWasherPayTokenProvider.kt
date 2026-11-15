@@ -2,6 +2,8 @@ package com.ryanliu.flash.xinghuo.data
 
 import com.ryanliu.flash.core.washerpay.WasherPayTokenProvider
 import com.ryanliu.flash.xinghuo.remote.XinghuoEnvelope
+import com.ryanliu.flash.xinghuo.remote.XinghuoMachineBindRequest
+import com.ryanliu.flash.xinghuo.remote.XinghuoMachineBoundDto
 import com.ryanliu.flash.xinghuo.remote.XinghuoMachineListDto
 import com.ryanliu.flash.xinghuo.remote.XinghuoMachineSessionDto
 import com.ryanliu.flash.xinghuo.remote.XinghuoOrderPreviewMintDto
@@ -28,11 +30,13 @@ class XinghuoWasherPayTokenProvider
 
         override suspend fun acquirePayToken(
             goodsId: String,
+            shopId: String,
             skuId: String,
             skuPrice: String,
+            deviceName: String,
         ): Result<String> =
             try {
-                Result.success(runAcquisition(goodsId, skuId, skuPrice))
+                Result.success(runAcquisition(goodsId, shopId, skuId, skuPrice, deviceName))
             } catch (error: CancellationException) {
                 throw error
             } catch (error: IllegalStateException) {
@@ -45,18 +49,39 @@ class XinghuoWasherPayTokenProvider
 
         private suspend fun runAcquisition(
             goodsId: String,
+            shopId: String,
             skuId: String,
             skuPrice: String,
+            deviceName: String,
         ): String {
             val machines =
                 authorized { remote.machineList() }
                     .requireData(XinghuoMachineListDto.serializer())
                     .list
-            val machine =
-                machines.firstOrNull { item -> item.machineId == goodsId }
-                    ?: throw IllegalStateException(NOT_BOUND_MESSAGE)
+            // 会话 token 与设备无绑定关系（实测跨机下单成功）；目标机未绑定时
+            // 以无码形态自动绑定（星火前端同款兜底），绑定响应即含新条目 id。
+            val boundId =
+                machines.firstOrNull { item -> item.machineId == goodsId }?.id
+                    ?: authorized {
+                        remote.machineBind(
+                            XinghuoMachineBindRequest(
+                                name =
+                                    deviceName.ifBlank {
+                                        BIND_NAME_FALLBACK +
+                                            goodsId.takeLast(
+                                                4,
+                                            )
+                                    },
+                                machineId = goodsId,
+                                category = CATEGORY_WASHER,
+                                shopId = shopId,
+                                codeType = "",
+                                codeValue = goodsId,
+                            ),
+                        )
+                    }.requireData(XinghuoMachineBoundDto.serializer()).id
             val session =
-                authorized { remote.machineSelect(machine.id) }
+                authorized { remote.machineSelect(boundId) }
                     .requireData(XinghuoMachineSessionDto.serializer())
             val minted =
                 authorized {
@@ -65,7 +90,7 @@ class XinghuoWasherPayTokenProvider
                             skuId = skuId,
                             amount = AMOUNT_SINGLE,
                             goodsId = goodsId,
-                            shopId = session.shopId,
+                            shopId = shopId,
                             token = session.token,
                             price = skuPrice.toDoubleOrNull() ?: 0.0,
                         ),
@@ -105,7 +130,8 @@ class XinghuoWasherPayTokenProvider
             )
 
         private companion object {
-            const val NOT_BOUND_MESSAGE = "设备未绑定星火助手"
+            const val BIND_NAME_FALLBACK = "洗衣机"
+            const val CATEGORY_WASHER = "洗衣机"
             const val MINT_EMPTY_MESSAGE = "获取洗衣优惠失败，请重试"
             const val RELAUNCH_FAILED_MESSAGE = "星火助手登录失效，请重新登录"
             const val AMOUNT_SINGLE = "1"
