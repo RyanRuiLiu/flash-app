@@ -6,6 +6,7 @@ import com.ryanliu.flash.penguinlife.remote.PenguinLifeError
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeRemoteDataSource
 import java.math.BigDecimal
 import java.time.ZoneId
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -68,6 +69,11 @@ class PenguinLifeWaterRepository(
                 PenguinLifeWaterOrdersSnapshot(orders = included, boundaries = boundaries)
             ordersSnapshotState.value = snapshot
             snapshot
+        }.onFailure { error ->
+            // CancellationException 必须向上传播：吞成 Result.failure 会把取消伪装成网络错误。
+            if (error is CancellationException) {
+                throw error
+            }
         }
 
     /** 分页拉取饮水订单，直到覆盖近 7 天窗口或短页；超过上限整次失败。 */

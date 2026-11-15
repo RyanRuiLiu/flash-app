@@ -1,5 +1,7 @@
 package com.ryanliu.flash.penguinlife.data
 
+import kotlin.coroutines.cancellation.CancellationException
+
 /** 设备会话准入成功后的事实数据（details + skus + 店铺轮廓 + 入口预同步）。 */
 data class PenguinLifeDeviceSessionFacts(
     val goodsId: String,
@@ -209,4 +211,9 @@ internal suspend fun runDispenseAdmission(
             usePointsDiscount = usePointsDiscount,
             admissionMode = admissionMode,
         )
+    }.onFailure { error ->
+        // CancellationException 必须向上传播：取消不应被伪装成准入失败。
+        if (error is CancellationException) {
+            throw error
+        }
     }
