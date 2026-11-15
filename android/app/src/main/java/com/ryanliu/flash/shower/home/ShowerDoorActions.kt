@@ -77,6 +77,9 @@ internal object ShowerDoorClickActions {
 
     fun showAssignedDuration(state: String): Boolean = activeStates.contains(state)
 
+    /** 门域占用组：waiting / bathing / paused。 */
+    fun isOccupiedState(state: String): Boolean = activeStates.contains(state)
+
     /** 时长读屏文案：超过一分钟按「X分Y秒」，否则「Y秒」。 */
     fun formatDuration(totalSeconds: Long): String =
         if (totalSeconds >= MINUTE_SECONDS) {

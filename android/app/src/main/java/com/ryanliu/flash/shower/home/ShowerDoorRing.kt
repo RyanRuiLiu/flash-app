@@ -52,8 +52,8 @@ private const val DISK_CENTER_RELATIVE_ALPHA = 0.5f
 private const val TRACK_RELATIVE_ALPHA = 0.7f
 private const val MINE_STROKE_COLOR_ALPHA = 0.7f
 
-/** 水控授权描边色：与状态色系同源的蓝。 */
-private val WATER_STROKE_COLOR = Color(0xFF3B82F6)
+/** 水控授权描边色：紫（仅在未占用的喷头上显示）。 */
+private val WATER_STROKE_COLOR = Color(0xFFA855F7)
 private const val INDETERMINATE_ROTATION_MILLIS = 700
 private const val FULL_CIRCLE_DEGREES = 360f
 private const val MINE_STROKE_ALPHA_EPSILON = 0.01f

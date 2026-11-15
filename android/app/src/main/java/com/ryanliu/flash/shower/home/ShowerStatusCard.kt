@@ -228,9 +228,10 @@ private fun ShowerDoorCell(
         ShowerDoorClickActions.assignedDurationSeconds(door, serverNowSeconds)
     val isMine =
         door.certno.isNotBlank() && credentials.pairs.any { pair -> pair.studentId == door.certno }
-    // 水控描边：板授权位开（仅合法状态字节可信）且 无红描边（红优先）。
+    // 水控描边：板授权位开（仅合法状态字节可信）且 门域未占用 且 无红描边（红优先）。
     val waterAuthorized = isWaterAuthorized(waterBoardStatuses[door.doorNo])
-    val showWaterStroke = waterAuthorized && !isMine
+    val showWaterStroke =
+        waterAuthorized && !isMine && !ShowerDoorClickActions.isOccupiedState(door.state)
     val doorNumberColor = MaterialTheme.colorScheme.onSurface
     val cellContentDescription =
         buildString {
