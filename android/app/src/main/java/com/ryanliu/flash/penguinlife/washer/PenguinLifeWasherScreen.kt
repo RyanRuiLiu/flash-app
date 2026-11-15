@@ -75,8 +75,8 @@ internal fun PenguinLifeWasherScreen(
     LaunchedEffect(goodsId) {
         viewModel.start(goodsId, deviceName)
     }
-    // 协调器状态跨导航存留：路由 goodsId 与状态不符的一律按未加载处理，避免闪现上一台设备。
-    val stale = uiState.goodsId != goodsId
+    // 协调器状态跨导航存留：残留**另一台**设备的状态按未加载处理（空 goodsId 是失败态，不按 stale）。
+    val stale = uiState.goodsId.isNotEmpty() && uiState.goodsId != goodsId
     val primaryAction = penguinLifeWasherPrimaryAction(uiState)
     Scaffold(
         modifier = modifier,

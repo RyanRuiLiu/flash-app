@@ -36,10 +36,6 @@ internal sealed interface PenguinLifeWasherAction {
 
     data object Confirm : PenguinLifeWasherAction
 
-    data object RetryPay : PenguinLifeWasherAction
-
-    data object CancelUnpaid : PenguinLifeWasherAction
-
     data object Reload : PenguinLifeWasherAction
 }
 
@@ -59,7 +55,6 @@ internal data class PenguinLifeWasherUiState(
     val errorMessage: String? = null,
     val busyLabel: String? = null,
     val canSubmit: Boolean = false,
-    val canRetryPay: Boolean = false,
 )
 
 /** 底部主按钮的文案/可用态/动作。 */
@@ -76,7 +71,7 @@ private val NON_BUSY_PHASES =
         PenguinLifeWasherPhase.Loading,
     )
 
-/** 底部主按钮唯一推导；Screen 只消费，不再重复推导文案。 */
+/** 底部主按钮唯一推导；Screen 只消费，不再重复推导文案。失败不提供重试按钮。 */
 internal fun penguinLifeWasherPrimaryAction(
     uiState: PenguinLifeWasherUiState,
 ): PenguinLifeWasherPrimaryAction {
@@ -84,7 +79,8 @@ internal fun penguinLifeWasherPrimaryAction(
     return when {
         uiState.phase == PenguinLifeWasherPhase.Loading ||
             uiState.phase == PenguinLifeWasherPhase.Running ||
-            uiState.phase == PenguinLifeWasherPhase.Completed
+            uiState.phase == PenguinLifeWasherPhase.Completed ||
+            uiState.phase == PenguinLifeWasherPhase.Failed
         -> {
             PenguinLifeWasherPrimaryAction(label = null, enabled = false, action = null)
         }
@@ -95,14 +91,6 @@ internal fun penguinLifeWasherPrimaryAction(
                 enabled = false,
                 action = null,
             )
-        }
-
-        uiState.canRetryPay -> {
-            PenguinLifeWasherPrimaryAction("继续支付", true, PenguinLifeWasherAction.RetryPay)
-        }
-
-        uiState.phase == PenguinLifeWasherPhase.Failed -> {
-            PenguinLifeWasherPrimaryAction("重试", true, PenguinLifeWasherAction.Reload)
         }
 
         uiState.estimatedPrice != null -> {
@@ -230,7 +218,6 @@ internal fun PenguinLifeWasherSessionState.toWasherUiState(): PenguinLifeWasherU
                 estimatedPrice = session?.estimatedPrice,
                 // 有设备内容（表单可见）的失败走 Toast 反馈；仅整页无内容时在页面显示。
                 errorMessage = if (session?.device == null) message else null,
-                canRetryPay = canRetryPay,
             )
         }
     }
@@ -238,8 +225,12 @@ internal fun PenguinLifeWasherSessionState.toWasherUiState(): PenguinLifeWasherU
 /** 状态机 message → 一次性操作反馈（Toast 通道）；页面级失败（无设备内容）返回 null。 */
 internal fun PenguinLifeWasherSessionState.penguinLifeWasherFeedback(): String? =
     when (this) {
+        is PenguinLifeWasherSessionState.SelectingSku -> {
+            errorMessage
+        }
+
         is PenguinLifeWasherSessionState.Failed -> {
-            if (session?.device == null) null else message
+            null
         }
 
         is PenguinLifeWasherSessionState.Running -> {

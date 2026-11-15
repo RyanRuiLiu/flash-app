@@ -71,7 +71,4 @@ internal interface PenguinLifeWasherOrderRepository {
     suspend fun fetchCombineDetail(combineNo: String): Result<PenguinLifeWasherCombineDetail>
 
     suspend fun fetchFaultSolution(orderNo: String): String?
-
-    /** 取消组合单（`trade/combine/cancel`）。 */
-    suspend fun cancelCombine(combineNo: String): Result<Unit>
 }

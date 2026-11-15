@@ -115,12 +115,6 @@ class PenguinLifeRemoteDataSource(
     suspend fun tradeCombineDetail(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
         call { api.tradeCombineDetail(withToken(fields)) }
 
-    suspend fun tradeCombineCancel(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
-        call { api.tradeCombineCancel(withToken(fields)) }
-
-    suspend fun orderCancel(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
-        call { api.orderCancel(withToken(fields)) }
-
     suspend fun tradeCheckDeviceStatus(
         fields: Map<String, String>,
     ): Result<PenguinLifeApiEnvelope> = call { api.tradeCheckDeviceStatus(withToken(fields)) }

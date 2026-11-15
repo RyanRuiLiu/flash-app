@@ -44,8 +44,9 @@ data class PenguinLifeApiEnvelope(
 
     private fun <T> decodeData(deserializer: DeserializationStrategy<T>): T? =
         data?.let { element ->
-            kotlinx.serialization.json.Json
-                .decodeFromJsonElement(deserializer, element)
+            // 弱 schema：用 PenguinLifeJson（ignoreUnknownKeys）而非默认 Json，
+            // 服务端新增字段（如 preview 的 showBcm）不得打断解析。
+            PenguinLifeJson.decodeFromJsonElement(deserializer, element)
         }
 }
 

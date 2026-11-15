@@ -196,18 +196,6 @@ interface PenguinLifeApiService {
     ): PenguinLifeApiEnvelope
 
     @retrofit2.http.FormUrlEncoded
-    @retrofit2.http.POST(PenguinLifeApiConfig.PATH_TRADE_COMBINE_CANCEL)
-    suspend fun tradeCombineCancel(
-        @retrofit2.http.FieldMap fields: Map<String, String>,
-    ): PenguinLifeApiEnvelope
-
-    @retrofit2.http.FormUrlEncoded
-    @retrofit2.http.POST(PenguinLifeApiConfig.PATH_ORDER_CANCEL)
-    suspend fun orderCancel(
-        @retrofit2.http.FieldMap fields: Map<String, String>,
-    ): PenguinLifeApiEnvelope
-
-    @retrofit2.http.FormUrlEncoded
     @retrofit2.http.POST(PenguinLifeApiConfig.PATH_TRADE_CHECK_DEVICE_STATUS)
     suspend fun tradeCheckDeviceStatus(
         @retrofit2.http.FieldMap fields: Map<String, String>,

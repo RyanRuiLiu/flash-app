@@ -200,8 +200,8 @@ internal class PenguinLifeWasherSessionCoordinator
             }
         }
 
-        /** 支付取消/失败/状态超时后继续支付；复用已有订单并走 againPay。 */
-        fun retryPay(activity: Activity? = null) {
+        /** 支付取消/失败/状态超时后继续支付；复用已有订单并走 againPay。确认下单按钮同样入口。 */
+        private fun retryPay(activity: Activity? = null) {
             if (paymentJob?.isActive == true) {
                 return
             }
@@ -212,19 +212,7 @@ internal class PenguinLifeWasherSessionCoordinator
         /** 运行页手动刷新。 */
         fun refreshRunning() {
             val session =
-                when (val current = mutableState.value) {
-                    is PenguinLifeWasherSessionState.Running -> {
-                        current.session
-                    }
-
-                    is PenguinLifeWasherSessionState.Failed -> {
-                        current.takeIf { failed -> failed.canRefreshOrder }?.session
-                    }
-
-                    else -> {
-                        null
-                    }
-                } ?: return
+                (mutableState.value as? PenguinLifeWasherSessionState.Running)?.session ?: return
             scope.launch {
                 paymentMutex.withLock {
                     loadDetail(session)
@@ -232,50 +220,13 @@ internal class PenguinLifeWasherSessionCoordinator
             }
         }
 
-        /** 取消未支付订单；组合单调用服务端取消，主 SKU 只清本地引用。 */
-        fun cancelUnpaid() {
-            val session =
-                when (val current = mutableState.value) {
-                    is PenguinLifeWasherSessionState.SelectingSku -> current.session
-                    is PenguinLifeWasherSessionState.Failed -> current.session
-                    else -> null
-                }?.takeIf { current -> current.createdOrder != null } ?: return
-            scope.launch {
-                val combineNo = session.createdOrder?.combineNo
-                if (combineNo != null) {
-                    orderRepository.cancelCombine(combineNo)
-                }
-                val cleared =
-                    session.copy(
-                        preview = null,
-                        createdOrder = null,
-                        washerOrder = null,
-                    )
-                mutableState.value = PenguinLifeWasherSessionState.SelectingSku(cleared)
-            }
-        }
-
         private fun payableSession(): PenguinLifeWasherSession? =
-            when (val current = mutableState.value) {
-                is PenguinLifeWasherSessionState.SelectingSku -> {
-                    current.session
-                }
-
-                is PenguinLifeWasherSessionState.Failed -> {
-                    current.takeIf { failed -> failed.canRetryPay }?.session
-                }
-
-                else -> {
-                    null
-                }
-            }
+            (mutableState.value as? PenguinLifeWasherSessionState.SelectingSku)?.session
 
         private fun retryableSession(): PenguinLifeWasherSession? =
-            when (val current = mutableState.value) {
-                is PenguinLifeWasherSessionState.SelectingSku -> current.session
-                is PenguinLifeWasherSessionState.Failed -> current.session
-                else -> null
-            }?.takeIf { current -> current.createdOrder != null }
+            (mutableState.value as? PenguinLifeWasherSessionState.SelectingSku)
+                ?.session
+                ?.takeIf { current -> current.createdOrder != null }
 
         private fun launchPayment(block: suspend () -> Unit) {
             paymentJob =
@@ -366,12 +317,10 @@ internal class PenguinLifeWasherSessionCoordinator
                         .orAbort(
                             withCreated,
                             PenguinLifeWasherSessionCopy.COMBINE_DETAIL_FAILED,
-                            canRetryPay = true,
                         ).washerOrder
                         ?: abort(
                             withCreated,
                             PenguinLifeWasherSessionCopy.COMBINE_DETAIL_FAILED,
-                            canRetryPay = true,
                         )
                 } else {
                     null
@@ -388,7 +337,6 @@ internal class PenguinLifeWasherSessionCoordinator
                     ?: abort(
                         session,
                         PenguinLifeWasherSessionCopy.PREPAY_FAILED,
-                        canRetryPay = true,
                     )
             val payment =
                 orderRepository
@@ -396,13 +344,11 @@ internal class PenguinLifeWasherSessionCoordinator
                     .orAbort(
                         session,
                         PenguinLifeWasherSessionCopy.PREPAY_FAILED,
-                        canRetryPay = true,
                     )
             if (payment.prepayParam.isBlank()) {
                 abort(
                     session,
                     PenguinLifeWasherSessionCopy.PREPAY_FAILED,
-                    canRetryPay = true,
                 )
             }
             mutableState.value = PenguinLifeWasherSessionState.Paying(session, payment)
@@ -421,13 +367,11 @@ internal class PenguinLifeWasherSessionCoordinator
                     .orAbort(
                         session,
                         PenguinLifeWasherSessionCopy.PAY_FAILED,
-                        canRetryPay = true,
                     )
             if (channels.none { channel -> channel.isUsableAlipay() }) {
                 abort(
                     session,
                     PenguinLifeWasherSessionCopy.NO_ALIPAY,
-                    canRetryPay = true,
                 )
             }
             checkHealth(session)
@@ -448,7 +392,6 @@ internal class PenguinLifeWasherSessionCoordinator
                     abort(
                         session,
                         PenguinLifeWasherSessionCopy.PAY_CANCELLED,
-                        canRetryPay = true,
                     )
                 }
 
@@ -456,7 +399,6 @@ internal class PenguinLifeWasherSessionCoordinator
                     abort(
                         session,
                         result.message ?: PenguinLifeWasherSessionCopy.PAY_FAILED,
-                        canRetryPay = true,
                     )
                 }
             }
@@ -468,7 +410,6 @@ internal class PenguinLifeWasherSessionCoordinator
                     ?: abort(
                         session,
                         PenguinLifeWasherSessionCopy.PAY_FAILED,
-                        canRetryPay = true,
                     )
             mutableState.value = PenguinLifeWasherSessionState.PollingPayStatus(session)
             if (!pollUntilTrue(payStatusAttempts, pollDelayMillis) {
@@ -481,7 +422,6 @@ internal class PenguinLifeWasherSessionCoordinator
                 abort(
                     session,
                     PenguinLifeWasherSessionCopy.PAY_STATUS_TIMEOUT,
-                    canRetryPay = true,
                 )
             }
             mutableState.value = PenguinLifeWasherSessionState.Starting(session)
@@ -490,7 +430,6 @@ internal class PenguinLifeWasherSessionCoordinator
                     ?: abort(
                         session,
                         PenguinLifeWasherSessionCopy.START_FAILED,
-                        canRetryPay = true,
                     )
             if (!pollUntilTrue(startAttempts, pollDelayMillis) {
                     orderRepository
@@ -502,7 +441,6 @@ internal class PenguinLifeWasherSessionCoordinator
                 abort(
                     session,
                     PenguinLifeWasherSessionCopy.START_FAILED,
-                    canRetryPay = true,
                 )
             }
             loadDetail(session)
@@ -539,12 +477,17 @@ internal class PenguinLifeWasherSessionCoordinator
             mutableState.value = PenguinLifeWasherSessionState.LoadingOrderDetail(session)
             val detail =
                 orderRepository.fetchOrderDetail(orderId).getOrElse { error ->
-                    fail(
-                        session,
+                    val message =
                         error.penguinLifeBusinessMessageOrNull()?.takeIf { it.isNotBlank() }
-                            ?: PenguinLifeWasherSessionCopy.DETAIL_FAILED,
-                        canRefreshOrder = true,
-                    )
+                            ?: PenguinLifeWasherSessionCopy.DETAIL_FAILED
+                    // 运行态详情加载失败不回选程序页（防误重复下单）：保持 Running + Toast。
+                    Timber.w(error, "洗衣机订单详情加载失败")
+                    mutableState.value =
+                        PenguinLifeWasherSessionState.Running(
+                            session = session,
+                            order = session.washerOrder,
+                            message = message,
+                        )
                     return
                 }
             val updated = session.copy(washerOrder = detail)
@@ -555,35 +498,40 @@ internal class PenguinLifeWasherSessionCoordinator
             }
         }
 
+        /**
+         * 失败处理：失败不冻结页面。有设备内容时回选程序表单（反馈经 Toast，已建订单保留，
+         * 再点确认即续付不重复建单）；仅整页无内容（设备加载失败）写 Failed 由页面显示文案。
+         */
         private fun fail(
             session: PenguinLifeWasherSession?,
             message: String,
-            canRetryPay: Boolean = false,
-            canRefreshOrder: Boolean = false,
         ) {
             Timber.w("洗衣机流程中止: %s", message)
             mutableState.value =
-                PenguinLifeWasherSessionState.Failed(
-                    session = session,
-                    message = message,
-                    canRetryPay = canRetryPay,
-                    canRefreshOrder = canRefreshOrder,
-                )
+                if (session == null) {
+                    PenguinLifeWasherSessionState.Failed(
+                        session = null,
+                        message = message,
+                    )
+                } else {
+                    PenguinLifeWasherSessionState.SelectingSku(
+                        session = session,
+                        errorMessage = message,
+                    )
+                }
         }
 
         private fun abort(
             session: PenguinLifeWasherSession?,
             message: String,
-            canRetryPay: Boolean = false,
         ): Nothing {
-            fail(session, message, canRetryPay)
+            fail(session, message)
             throw PaymentAbort()
         }
 
         private fun <T> Result<T>.orAbort(
             session: PenguinLifeWasherSession?,
             fallback: String,
-            canRetryPay: Boolean = false,
         ): T =
             getOrElse { error ->
                 Timber.w(error, "洗衣机流程异常中止")
@@ -595,7 +543,6 @@ internal class PenguinLifeWasherSessionCoordinator
                             .penguinLifeBusinessMessageOrNull()
                             ?.takeIf { it.isNotBlank() }
                             ?: fallback,
-                    canRetryPay = canRetryPay,
                 )
             }
 

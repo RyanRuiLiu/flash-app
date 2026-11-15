@@ -83,14 +83,6 @@ internal class PenguinLifeWasherViewModel
                     coordinator.confirmAndPay(activity)
                 }
 
-                PenguinLifeWasherAction.RetryPay -> {
-                    coordinator.retryPay(activity)
-                }
-
-                PenguinLifeWasherAction.CancelUnpaid -> {
-                    coordinator.cancelUnpaid()
-                }
-
                 PenguinLifeWasherAction.Reload -> {
                     reload()
                 }

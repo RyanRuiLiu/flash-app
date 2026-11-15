@@ -108,11 +108,10 @@ sealed interface PenguinLifeWasherSessionState {
         val order: PenguinLifeWasherOrderSnapshot,
     ) : PenguinLifeWasherSessionState
 
+    /** 仅整页无内容（设备加载失败）时出现；有设备内容的失败回 SelectingSku + Toast。 */
     data class Failed(
         val session: PenguinLifeWasherSession?,
         val message: String,
-        val canRetryPay: Boolean = false,
-        val canRefreshOrder: Boolean = false,
     ) : PenguinLifeWasherSessionState
 }
 

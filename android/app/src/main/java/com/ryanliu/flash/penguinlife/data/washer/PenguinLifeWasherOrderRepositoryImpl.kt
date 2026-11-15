@@ -270,14 +270,6 @@ internal class PenguinLifeWasherOrderRepositoryImpl
                 }.onFailure { error -> Timber.w(error, "故障方案获取失败") }
                 .getOrNull()
 
-        override suspend fun cancelCombine(combineNo: String): Result<Unit> =
-            remote
-                .tradeCombineCancel(
-                    mapOf(PenguinLifeApiConfig.FIELD_COMBINE_NO to combineNo),
-                ).mapCatching { envelope ->
-                    envelope.requireSuccess()
-                }
-
         private companion object {
             const val CATEGORY_CODE_WASHER = "00"
             const val ORDER_LIST_PAGE = "1"
