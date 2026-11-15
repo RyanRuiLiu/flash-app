@@ -28,6 +28,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -53,10 +54,6 @@ import com.ryanliu.flash.ui.theme.Tokens
 import com.ryanliu.flash.ui.theme.flashSwitchColors
 
 private const val PAGE_TITLE = "洗衣机"
-
-/** 行首选中指示器直径与指示器-内容间距；未选行预留同宽空位。 */
-private const val SELECTION_INDICATOR_SIZE_DP = 24
-private const val SELECTION_INDICATOR_GAP_DP = 8
 
 /** 洗衣机选程序页：设备、待支付订单、洗衣类型、附加商品分区与底部主按钮。 */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -372,7 +369,7 @@ private fun WasherSkuSection(
     }
 }
 
-/** 洗衣程序行：行首选中对勾（未选预留等宽空位）+ 名称/副标题 + 行尾价格；不可选整行置灰。 */
+/** 洗衣程序行：名称/副标题 + 行尾价格 + 行尾单选框（Material 单选列表惯例）；不可选整行置灰。 */
 @Composable
 private fun WasherSkuRow(
     sku: PenguinLifeWasherSku,
@@ -400,22 +397,6 @@ private fun WasherSkuRow(
                 .padding(horizontal = Tokens.SpacingLarge),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (selected) {
-            Icon(
-                imageVector = Icons.Filled.Check,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(SELECTION_INDICATOR_SIZE_DP.dp),
-            )
-            Spacer(modifier = Modifier.width(SELECTION_INDICATOR_GAP_DP.dp))
-        } else {
-            Spacer(
-                modifier =
-                    Modifier.width(
-                        (SELECTION_INDICATOR_SIZE_DP + SELECTION_INDICATOR_GAP_DP).dp,
-                    ),
-            )
-        }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = sku.name.orEmpty(),
@@ -432,9 +413,11 @@ private fun WasherSkuRow(
         }
         Text(
             text = "¥${sku.discountPrice ?: sku.price.orEmpty()}",
-            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+            style = MaterialTheme.typography.bodyLarge,
             color = contentColor,
+            modifier = Modifier.padding(end = Tokens.SpacingXSmall),
         )
+        RadioButton(selected = selected, onClick = null)
     }
 }
 
