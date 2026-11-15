@@ -14,7 +14,8 @@ import org.junit.Test
  * - penguinlife 根包（卡片/编排）与 washer UI 不得 import remote；
  * - home / settings / navigation 不得 import 任一后端的 remote 数据源；
  * - shower home / settings 不得 import source.remote；
- * - penguinlife 与 shower 互不依赖。
+ * - xinghuo 根包（设置分区）不得 import remote；
+ * - penguinlife / shower / xinghuo 互不依赖。
  */
 class ArchitectureTest {
     @Test
@@ -129,6 +130,64 @@ class ArchitectureTest {
             }
     }
 
+    @Test
+    fun `xinghuo remote 层不得依赖 data`() {
+        Konsist
+            .scopeFromProduction()
+            .files
+            .withPackage("com.ryanliu.flash.xinghuo.remote..")
+            .assertFalse { file ->
+                file.imports.any { import ->
+                    import.hasNameStartingWith("com.ryanliu.flash.xinghuo.data")
+                }
+            }
+    }
+
+    @Test
+    fun `xinghuo 根包不得 import remote`() {
+        Konsist
+            .scopeFromProduction()
+            .files
+            .withPackage("com.ryanliu.flash.xinghuo")
+            .assertFalse { file ->
+                file.imports.any { import ->
+                    import.hasNameStartingWith("com.ryanliu.flash.xinghuo.remote")
+                }
+            }
+    }
+
+    @Test
+    fun `xinghuo 与 penguinlife 及 shower 互不依赖`() {
+        Konsist
+            .scopeFromProduction()
+            .files
+            .withPackage("com.ryanliu.flash.xinghuo..")
+            .assertFalse { file ->
+                file.imports.any { import ->
+                    import.hasNameStartingWith("com.ryanliu.flash.penguinlife") ||
+                        import.hasNameStartingWith("com.ryanliu.flash.shower")
+                }
+            }
+        Konsist
+            .scopeFromProduction()
+            .files
+            .withPackage("com.ryanliu.flash.penguinlife..")
+            .assertFalse { file ->
+                file.imports.any { import ->
+                    import.hasNameStartingWith("com.ryanliu.flash.xinghuo")
+                }
+            }
+        Konsist
+            .scopeFromProduction()
+            .files
+            .withPackage("com.ryanliu.flash.shower..")
+            .assertFalse { file ->
+                file.imports.any { import ->
+                    import.hasNameStartingWith("com.ryanliu.flash.xinghuo")
+                }
+            }
+    }
+
     /** 主页/设置/导航仅允许依赖各后端的对外入口（卡片、分区、路由），不触达 remote 数据源。 */
     private fun assertNoBackendRemoteImport(packagePattern: String) {
         Konsist
@@ -138,7 +197,8 @@ class ArchitectureTest {
             .assertFalse { file ->
                 file.imports.any { import ->
                     import.hasNameStartingWith("com.ryanliu.flash.penguinlife.remote") ||
-                        import.hasNameStartingWith("com.ryanliu.flash.shower.data.source.remote")
+                        import.hasNameStartingWith("com.ryanliu.flash.shower.data.source.remote") ||
+                        import.hasNameStartingWith("com.ryanliu.flash.xinghuo.remote")
                 }
             }
     }

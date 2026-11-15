@@ -20,6 +20,7 @@ import androidx.compose.ui.res.stringResource
 import com.ryanliu.flash.R
 import com.ryanliu.flash.penguinlife.PenguinLifeSettingsSection
 import com.ryanliu.flash.shower.settings.ShowerSettingsSection
+import com.ryanliu.flash.xinghuo.XinghuoSettingsSection
 
 /**
  * 设置页：配置平铺壳层；各数据源包提供自己的设置分区，在此拼装。
@@ -52,6 +53,7 @@ fun SettingsScreen(onNavigateBack: () -> Unit) {
         ) {
             PenguinLifeSettingsSection()
             ShowerSettingsSection()
+            XinghuoSettingsSection()
         }
     }
 }
