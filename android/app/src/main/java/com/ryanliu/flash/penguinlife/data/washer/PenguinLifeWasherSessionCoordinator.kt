@@ -5,7 +5,7 @@ import com.ryanliu.flash.penguinlife.data.PenguinLifeDeviceRepository
 import com.ryanliu.flash.penguinlife.di.PenguinLifeCoroutineScope
 import com.ryanliu.flash.penguinlife.payment.PenguinLifeWasherPaymentGateway
 import com.ryanliu.flash.penguinlife.payment.PenguinLifeWasherPaymentResult
-import com.ryanliu.flash.penguinlife.remote.penguinLifeUserMessage
+import com.ryanliu.flash.penguinlife.remote.penguinLifeBusinessMessageOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
@@ -577,9 +577,8 @@ internal class PenguinLifeWasherSessionCoordinator
                 orderRepository.fetchOrderDetail(orderId).getOrElse { error ->
                     fail(
                         session,
-                        error
-                            .penguinLifeUserMessage()
-                            .ifBlank { PenguinLifeWasherSessionCopy.DETAIL_FAILED },
+                        error.penguinLifeBusinessMessageOrNull()?.takeIf { it.isNotBlank() }
+                            ?: PenguinLifeWasherSessionCopy.DETAIL_FAILED,
                         canRefreshOrder = true,
                     )
                     return
@@ -624,8 +623,12 @@ internal class PenguinLifeWasherSessionCoordinator
             getOrElse { error ->
                 abort(
                     session = session,
+                    // 业务失败透传服务端原因；传输/解析失败用当前步骤的语境文案。
                     message =
-                        error.penguinLifeUserMessage().ifBlank { fallback },
+                        error
+                            .penguinLifeBusinessMessageOrNull()
+                            ?.takeIf { it.isNotBlank() }
+                            ?: fallback,
                     canRetryPay = canRetryPay,
                 )
             }
