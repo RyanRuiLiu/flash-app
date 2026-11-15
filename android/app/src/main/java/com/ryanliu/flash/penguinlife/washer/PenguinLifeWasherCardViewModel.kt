@@ -18,6 +18,10 @@ import com.ryanliu.flash.penguinlife.remote.PenguinLifeRemoteDataSource
 import com.ryanliu.flash.penguinlife.session.PenguinLifeLocalSessionStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -51,6 +55,7 @@ internal class PenguinLifeWasherCardViewModel
         private val runningOrders =
             MutableStateFlow<Map<String, PenguinLifeWasherRunningOrder>>(emptyMap())
         private val isLoading = MutableStateFlow(true)
+        private var refreshJob: Job? = null
 
         /** 卡片状态流。 */
         val cardState: StateFlow<PenguinLifeWasherCardUiState> =
@@ -72,27 +77,38 @@ internal class PenguinLifeWasherCardViewModel
                 initialValue = PenguinLifeWasherCardUiState(),
             )
 
-        /** 回前台 / 下拉刷新。 */
+        /** 回前台 / 下拉刷新；进行中时跳过本次触发。 */
         fun refreshOnEntry() {
-            viewModelScope.launch {
-                val goodsIds = devices.map { device -> device.goodsId }.toSet()
-                if (sessionStore.session.value.isLoggedIn) {
-                    refreshRunningOrders(goodsIds)
-                } else {
-                    runningOrders.value = emptyMap()
-                }
-                refreshDeviceEntries(goodsIds)
+            if (refreshJob?.isActive == true) {
+                return
             }
+            refreshJob =
+                viewModelScope.launch {
+                    val goodsIds = devices.map { device -> device.goodsId }.toSet()
+                    if (sessionStore.session.value.isLoggedIn) {
+                        refreshRunningOrders(goodsIds)
+                    } else {
+                        runningOrders.value = emptyMap()
+                    }
+                    refreshDeviceEntries(goodsIds)
+                }
         }
 
         private suspend fun refreshDeviceEntries(goodsIds: Set<String>) {
             isLoading.value = true
             entries.value =
-                goodsIds.associateWith { goodsId ->
-                    deviceRepository
-                        .fetchWasherDevice(goodsId)
-                        .getOrNull()
-                        ?.toWasherStatusEntry()
+                coroutineScope {
+                    goodsIds
+                        .map { goodsId ->
+                            async {
+                                goodsId to
+                                    deviceRepository
+                                        .fetchWasherDevice(goodsId)
+                                        .getOrNull()
+                                        ?.toWasherStatusEntry()
+                            }
+                        }.awaitAll()
+                        .toMap()
                 }
             isLoading.value = false
         }
