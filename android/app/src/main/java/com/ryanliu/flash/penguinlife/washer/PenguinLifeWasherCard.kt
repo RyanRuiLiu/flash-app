@@ -65,24 +65,29 @@ internal fun PenguinLifeWasherCard(
                     device = device,
                     valueText = state.valueText,
                     isLoading = uiState.isLoading,
+                    // 加载/刷新中禁用点击：避免以旧数据触发动作（对齐旧版 showValueLoading 门槛）。
                     onClick =
-                        when (val action = state.action) {
-                            PenguinLifeWasherCardAction.OpenDevice -> {
-                                {
-                                    onOpenDevice(device.goodsId, device.name)
+                        if (uiState.isLoading) {
+                            null
+                        } else {
+                            when (val action = state.action) {
+                                PenguinLifeWasherCardAction.OpenDevice -> {
+                                    {
+                                        onOpenDevice(device.goodsId, device.name)
+                                    }
                                 }
-                            }
 
-                            is PenguinLifeWasherCardAction.Message -> {
-                                {
-                                    Toast
-                                        .makeText(context, action.text, Toast.LENGTH_SHORT)
-                                        .show()
+                                is PenguinLifeWasherCardAction.Message -> {
+                                    {
+                                        Toast
+                                            .makeText(context, action.text, Toast.LENGTH_SHORT)
+                                            .show()
+                                    }
                                 }
-                            }
 
-                            PenguinLifeWasherCardAction.None -> {
-                                null
+                                PenguinLifeWasherCardAction.None -> {
+                                    null
+                                }
                             }
                         },
                     modifier = Modifier.weight(1f),

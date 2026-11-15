@@ -60,13 +60,17 @@ internal class PenguinLifeWasherCardViewModel
         init {
             refreshOnEntry()
             viewModelScope.launch {
-                // 未登录 → 登录跃迁时再刷一次，补齐运行中订单。
+                // 未登录 → 登录跃迁时再刷一次，补齐运行中订单；登出清运行单内存
+                // （设备状态 details 匿名可读，entries 保留展示）。
                 var loggedIn = false
                 sessionStore.session.collect { session ->
                     val wasLoggedIn = loggedIn
                     loggedIn = session.isLoggedIn
                     if (!wasLoggedIn && loggedIn) {
                         refreshOnEntry()
+                    }
+                    if (!loggedIn) {
+                        runningOrders.value = emptyMap()
                     }
                 }
             }
@@ -144,16 +148,20 @@ internal class PenguinLifeWasherCardViewModel
                 return
             }
             runningOrders.value =
-                parseWasherOrderListItems(result.getOrNull()?.data)
-                    .mapNotNull { item -> item.toWasherRunningOrder(goodsIds) }
-                    .map { order ->
-                        order
-                            .withServerCompleteTime { orderId ->
-                                orderRepository.fetchOrderDetail(orderId)
-                            }.withFaultSolution { orderNo ->
-                                orderRepository.fetchFaultSolution(orderNo)
+                coroutineScope {
+                    parseWasherOrderListItems(result.getOrNull()?.data)
+                        .mapNotNull { item -> item.toWasherRunningOrder(goodsIds) }
+                        .map { order ->
+                            async {
+                                order
+                                    .withServerCompleteTime { orderId ->
+                                        orderRepository.fetchOrderDetail(orderId)
+                                    }.withFaultSolution { orderNo ->
+                                        orderRepository.fetchFaultSolution(orderNo)
+                                    }
                             }
-                    }.associateBy { order -> order.goodsId }
+                        }.awaitAll()
+                }.associateBy { order -> order.goodsId }
         }
 
         private companion object {
