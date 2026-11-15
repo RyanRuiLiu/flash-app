@@ -7,13 +7,18 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -34,7 +39,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ryanliu.flash.R
@@ -351,34 +359,73 @@ private fun WasherSkuSection(
 ) {
     Section(title = "洗衣类型") {
         skus.forEach { sku ->
-            val subtitle =
-                listOfNotNull(
-                    sku.unit?.takeIf { it.isNotBlank() }?.let { minutes -> "约${minutes}分钟" },
-                    sku.feature?.takeIf { it.isNotBlank() },
-                ).joinToString(" · ")
-            ListItem(
-                headlineContent = {
-                    Text(
-                        text = sku.name.orEmpty(),
-                        fontWeight =
-                            if (selectedSkuId == sku.skuId) {
-                                FontWeight.SemiBold
-                            } else {
-                                FontWeight.Normal
-                            },
-                    )
-                },
-                supportingContent = { Text(text = subtitle) },
-                trailingContent = {
-                    Text(text = "¥${sku.discountPrice ?: sku.price.orEmpty()}")
-                },
-                modifier =
-                    Modifier.clickable(
-                        enabled = sku.scanAvailable,
-                        onClick = { onAction(PenguinLifeWasherAction.SelectSku(sku.skuId)) },
-                    ),
+            WasherSkuRow(
+                sku = sku,
+                selected = selectedSkuId == sku.skuId,
+                onSelect = { onAction(PenguinLifeWasherAction.SelectSku(sku.skuId)) },
             )
         }
+    }
+}
+
+/** 洗衣程序行：行首选中对勾（未选预留等宽空位）+ 名称/副标题 + 行尾价格；不可选整行置灰。 */
+@Composable
+private fun WasherSkuRow(
+    sku: PenguinLifeWasherSku,
+    selected: Boolean,
+    onSelect: () -> Unit,
+) {
+    val subtitle =
+        listOfNotNull(
+            sku.unit?.takeIf { it.isNotBlank() }?.let { minutes -> "约${minutes}分钟" },
+            sku.feature?.takeIf { it.isNotBlank() },
+        ).joinToString(" · ")
+    val contentColor =
+        if (sku.scanAvailable) {
+            MaterialTheme.colorScheme.onSurface
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        }
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = Tokens.ListRowMinHeight)
+                .semantics { this.selected = selected }
+                .clickable(enabled = sku.scanAvailable, onClick = onSelect)
+                .padding(horizontal = Tokens.SpacingLarge),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (selected) {
+            Icon(
+                imageVector = Icons.Filled.Check,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(24.dp),
+            )
+            Spacer(modifier = Modifier.width(Tokens.SpacingXSmall))
+        } else {
+            Spacer(modifier = Modifier.width(Tokens.SpacingMedium + Tokens.SpacingXSmall))
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = sku.name.orEmpty(),
+                style = MaterialTheme.typography.bodyLarge,
+                color = contentColor,
+            )
+            if (subtitle.isNotBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Text(
+            text = "¥${sku.discountPrice ?: sku.price.orEmpty()}",
+            style = MaterialTheme.typography.titleMedium,
+            color = contentColor,
+        )
     }
 }
 

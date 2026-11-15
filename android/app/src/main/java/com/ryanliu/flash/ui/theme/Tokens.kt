@@ -30,6 +30,9 @@ internal object Tokens {
     /** 下拉刷新触发距离。 */
     val PullToRefreshThreshold: Dp = 48.dp
 
+    /** 列表行最小高度（Material 3 列表项基准）。 */
+    val ListRowMinHeight: Dp = 56.dp
+
     /** 指标列水平内边距。 */
     val MetricColumnHorizontalPadding: Dp = 8.dp
 
