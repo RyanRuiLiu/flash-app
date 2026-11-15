@@ -10,7 +10,7 @@ object ShowerDoorStateColors {
     private val lightByState: Map<String, Color> =
         mapOf(
             "free" to Color(0xFF16A34A),
-            "selected" to Color(0xFF0D9488),
+            "selected" to Color(0xFF9333EA),
             "waiting" to Color(0xFF2563EB),
             "bathing" to Color(0xFFDA7D06),
             "paused" to Color(0xFFEA580C),
@@ -21,7 +21,7 @@ object ShowerDoorStateColors {
     private val darkByState: Map<String, Color> =
         mapOf(
             "free" to Color(0xFF4ADE80),
-            "selected" to Color(0xFF2DD4BF),
+            "selected" to Color(0xFFC084FC),
             "waiting" to Color(0xFF60A5FA),
             "bathing" to Color(0xFFFBC122),
             "paused" to Color(0xFFFB923C),

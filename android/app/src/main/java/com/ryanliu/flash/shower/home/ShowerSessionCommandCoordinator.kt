@@ -37,6 +37,21 @@ class ShowerSessionCommandCoordinator
         /** 分配命令进行中的学号集合：账号选择时视作占用。 */
         private val pendingAssignStudentIds = MutableStateFlow<Set<String>>(emptySet())
 
+        /** 水控命令进行中的喷头号集合。 */
+        private val waterPendingDoorNosState = MutableStateFlow<Set<Int>>(emptySet())
+
+        /** 水控授权记忆（doorNo → 是否已授权）：初值由门域占用态决定，长按交替翻转。 */
+        private val waterAuthorizedState = MutableStateFlow<Map<Int, Boolean>>(emptyMap())
+
+        /** 最近一次读板结果（doorNo → status 原始字节）；仅长按链路更新，空 map 表示未读过。 */
+        private val waterBoardStatusesState = MutableStateFlow<Map<Int, Int>>(emptyMap())
+
+        /** 水控命令进行中的喷头号集合：各格独立转圈。 */
+        val waterPendingDoorNos: StateFlow<Set<Int>> = waterPendingDoorNosState.asStateFlow()
+
+        /** 水控授权位状态（描边显示源）。 */
+        val waterBoardStatuses: StateFlow<Map<Int, Int>> = waterBoardStatusesState.asStateFlow()
+
         /** 处理喷头整格点击（主线程调用：检查与标记同帧原子）。 */
         fun onDoorClick(door: ShowerDoor) {
             if (door.doorNo in pendingDoorNosState.value) {
@@ -130,9 +145,67 @@ class ShowerSessionCommandCoordinator
             )
         }
 
+        /** 处理喷头长按：直接按记忆与门域初值交替发开/关，成功后立即读板刷新描边显示。 */
+        fun onDoorLongClick(door: ShowerDoor) {
+            if (door.doorNo in pendingDoorNosState.value ||
+                door.doorNo in waterPendingDoorNosState.value
+            ) {
+                return
+            }
+            val authorized = waterAuthorizedState.value[door.doorNo] ?: isOccupied(door.state)
+            scope.launch {
+                markWaterPending(door.doorNo)
+                try {
+                    val commandResult =
+                        if (authorized) {
+                            repository.waterClose(door.doorNo)
+                        } else {
+                            repository.waterOpen(door.doorNo)
+                        }
+                    commandResult.fold(
+                        onSuccess = {
+                            waterAuthorizedState.update { current ->
+                                current + (door.doorNo to !authorized)
+                            }
+                            refreshWaterBoardStatuses()
+                        },
+                        onFailure = { error ->
+                            Timber.w(error, "水控指令失败")
+                        },
+                    )
+                    emitCommandResult(commandResult.map { FALLBACK_OK })
+                } finally {
+                    clearWaterPending(door.doorNo)
+                }
+            }
+        }
+
+        /** 读板刷新描边数据；读失败只落日志（描边保持上一次状态）。 */
+        private suspend fun refreshWaterBoardStatuses() {
+            repository
+                .waterDoorStatuses()
+                .onSuccess { statuses ->
+                    waterBoardStatusesState.value = statuses
+                }.onFailure { error ->
+                    Timber.w(error, "水控板状态刷新失败")
+                }
+        }
+
+        private fun markWaterPending(doorNo: Int) {
+            waterPendingDoorNosState.update { current -> current + doorNo }
+        }
+
+        private fun clearWaterPending(doorNo: Int) {
+            waterPendingDoorNosState.update { current -> current - doorNo }
+        }
+
         private companion object {
             const val UNCONFIGURED_TOAST = "请先在设置中填写 API Key 与账号密码"
             const val ALL_PAIRS_BUSY_TOAST = "所有配置的账号均在占用中"
             const val FALLBACK_OK = "操作成功"
         }
+
+        /** 门域占用组：水控记忆的初值判据（占用格第一次长按是断水）。 */
+        private fun isOccupied(state: String): Boolean =
+            state in setOf("waiting", "bathing", "paused")
     }

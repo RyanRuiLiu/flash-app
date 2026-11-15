@@ -47,6 +47,9 @@ private const val MILLIS_PER_SECOND = 1000.0
 private const val DOOR_CONTENT_SLOT_HEIGHT_DP = 40
 private const val LOADING_CONTENT_DESCRIPTION = "加载中"
 
+/** 水控板状态字节的授权位（0x01，现场实测）。 */
+private const val WATER_AUTHORIZED_BIT = 0x01
+
 /** 浴室状态主页卡（纯展示 + 圆环点击；刷新由协调器编排）。 */
 @Composable
 fun ShowerStatusCard(
@@ -63,6 +66,10 @@ fun ShowerStatusCard(
     val doors by repository.doors.collectAsStateWithLifecycle()
     val clockSkewSeconds by repository.clockSkewSeconds.collectAsStateWithLifecycle()
     val pendingDoorNos by viewModel.commandCoordinator.pendingDoorNos.collectAsStateWithLifecycle()
+    val waterPendingDoorNos by
+        viewModel.commandCoordinator.waterPendingDoorNos.collectAsStateWithLifecycle()
+    val waterBoardStatuses by
+        viewModel.commandCoordinator.waterBoardStatuses.collectAsStateWithLifecycle()
     val credentials by repository.credentials.collectAsStateWithLifecycle()
 
     val displayPhase =
@@ -95,7 +102,10 @@ fun ShowerStatusCard(
                 clockSkewSeconds = clockSkewSeconds,
                 credentials = credentials,
                 pendingDoorNos = pendingDoorNos,
+                waterPendingDoorNos = waterPendingDoorNos,
+                waterBoardStatuses = waterBoardStatuses,
                 onDoorClick = viewModel.commandCoordinator::onDoorClick,
+                onDoorLongClick = viewModel.commandCoordinator::onDoorLongClick,
             )
         }
     }
@@ -108,7 +118,10 @@ private fun ShowerStatusContentSlot(
     clockSkewSeconds: Double,
     credentials: ShowerCredentials,
     pendingDoorNos: Set<Int>,
+    waterPendingDoorNos: Set<Int>,
+    waterBoardStatuses: Map<Int, Int>,
     onDoorClick: (ShowerDoor) -> Unit,
+    onDoorLongClick: (ShowerDoor) -> Unit,
 ) {
     val phaseMotion = ShowerDoorRingMotion.floatTween()
     AnimatedContent(
@@ -143,7 +156,10 @@ private fun ShowerStatusContentSlot(
                     clockSkewSeconds = clockSkewSeconds,
                     credentials = credentials,
                     pendingDoorNos = pendingDoorNos,
+                    waterPendingDoorNos = waterPendingDoorNos,
+                    waterBoardStatuses = waterBoardStatuses,
                     onDoorClick = onDoorClick,
+                    onDoorLongClick = onDoorLongClick,
                 )
             }
         }
@@ -156,7 +172,10 @@ private fun ShowerDoorGrid(
     clockSkewSeconds: Double,
     credentials: ShowerCredentials,
     pendingDoorNos: Set<Int>,
+    waterPendingDoorNos: Set<Int>,
+    waterBoardStatuses: Map<Int, Int>,
     onDoorClick: (ShowerDoor) -> Unit,
+    onDoorLongClick: (ShowerDoor) -> Unit,
 ) {
     var tickEpoch by remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) {
@@ -180,7 +199,10 @@ private fun ShowerDoorGrid(
                 serverNowSeconds = serverNowSeconds,
                 credentials = credentials,
                 pendingDoorNos = pendingDoorNos,
+                waterPendingDoorNos = waterPendingDoorNos,
+                waterBoardStatuses = waterBoardStatuses,
                 onClick = { onDoorClick(door) },
+                onLongClick = { onDoorLongClick(door) },
                 modifier = Modifier.weight(1f),
             )
         }
@@ -193,10 +215,14 @@ private fun ShowerDoorCell(
     serverNowSeconds: Long,
     credentials: ShowerCredentials,
     pendingDoorNos: Set<Int>,
+    waterPendingDoorNos: Set<Int>,
+    waterBoardStatuses: Map<Int, Int>,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val isPending = door.doorNo in pendingDoorNos
+    val isWaterPending = door.doorNo in waterPendingDoorNos
     val stateColor = showerDoorStateColor(state = door.state)
     val progress = ShowerDoorStatePresentation.progressFraction(door, serverNowSeconds)
     val legendLabel = ShowerDoorStatePresentation.legendLabel(state = door.state)
@@ -204,6 +230,9 @@ private fun ShowerDoorCell(
         ShowerDoorClickActions.assignedDurationSeconds(door, serverNowSeconds)
     val isMine =
         door.certno.isNotBlank() && credentials.pairs.any { pair -> pair.studentId == door.certno }
+    // 水控描边：板授权位开 且 无红描边（红优先）。
+    val waterAuthorized = (waterBoardStatuses[door.doorNo] ?: 0) and WATER_AUTHORIZED_BIT != 0
+    val showWaterStroke = waterAuthorized && !isMine
     val doorNumberColor = MaterialTheme.colorScheme.onSurface
     val cellContentDescription =
         buildString {
@@ -212,7 +241,7 @@ private fun ShowerDoorCell(
                 append("，分配")
                 append(ShowerDoorClickActions.formatDuration(assignedDuration))
             }
-            if (isPending) {
+            if (isPending || isWaterPending) {
                 append("，")
                 append(ShowerDoorInFlightPresentation.IN_FLIGHT_CONTENT_DESCRIPTION_SUFFIX)
             }
@@ -226,12 +255,14 @@ private fun ShowerDoorCell(
             stateColor = stateColor,
             progress = progress,
             isMine = isMine,
-            showIndeterminate = isPending,
+            waterStroke = showWaterStroke,
+            showIndeterminate = isPending || isWaterPending,
             doorNumberColor = doorNumberColor,
-            // 进行中格自禁重复点击；其余格不受影响，可并行操作其它喷头。
-            clickEnabled = !isPending,
+            // 进行中格自禁重复操作；其余格不受影响，可并行操作其它喷头。
+            clickEnabled = !isPending && !isWaterPending,
             contentDescription = cellContentDescription,
             onClick = onClick,
+            onLongClick = onLongClick,
         )
     }
 }

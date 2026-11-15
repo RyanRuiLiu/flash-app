@@ -11,7 +11,8 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -74,18 +75,20 @@ internal object ShowerDoorRingMotion {
         tween(durationMillis = CONTENT_MOTION_MILLIS, easing = FastOutSlowInEasing)
 }
 
-/** 喷头进度环：38dp 进度可视 + 环外 error 描边宿主 + M3 圆形 ripple。 */
+/** 喷头进度环：38dp 进度可视 + 环外描边宿主（红=我们的会话；蓝=水控授权）+ M3 圆形 ripple。 */
 @Composable
 internal fun ShowerDoorProgressRing(
     doorNo: Int,
     stateColor: Color,
     progress: Float,
     isMine: Boolean,
+    waterStroke: Boolean,
     showIndeterminate: Boolean,
     doorNumberColor: Color,
     clickEnabled: Boolean,
     contentDescription: String,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
 ) {
     val density = LocalDensity.current
     val visualSizeMinPx = with(density) { DOOR_RING_VISUAL_SIZE_DP.dp.toPx() }
@@ -95,6 +98,7 @@ internal fun ShowerDoorProgressRing(
             doorNumberColor = doorNumberColor,
             progress = progress,
             isMine = isMine,
+            waterStroke = waterStroke,
             showIndeterminate = showIndeterminate,
         )
     Box(
@@ -112,6 +116,7 @@ internal fun ShowerDoorProgressRing(
             clickEnabled = clickEnabled,
             contentDescription = contentDescription,
             onClick = onClick,
+            onLongClick = onLongClick,
         )
     }
 }
@@ -121,10 +126,43 @@ private data class RingAnimState(
     val stateColor: Color,
     val doorNumberColor: Color,
     val mineStrokeColor: Color,
+    val waterStrokeColor: Color,
     val progress: Float,
     val mineStrokeAlpha: Float,
+    val waterStrokeAlpha: Float,
     val rotationDegrees: Float,
 )
+
+/** 环外描边动画值：颜色常驻（error/primary × α），显现系数随标记补间。 */
+@Composable
+private fun rememberOuterStrokeAnim(
+    isMine: Boolean,
+    waterStroke: Boolean,
+): Pair<Pair<Color, Float>, Pair<Color, Float>> {
+    val colorSpec = ShowerDoorRingMotion.colorTween()
+    val floatSpec = ShowerDoorRingMotion.floatTween()
+    val animatedMineColor by animateColorAsState(
+        targetValue = MaterialTheme.colorScheme.error.copy(alpha = MINE_STROKE_COLOR_ALPHA),
+        animationSpec = colorSpec,
+        label = "showerRingMineStrokeColor",
+    )
+    val animatedWaterColor by animateColorAsState(
+        targetValue = MaterialTheme.colorScheme.primary.copy(alpha = MINE_STROKE_COLOR_ALPHA),
+        animationSpec = colorSpec,
+        label = "showerRingWaterStrokeColor",
+    )
+    val animatedMineAlpha by animateFloatAsState(
+        targetValue = if (isMine) 1f else 0f,
+        animationSpec = floatSpec,
+        label = "showerRingMineStrokeAlpha",
+    )
+    val animatedWaterAlpha by animateFloatAsState(
+        targetValue = if (waterStroke) 1f else 0f,
+        animationSpec = floatSpec,
+        label = "showerRingWaterStrokeAlpha",
+    )
+    return (animatedMineColor to animatedMineAlpha) to (animatedWaterColor to animatedWaterAlpha)
+}
 
 @Composable
 private fun rememberAnimatedRingState(
@@ -132,6 +170,7 @@ private fun rememberAnimatedRingState(
     doorNumberColor: Color,
     progress: Float,
     isMine: Boolean,
+    waterStroke: Boolean,
     showIndeterminate: Boolean,
 ): RingAnimState {
     val colorSpec = ShowerDoorRingMotion.colorTween()
@@ -146,20 +185,11 @@ private fun rememberAnimatedRingState(
         animationSpec = colorSpec,
         label = "showerRingDoorNumberColor",
     )
-    val animatedMineStrokeColor by animateColorAsState(
-        targetValue = MaterialTheme.colorScheme.error.copy(alpha = MINE_STROKE_COLOR_ALPHA),
-        animationSpec = colorSpec,
-        label = "showerRingMineStrokeColor",
-    )
+    val (mine, water) = rememberOuterStrokeAnim(isMine = isMine, waterStroke = waterStroke)
     val animatedProgress by animateFloatAsState(
         targetValue = progress.coerceIn(0f, 1f),
         animationSpec = floatSpec,
         label = "showerRingProgress",
-    )
-    val animatedMineStrokeAlpha by animateFloatAsState(
-        targetValue = if (isMine) 1f else 0f,
-        animationSpec = floatSpec,
-        label = "showerRingMineStrokeAlpha",
     )
     val transition = rememberInfiniteTransition(label = "showerRing")
     val animatedRotation by transition.animateFloat(
@@ -179,9 +209,11 @@ private fun rememberAnimatedRingState(
     return RingAnimState(
         stateColor = animatedStateColor,
         doorNumberColor = animatedDoorNumberColor,
-        mineStrokeColor = animatedMineStrokeColor,
+        mineStrokeColor = mine.first,
+        waterStrokeColor = water.first,
         progress = animatedProgress,
-        mineStrokeAlpha = animatedMineStrokeAlpha,
+        mineStrokeAlpha = mine.second,
+        waterStrokeAlpha = water.second,
         rotationDegrees = if (showIndeterminate) animatedRotation else 0f,
     )
 }
@@ -210,7 +242,7 @@ private fun ShowerDoorRingCanvas(
             )
         drawRingDisk(center = center, radius = diskRadius, state = state)
         drawRingTrack(topLeft = arcTopLeft, ringSize = arcSize, state = state)
-        drawMineStroke(center = center, radius = mineRadius, state = state)
+        drawOuterStroke(center = center, radius = mineRadius, state = state)
         if (showIndeterminate) {
             rotate(degrees = state.rotationDegrees, pivot = center) {
                 drawProgressArc(
@@ -280,15 +312,28 @@ private fun showerDoorRingPaintColor(
         alpha = (stateColor.alpha * layerAlpha.coerceIn(0f, 1f)).coerceIn(0f, 1f),
     )
 
-private fun DrawScope.drawMineStroke(
+/** 环外描边：红（我们的会话）与蓝（水控授权）互斥，由调用方保证不同时出现。 */
+private fun DrawScope.drawOuterStroke(
     center: Offset,
     radius: Float,
     state: RingAnimState,
 ) {
-    val clampedAlpha = state.mineStrokeAlpha.coerceIn(0f, 1f)
-    if (clampedAlpha >= MINE_STROKE_ALPHA_EPSILON) {
+    val mineAlpha = state.mineStrokeAlpha.coerceIn(0f, 1f)
+    val waterAlpha = state.waterStrokeAlpha.coerceIn(0f, 1f)
+    if (mineAlpha >= MINE_STROKE_ALPHA_EPSILON) {
         drawCircle(
-            color = state.mineStrokeColor.copy(alpha = state.mineStrokeColor.alpha * clampedAlpha),
+            color = state.mineStrokeColor.copy(alpha = state.mineStrokeColor.alpha * mineAlpha),
+            radius = radius,
+            center = center,
+            style =
+                Stroke(
+                    width = MINE_STROKE_DP.dp.toPx(),
+                    cap = StrokeCap.Round,
+                ),
+        )
+    } else if (waterAlpha >= MINE_STROKE_ALPHA_EPSILON) {
+        drawCircle(
+            color = state.waterStrokeColor.copy(alpha = state.waterStrokeColor.alpha * waterAlpha),
             radius = radius,
             center = center,
             style =
@@ -322,6 +367,7 @@ private fun DrawScope.drawProgressArc(
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ShowerDoorNumberOverlay(
     doorNo: Int,
@@ -329,6 +375,7 @@ private fun ShowerDoorNumberOverlay(
     clickEnabled: Boolean,
     contentDescription: String,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val doorNumberStyle =
@@ -347,11 +394,12 @@ private fun ShowerDoorNumberOverlay(
                 .size(DOOR_RING_VISUAL_SIZE_DP.dp)
                 .clip(CircleShape)
                 .semantics { this.contentDescription = contentDescription }
-                .clickable(
+                .combinedClickable(
                     enabled = clickEnabled,
                     interactionSource = interactionSource,
                     indication = ripple(bounded = true),
                     onClick = onClick,
+                    onLongClick = onLongClick,
                 ),
         contentAlignment = Alignment.Center,
     ) {
