@@ -14,9 +14,6 @@ internal object XinghuoApiConfig {
     /** 唤醒绑定设备，换取设备会话对象。 */
     const val PATH_MACHINE_SELECT = "api/machine/select"
 
-    /** 按会话与所选服务测算最优卡券，换发会话 token。 */
-    const val PATH_ORDER_PREVIEW = "api/order/preview"
-
     /** 绑定常用设备（无码形态：code_value 填 machine_id，星火前端同款兜底）。 */
     const val PATH_MACHINE_BIND = "api/machine/bind"
 

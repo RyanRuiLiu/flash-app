@@ -33,24 +33,6 @@ data class XinghuoMachineSessionDto(
     @SerialName("qr_upload_id") val qrUploadId: Long = 0,
 )
 
-/** `order/preview` 请求体：按会话与所选服务测算最优卡券并换发 token。 */
-@Serializable
-data class XinghuoOrderPreviewRequest(
-    @SerialName("sku_id") val skuId: String,
-    val amount: String,
-    @SerialName("goods_id") val goodsId: String,
-    @SerialName("shop_id") val shopId: String,
-    val token: String,
-    val price: Double,
-)
-
-/** `order/preview` 成功信封 `data`：截取链路只取换发的会话 token。 */
-@Serializable
-data class XinghuoOrderPreviewMintDto(
-    val token: String = "",
-    @SerialName("coupon_applied") val couponApplied: Boolean? = null,
-)
-
 /** `machine/bind` 请求体：无码形态 code_value 填 machine_id（星火前端同款兜底）。 */
 @Serializable
 data class XinghuoMachineBindRequest(

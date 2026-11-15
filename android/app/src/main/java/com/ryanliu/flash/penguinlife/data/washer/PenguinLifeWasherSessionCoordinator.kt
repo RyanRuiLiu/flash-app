@@ -260,14 +260,19 @@ internal class PenguinLifeWasherSessionCoordinator
         }
 
         /**
-         * 截取模式：先经星火领取支付链会话 token（绑定设备 → 按所选服务测算最优卡券）；
-         * 关闭或已领取时原样返回。失败按流程中止（Toast 星火侧文案）。
+         * 截取模式：经星火绑定目标设备并领取会话 token。
+         * 关闭、已有待支付订单或未选服务时原样返回；每次新的下单尝试重新领取，
+         * 以当轮账号的券与积分重新测算。失败按流程中止（Toast 星火侧文案）。
          */
         private suspend fun prepareInterceptionToken(
             session: PenguinLifeWasherSession,
         ): PenguinLifeWasherSession =
             when {
-                !payTokenProvider.isInterceptionEnabled() || session.payToken != null -> {
+                !payTokenProvider.isInterceptionEnabled() -> {
+                    session
+                }
+
+                session.createdOrder != null -> {
                     session
                 }
 
@@ -276,25 +281,21 @@ internal class PenguinLifeWasherSessionCoordinator
                 }
 
                 else -> {
-                    session.selectedSku!!.let { sku ->
-                        payTokenProvider
-                            .acquirePayToken(
-                                goodsId = session.goodsId,
-                                shopId = session.device.orgId.orEmpty(),
-                                skuId = sku.skuId,
-                                skuPrice = sku.price.orEmpty(),
-                                deviceName = session.deviceName,
-                            ).fold(
-                                onSuccess = { token -> session.copy(payToken = token) },
-                                onFailure = { error ->
-                                    abort(
-                                        session,
-                                        error.message?.takeIf { it.isNotBlank() }
-                                            ?: PenguinLifeWasherSessionCopy.PREVIEW_FAILED,
-                                    )
-                                },
-                            )
-                    }
+                    payTokenProvider
+                        .acquirePayToken(
+                            goodsId = session.goodsId,
+                            shopId = session.device.orgId.orEmpty(),
+                            deviceName = session.deviceName,
+                        ).fold(
+                            onSuccess = { token -> session.copy(payToken = token) },
+                            onFailure = { error ->
+                                abort(
+                                    session,
+                                    error.message?.takeIf { it.isNotBlank() }
+                                        ?: PenguinLifeWasherSessionCopy.PREVIEW_FAILED,
+                                )
+                            },
+                        )
                 }
             }
 

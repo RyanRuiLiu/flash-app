@@ -32,10 +32,6 @@ class XinghuoRemoteDataSource(
     suspend fun machineBind(request: XinghuoMachineBindRequest): Result<XinghuoEnvelope> =
         call { api.machineBind(request) }
 
-    /** 按会话测算所选服务的最优卡券，换发会话 token。 */
-    suspend fun orderPreview(request: XinghuoOrderPreviewRequest): Result<XinghuoEnvelope> =
-        call { api.orderPreview(request) }
-
     private suspend fun call(block: suspend () -> XinghuoEnvelope): Result<XinghuoEnvelope> =
         try {
             Result.success(block())

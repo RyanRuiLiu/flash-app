@@ -62,7 +62,7 @@ sealed interface PenguinLifeWasherSessionState {
         val errorMessage: String? = null,
     ) : PenguinLifeWasherSessionState
 
-    /** 截取模式：星火绑定/测算换发支付链会话。 */
+    /** 截取模式：星火绑定目标设备并领取支付链会话。 */
     data class PreparingToken(
         val session: PenguinLifeWasherSession,
     ) : PenguinLifeWasherSessionState

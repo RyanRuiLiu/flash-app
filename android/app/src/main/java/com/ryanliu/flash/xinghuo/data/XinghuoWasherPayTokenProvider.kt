@@ -6,8 +6,6 @@ import com.ryanliu.flash.xinghuo.remote.XinghuoMachineBindRequest
 import com.ryanliu.flash.xinghuo.remote.XinghuoMachineBoundDto
 import com.ryanliu.flash.xinghuo.remote.XinghuoMachineListDto
 import com.ryanliu.flash.xinghuo.remote.XinghuoMachineSessionDto
-import com.ryanliu.flash.xinghuo.remote.XinghuoOrderPreviewMintDto
-import com.ryanliu.flash.xinghuo.remote.XinghuoOrderPreviewRequest
 import com.ryanliu.flash.xinghuo.remote.XinghuoRemoteDataSource
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -15,7 +13,7 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.serialization.SerializationException
 
 /**
- * 截取模式支付链 token 提供者：绑定设备 → 按所选服务测算最优卡券 → 换发会话。
+ * 截取模式支付链 token 提供者：绑定目标设备并领取会话 token。
  *
  * 星火会话失效（信封 401）时以已存账密自动重登一次后重试；失败 message 均为用户文案。
  */
@@ -31,12 +29,10 @@ class XinghuoWasherPayTokenProvider
         override suspend fun acquirePayToken(
             goodsId: String,
             shopId: String,
-            skuId: String,
-            skuPrice: String,
             deviceName: String,
         ): Result<String> =
             try {
-                Result.success(runAcquisition(goodsId, shopId, skuId, skuPrice, deviceName))
+                Result.success(runAcquisition(goodsId, shopId, deviceName))
             } catch (error: CancellationException) {
                 throw error
             } catch (error: IllegalStateException) {
@@ -50,16 +46,14 @@ class XinghuoWasherPayTokenProvider
         private suspend fun runAcquisition(
             goodsId: String,
             shopId: String,
-            skuId: String,
-            skuPrice: String,
             deviceName: String,
         ): String {
             val machines =
                 authorized { remote.machineList() }
                     .requireData(XinghuoMachineListDto.serializer())
                     .list
-            // 会话 token 与设备无绑定关系（实测跨机下单成功）；目标机未绑定时
-            // 以无码形态自动绑定（星火前端同款兜底），绑定响应即含新条目 id。
+            // 目标机未绑定时以无码形态自动绑定（星火前端同款兜底），
+            // 绑定响应即含新条目 id。
             val boundId =
                 machines.firstOrNull { item -> item.machineId == goodsId }?.id
                     ?: authorized {
@@ -83,21 +77,8 @@ class XinghuoWasherPayTokenProvider
             val session =
                 authorized { remote.machineSelect(boundId) }
                     .requireData(XinghuoMachineSessionDto.serializer())
-            val minted =
-                authorized {
-                    remote.orderPreview(
-                        XinghuoOrderPreviewRequest(
-                            skuId = skuId,
-                            amount = AMOUNT_SINGLE,
-                            goodsId = goodsId,
-                            shopId = shopId,
-                            token = session.token,
-                            price = skuPrice.toDoubleOrNull() ?: 0.0,
-                        ),
-                    )
-                }.requireData(XinghuoOrderPreviewMintDto.serializer())
-            return minted.token.takeIf { it.isNotBlank() }
-                ?: throw IllegalStateException(MINT_EMPTY_MESSAGE)
+            return session.token.takeIf { it.isNotBlank() }
+                ?: throw IllegalStateException(SESSION_EMPTY_MESSAGE)
         }
 
         /** 信封 401 时以已存账密重登一次后重试；业务失败以服务端文案抛出。 */
@@ -132,8 +113,7 @@ class XinghuoWasherPayTokenProvider
         private companion object {
             const val BIND_NAME_FALLBACK = "洗衣机"
             const val CATEGORY_WASHER = "洗衣机"
-            const val MINT_EMPTY_MESSAGE = "获取洗衣优惠失败，请重试"
+            const val SESSION_EMPTY_MESSAGE = "获取洗衣会话失败，请重试"
             const val RELAUNCH_FAILED_MESSAGE = "星火助手登录失效，请重新登录"
-            const val AMOUNT_SINGLE = "1"
         }
     }
