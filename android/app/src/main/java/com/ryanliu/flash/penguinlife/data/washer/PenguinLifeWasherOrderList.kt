@@ -126,3 +126,19 @@ internal fun PenguinLifeWasherOrderListItem.toWasherRunningOrder(
         payPrice = field("payPrice"),
     )
 }
+
+/** 用 `order/detail` 的真实完成时间（机器回报，可能长于标记时长）补齐倒计时；失败保持 null，卡片回退「使用中」。 */
+internal suspend fun PenguinLifeWasherRunningOrder.withServerCompleteTime(
+    fetchDetail: suspend (String) -> Result<PenguinLifeWasherOrderSnapshot>,
+): PenguinLifeWasherRunningOrder =
+    orderId
+        ?.let { orderId -> fetchDetail(orderId) }
+        ?.getOrNull()
+        ?.let { detail -> penguinLifeWasherParseCompleteTime(detail.completeTime) }
+        ?.let { completeTime -> copy(completeTimeEpochMs = completeTime) }
+        ?: this
+
+/** 用 `trade/device/find_fault`（按订单实时判定）补齐故障指引；官方口径为 `solution` 非空。 */
+internal suspend fun PenguinLifeWasherRunningOrder.withFaultSolution(
+    fetchSolution: suspend (String) -> String?,
+): PenguinLifeWasherRunningOrder = copy(faultSolution = fetchSolution(orderNo))

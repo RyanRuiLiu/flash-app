@@ -1,0 +1,151 @@
+package com.ryanliu.flash.penguinlife.washer
+
+import com.ryanliu.flash.penguinlife.data.PenguinLifeWasherStatusEntry
+import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherRunningOrder
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/** [penguinLifeWasherCardState]：主页洗衣机卡状态。 */
+class PenguinLifeWasherCardStateTest {
+    @Test
+    fun selfUse_showsRemainingTimeWithoutClick() {
+        val now = 1_700_000_000_000L
+        val state =
+            penguinLifeWasherCardState(
+                entry = idleEntry(),
+                runningOrder = runningOrder(completeTimeEpochMs = now + 12 * 60_000L),
+                isLoggedIn = true,
+                nowEpochMs = now,
+            )
+
+        assertEquals("12:00", state.valueText)
+        assertEquals(PenguinLifeWasherCardAction.None, state.action)
+    }
+
+    @Test
+    fun otherUse_isNotClickable() {
+        val state =
+            penguinLifeWasherCardState(
+                entry = inUseEntry(),
+                runningOrder = null,
+                isLoggedIn = true,
+                nowEpochMs = 0L,
+            )
+
+        assertEquals("使用中", state.valueText)
+        assertEquals(PenguinLifeWasherCardAction.None, state.action)
+    }
+
+    @Test
+    fun loggedOut_showsLoginPromptOnly() {
+        val state =
+            penguinLifeWasherCardState(
+                entry = idleEntry(),
+                runningOrder = null,
+                isLoggedIn = false,
+                nowEpochMs = 0L,
+            )
+
+        assertEquals("未登录", state.valueText)
+        assertEquals(PenguinLifeWasherCardAction.None, state.action)
+    }
+
+    @Test
+    fun idle_opensDevice() {
+        val state =
+            penguinLifeWasherCardState(
+                entry = idleEntry(),
+                runningOrder = null,
+                isLoggedIn = true,
+                nowEpochMs = 0L,
+            )
+
+        assertEquals("空闲", state.valueText)
+        assertEquals(PenguinLifeWasherCardAction.OpenDevice, state.action)
+    }
+
+    @Test
+    fun idleWithoutImei_promptsMessage() {
+        val state =
+            penguinLifeWasherCardState(
+                entry = idleEntry().copy(imei = ""),
+                runningOrder = null,
+                isLoggedIn = true,
+                nowEpochMs = 0L,
+            )
+
+        assertEquals("空闲", state.valueText)
+        assertEquals(
+            PenguinLifeWasherCardAction.Message("缺少设备 IMEI"),
+            state.action,
+        )
+    }
+
+    @Test
+    fun runningFault_showsFaultWithoutClick() {
+        val state =
+            penguinLifeWasherCardState(
+                entry = idleEntry(),
+                runningOrder =
+                    runningOrder(
+                        completeTimeEpochMs = null,
+                    ).copy(faultSolution = "重启设备"),
+                isLoggedIn = true,
+                nowEpochMs = 0L,
+            )
+
+        assertEquals("设备异常", state.valueText)
+        assertEquals(PenguinLifeWasherCardAction.None, state.action)
+    }
+
+    @Test
+    fun nonWasherEntry_showsLabelWithoutClick() {
+        val state =
+            penguinLifeWasherCardState(
+                entry = idleEntry().copy(categoryCode = "04"),
+                runningOrder = null,
+                isLoggedIn = true,
+                nowEpochMs = 0L,
+            )
+
+        assertEquals("空闲", state.valueText)
+        assertEquals(PenguinLifeWasherCardAction.None, state.action)
+    }
+
+    @Test
+    fun missingEntry_showsPlaceholder() {
+        val state =
+            penguinLifeWasherCardState(
+                entry = null,
+                runningOrder = null,
+                isLoggedIn = true,
+                nowEpochMs = 0L,
+            )
+
+        assertEquals("—", state.valueText)
+        assertEquals(PenguinLifeWasherCardAction.None, state.action)
+    }
+
+    private companion object {
+        fun idleEntry(): PenguinLifeWasherStatusEntry =
+            PenguinLifeWasherStatusEntry(
+                label = "空闲",
+                imei = "imei-1",
+                categoryCode = "00",
+                deviceErrorCode = null,
+            )
+
+        fun inUseEntry(): PenguinLifeWasherStatusEntry = idleEntry().copy(label = "使用中")
+
+        fun runningOrder(completeTimeEpochMs: Long?): PenguinLifeWasherRunningOrder =
+            PenguinLifeWasherRunningOrder(
+                goodsId = "g1",
+                orderNo = "0120",
+                orderId = "0120",
+                completeTimeEpochMs = completeTimeEpochMs,
+                machineFunctionName = "标准洗",
+                markMinutes = 30,
+                payPrice = "3.00",
+            )
+    }
+}

@@ -2,81 +2,132 @@ package com.ryanliu.flash.penguinlife.washer
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ryanliu.flash.penguinlife.data.PenguinLifeDeviceRepository
+import com.ryanliu.flash.penguinlife.data.PenguinLifeWasherStatusEntry
+import com.ryanliu.flash.penguinlife.data.toWasherStatusEntry
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherDevices
+import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherOrderRepository
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherPreset
+import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherRunningOrder
 import com.ryanliu.flash.penguinlife.data.washer.parseWasherOrderListItems
 import com.ryanliu.flash.penguinlife.data.washer.toWasherRunningOrder
+import com.ryanliu.flash.penguinlife.data.washer.withFaultSolution
+import com.ryanliu.flash.penguinlife.data.washer.withServerCompleteTime
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiConfig
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeRemoteDataSource
+import com.ryanliu.flash.penguinlife.session.PenguinLifeLocalSessionStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-/** 洗衣机卡设备格相位。 */
-enum class PenguinLifeWasherCardPhase {
-    Idle,
-    Running,
-}
+/** 首页洗衣机卡 UI 状态（metric 行数据源）。 */
+internal data class PenguinLifeWasherCardUiState(
+    val isLoading: Boolean = true,
+    val isLoggedIn: Boolean = false,
+    val entries: Map<String, PenguinLifeWasherStatusEntry?> = emptyMap(),
+    val runningOrders: Map<String, PenguinLifeWasherRunningOrder> = emptyMap(),
+)
 
-/** 首页洗衣机卡状态源：`order/list` 使用中订单匹配预设设备。 */
+/** 首页洗衣机卡状态源：设备短状态 + 当前用户运行中订单。 */
 @HiltViewModel
-class PenguinLifeWasherCardViewModel
+internal class PenguinLifeWasherCardViewModel
     @Inject
     constructor(
         private val remote: PenguinLifeRemoteDataSource,
+        private val deviceRepository: PenguinLifeDeviceRepository,
+        private val orderRepository: PenguinLifeWasherOrderRepository,
+        private val sessionStore: PenguinLifeLocalSessionStore,
     ) : ViewModel() {
         /** 设备清单（开发期配置）。 */
         val devices: List<PenguinLifeWasherPreset> = PenguinLifeWasherDevices.ALL
 
-        private val runningGoodsIds = MutableStateFlow<Set<String>>(emptySet())
+        private val entries =
+            MutableStateFlow<Map<String, PenguinLifeWasherStatusEntry?>>(emptyMap())
+        private val runningOrders =
+            MutableStateFlow<Map<String, PenguinLifeWasherRunningOrder>>(emptyMap())
+        private val isLoading = MutableStateFlow(true)
 
-        /** 各设备相位。 */
-        val phases: StateFlow<Map<String, PenguinLifeWasherCardPhase>> =
-            runningGoodsIds
-                .map { ids ->
-                    devices.associate { device ->
-                        device.goodsId to
-                            if (device.goodsId in ids) {
-                                PenguinLifeWasherCardPhase.Running
-                            } else {
-                                PenguinLifeWasherCardPhase.Idle
-                            }
-                    }
-                }.stateIn(
-                    scope = viewModelScope,
-                    started = SharingStarted.Eagerly,
-                    initialValue = emptyMap(),
+        /** 卡片状态流。 */
+        val cardState: StateFlow<PenguinLifeWasherCardUiState> =
+            combine(
+                entries,
+                runningOrders,
+                isLoading,
+                sessionStore.session,
+            ) { entryMap, orders, loading, session ->
+                PenguinLifeWasherCardUiState(
+                    isLoading = loading,
+                    isLoggedIn = session.isLoggedIn,
+                    entries = entryMap,
+                    runningOrders = orders,
                 )
+            }.stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.Eagerly,
+                initialValue = PenguinLifeWasherCardUiState(),
+            )
 
-        /** 回前台 / 下拉刷新：拉取使用中订单。 */
+        /** 回前台 / 下拉刷新。 */
         fun refreshOnEntry() {
             viewModelScope.launch {
-                val result =
-                    remote.orderList(
-                        fields =
-                            mapOf(
-                                PenguinLifeApiConfig.FIELD_PAGE to "1",
-                                PenguinLifeApiConfig.FIELD_PAGE_SIZE to "50",
-                                PenguinLifeApiConfig.FIELD_DISPLAY_TAG to
-                                    DISPLAY_TAG_WASH_AND_DRY,
-                            ),
-                    )
-                val items = parseWasherOrderListItems(result.getOrNull()?.data)
-                val presetIds = devices.map { device -> device.goodsId }.toSet()
-                runningGoodsIds.value =
-                    items
-                        .mapNotNull { item -> item.toWasherRunningOrder(goodsIds = presetIds) }
-                        .map { order -> order.goodsId }
-                        .toSet()
+                val goodsIds = devices.map { device -> device.goodsId }.toSet()
+                if (sessionStore.session.value.isLoggedIn) {
+                    refreshRunningOrders(goodsIds)
+                } else {
+                    runningOrders.value = emptyMap()
+                }
+                refreshDeviceEntries(goodsIds)
             }
         }
 
+        private suspend fun refreshDeviceEntries(goodsIds: Set<String>) {
+            isLoading.value = true
+            entries.value =
+                goodsIds.associateWith { goodsId ->
+                    deviceRepository
+                        .fetchWasherDevice(goodsId)
+                        .getOrNull()
+                        ?.toWasherStatusEntry()
+                }
+            isLoading.value = false
+        }
+
+        private suspend fun refreshRunningOrders(goodsIds: Set<String>) {
+            val result =
+                remote.orderList(
+                    fields =
+                        mapOf(
+                            PenguinLifeApiConfig.FIELD_PAGE to "1",
+                            PenguinLifeApiConfig.FIELD_PAGE_SIZE to PAGE_SIZE,
+                            PenguinLifeApiConfig.FIELD_ORDER_STATUS to STATUS_PAID_QUERY,
+                            PenguinLifeApiConfig.FIELD_DISPLAY_TAG to DISPLAY_TAG_WASH_AND_DRY,
+                        ),
+                )
+            if (result.isFailure) {
+                runningOrders.value = emptyMap()
+                return
+            }
+            runningOrders.value =
+                parseWasherOrderListItems(result.getOrNull()?.data)
+                    .mapNotNull { item -> item.toWasherRunningOrder(goodsIds) }
+                    .map { order ->
+                        order
+                            .withServerCompleteTime { orderId ->
+                                orderRepository.fetchOrderDetail(orderId)
+                            }.withFaultSolution { orderNo ->
+                                orderRepository.fetchFaultSolution(orderNo)
+                            }
+                    }.associateBy { order -> order.goodsId }
+        }
+
         private companion object {
+            const val PAGE_SIZE = "40"
+            const val STATUS_PAID_QUERY = "500"
             const val DISPLAY_TAG_WASH_AND_DRY = "001"
         }
     }
