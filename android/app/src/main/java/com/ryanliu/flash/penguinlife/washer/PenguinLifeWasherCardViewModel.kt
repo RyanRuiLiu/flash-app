@@ -57,6 +57,21 @@ internal class PenguinLifeWasherCardViewModel
         private val isLoading = MutableStateFlow(true)
         private var refreshJob: Job? = null
 
+        init {
+            refreshOnEntry()
+            viewModelScope.launch {
+                // 未登录 → 登录跃迁时再刷一次，补齐运行中订单。
+                var loggedIn = false
+                sessionStore.session.collect { session ->
+                    val wasLoggedIn = loggedIn
+                    loggedIn = session.isLoggedIn
+                    if (!wasLoggedIn && loggedIn) {
+                        refreshOnEntry()
+                    }
+                }
+            }
+        }
+
         /** 卡片状态流。 */
         val cardState: StateFlow<PenguinLifeWasherCardUiState> =
             combine(

@@ -100,7 +100,8 @@ class PenguinLifeWaterCardViewModel
                     runCatching { filterStore.filterGoodsId.first() }.getOrNull()
             }
             viewModelScope.launch {
-                var loggedIn = localSessionStore.session.value.isLoggedIn
+                // 首条发射即视为跃迁：冷启动已登录时触发首刷。
+                var loggedIn = false
                 localSessionStore.session.collect { session ->
                     val wasLoggedIn = loggedIn
                     loggedIn = session.isLoggedIn
