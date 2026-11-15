@@ -226,12 +226,7 @@ private fun WasherDeviceSection(uiState: PenguinLifeWasherUiState) {
     Section(title = "设备") {
         ListItem(
             headlineContent = {
-                Text(
-                    text = uiState.deviceName.ifBlank { "洗衣机" },
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
+                Text(text = uiState.deviceName.ifBlank { "洗衣机" })
             },
             supportingContent = {
                 val statusLabel = penguinLifeDeviceStatusLabel(uiState.device?.deviceErrorCode)
