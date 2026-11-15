@@ -1,9 +1,9 @@
 package com.ryanliu.flash.penguinlife
 
 import android.widget.Toast
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -26,8 +26,10 @@ import com.ryanliu.flash.penguinlife.data.formatWaterVolumeLiter
 import com.ryanliu.flash.ui.component.FlashElevatedCard
 import com.ryanliu.flash.ui.theme.Tokens
 
+private const val CYCLE_FILTER_CLICK_LABEL = "切换统计设备"
+
 /**
- * 首页饮水统计卡片：今日 / 昨日 / 近 7 天。
+ * 首页喝水记录卡片：设备筛选 + 今日 / 昨日 / 近 7 天；点击卡片循环筛选。
  */
 @Composable
 fun PenguinLifeWaterCard(
@@ -48,17 +50,27 @@ fun PenguinLifeWaterCard(
                 PenguinLifeStateMetric()
                 return@Column
             }
-            WaterStatsGrid(uiState = uiState)
+            WaterStatsGrid(
+                uiState = uiState,
+                modifier =
+                    Modifier.clickable(
+                        onClickLabel = CYCLE_FILTER_CLICK_LABEL,
+                        onClick = viewModel::cycleFilter,
+                    ),
+            )
         }
     }
 }
 
 @Composable
-private fun WaterStatsGrid(uiState: PenguinLifeWaterCardUiState) {
+private fun WaterStatsGrid(
+    uiState: PenguinLifeWaterCardUiState,
+    modifier: Modifier = Modifier,
+) {
     val showValueLoading = uiState.isLoading || !uiState.hasCompletedRefresh
     val stats = uiState.stats.takeUnless { uiState.refreshFailed }
-    Column(modifier = Modifier.fillMaxWidth()) {
-        WaterGridHeaderRow()
+    Column(modifier = modifier.fillMaxWidth()) {
+        WaterGridHeaderRow(filterLabel = uiState.filterLabel)
         WaterGridDataRow(
             period = "今日",
             stats = stats?.today,
@@ -84,9 +96,19 @@ private fun WaterStatsGrid(uiState: PenguinLifeWaterCardUiState) {
 }
 
 @Composable
-private fun WaterGridHeaderRow(modifier: Modifier = Modifier) {
+private fun WaterGridHeaderRow(
+    filterLabel: String,
+    modifier: Modifier = Modifier,
+) {
     Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Spacer(modifier = Modifier.width(Tokens.StatPeriodColumnWidth))
+        Text(
+            text = filterLabel,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.width(Tokens.StatPeriodColumnWidth),
+        )
         listOf("次数", "水量", "金额").forEach { label ->
             Text(
                 text = label,

@@ -2,20 +2,39 @@ package com.ryanliu.flash.penguinlife
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ryanliu.flash.penguinlife.data.PenguinLifeDevice
+import com.ryanliu.flash.penguinlife.data.PenguinLifeDevices
+import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterFilterStore
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterHomeStats
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterRepository
+import com.ryanliu.flash.penguinlife.data.aggregateWaterStats
+import com.ryanliu.flash.penguinlife.data.nextWaterFilterGoodsId
 import com.ryanliu.flash.penguinlife.remote.penguinLifeUserMessage
 import com.ryanliu.flash.penguinlife.session.PenguinLifeLocalSessionStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-/** 饮水统计卡片界面状态。 */
+private const val FILTER_ALL_LABEL = "全部"
+
+/** 喝水记录卡刷新状态。 */
+internal data class PenguinLifeWaterRefreshState(
+    val isLoading: Boolean = false,
+    val hasCompletedRefresh: Boolean = false,
+    val refreshFailed: Boolean = false,
+    val errorMessage: String? = null,
+)
+
+/** 喝水记录卡界面状态；stats 由快照与当前筛选即时推导。 */
 data class PenguinLifeWaterCardUiState(
     val isLoggedIn: Boolean = false,
+    val filterLabel: String = FILTER_ALL_LABEL,
     val stats: PenguinLifeWaterHomeStats? = null,
     val isLoading: Boolean = false,
     val hasCompletedRefresh: Boolean = false,
@@ -24,7 +43,7 @@ data class PenguinLifeWaterCardUiState(
 )
 
 /**
- * 饮水统计卡片：进入首页刷新一次（登录态）；网络仅由该刷新触发。
+ * 喝水记录卡：进入首页刷新一次（登录态）；筛选切换只在本地重算，不重新请求。
  */
 @HiltViewModel
 class PenguinLifeWaterCardViewModel
@@ -32,58 +51,116 @@ class PenguinLifeWaterCardViewModel
     constructor(
         private val waterRepository: PenguinLifeWaterRepository,
         private val localSessionStore: PenguinLifeLocalSessionStore,
+        private val filterStore: PenguinLifeWaterFilterStore,
     ) : ViewModel() {
-        private val _uiState = MutableStateFlow(PenguinLifeWaterCardUiState())
-        val uiState: StateFlow<PenguinLifeWaterCardUiState> = _uiState.asStateFlow()
+        private val filterGoodsId = MutableStateFlow<String?>(null)
+        private val refreshState = MutableStateFlow(PenguinLifeWaterRefreshState())
+
+        /** 设备清单（开发期配置）。 */
+        private val devices: List<PenguinLifeDevice> = PenguinLifeDevices.ALL
+
+        /** 卡片状态流。 */
+        val uiState: StateFlow<PenguinLifeWaterCardUiState> =
+            combine(
+                filterGoodsId,
+                waterRepository.ordersSnapshot,
+                refreshState,
+                localSessionStore.session,
+            ) { filter, snapshot, refresh, session ->
+                val stats =
+                    snapshot?.let { item ->
+                        aggregateWaterStats(
+                            orders =
+                                if (filter == null) {
+                                    item.orders
+                                } else {
+                                    item.orders.filter { order -> order.goodsId == filter }
+                                },
+                            boundaries = item.boundaries,
+                        )
+                    }
+                PenguinLifeWaterCardUiState(
+                    isLoggedIn = session.isLoggedIn,
+                    filterLabel = waterFilterLabel(filter),
+                    stats = stats,
+                    isLoading = refresh.isLoading,
+                    hasCompletedRefresh = refresh.hasCompletedRefresh,
+                    refreshFailed = refresh.refreshFailed,
+                    errorMessage = refresh.errorMessage,
+                )
+            }.stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.Eagerly,
+                initialValue = PenguinLifeWaterCardUiState(),
+            )
 
         init {
             viewModelScope.launch {
+                filterGoodsId.value =
+                    runCatching { filterStore.filterGoodsId.first() }.getOrNull()
+            }
+            viewModelScope.launch {
+                var loggedIn = localSessionStore.session.value.isLoggedIn
                 localSessionStore.session.collect { session ->
-                    val wasLoggedIn = _uiState.value.isLoggedIn
-                    _uiState.value = _uiState.value.copy(isLoggedIn = session.isLoggedIn)
-                    // 未登录 → 登录跃迁时刷新一次；退出登录时清展示。
-                    if (!wasLoggedIn && session.isLoggedIn) {
+                    val wasLoggedIn = loggedIn
+                    loggedIn = session.isLoggedIn
+                    if (!wasLoggedIn && loggedIn) {
                         refresh()
                     }
-                    if (!session.isLoggedIn) {
-                        _uiState.value =
-                            PenguinLifeWaterCardUiState(isLoading = _uiState.value.isLoading)
+                    if (!loggedIn) {
+                        refreshState.value =
+                            PenguinLifeWaterRefreshState(
+                                isLoading = refreshState.value.isLoading,
+                            )
                     }
                 }
             }
         }
 
-        /**
-         * 进入首页触发一次刷新（登录态）。
-         */
+        /** 点击卡片循环设备筛选（预设清单反向：全部 → 右 → 中 → 左 → 全部）。 */
+        fun cycleFilter() {
+            val next = nextWaterFilterGoodsId(filterGoodsId.value, devices)
+            filterGoodsId.value = next
+            viewModelScope.launch {
+                filterStore.setFilterGoodsId(next)
+            }
+        }
+
+        /** 回前台 / 下拉刷新（登录态）。 */
         fun refreshOnEntry() {
-            if (_uiState.value.isLoggedIn) {
+            if (localSessionStore.session.value.isLoggedIn) {
                 refresh()
             }
         }
 
         private fun refresh() {
-            if (_uiState.value.isLoading) {
+            if (refreshState.value.isLoading) {
                 return
             }
             viewModelScope.launch {
-                _uiState.value = _uiState.value.copy(isLoading = true, refreshFailed = false)
+                refreshState.value = PenguinLifeWaterRefreshState(isLoading = true)
                 waterRepository
-                    .refreshTodayYesterday()
+                    .refreshWaterOrders()
                     .fold(
-                        onSuccess = { stats ->
-                            _uiState.value = _uiState.value.copy(stats = stats)
+                        onSuccess = {
+                            refreshState.value =
+                                PenguinLifeWaterRefreshState(hasCompletedRefresh = true)
                         },
                         onFailure = { error ->
-                            _uiState.value =
-                                _uiState.value.copy(
+                            refreshState.value =
+                                PenguinLifeWaterRefreshState(
+                                    hasCompletedRefresh = true,
                                     refreshFailed = true,
                                     errorMessage = error.penguinLifeUserMessage(),
                                 )
                         },
                     )
-                _uiState.value =
-                    _uiState.value.copy(isLoading = false, hasCompletedRefresh = true)
             }
         }
+
+        private fun waterFilterLabel(filterGoodsId: String?): String =
+            devices
+                .firstOrNull { device -> device.goodsId == filterGoodsId }
+                ?.name
+                ?: FILTER_ALL_LABEL
     }

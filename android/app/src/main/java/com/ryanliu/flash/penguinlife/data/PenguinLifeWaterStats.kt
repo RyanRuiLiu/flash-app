@@ -29,6 +29,7 @@ data class PenguinLifeWaterIncludedOrder(
     val volumeMl: Long,
     val amountYuan: BigDecimal,
     val machineName: String? = null,
+    val goodsId: String? = null,
 )
 
 /** 统计窗口边界（系统时区）：今日起点 / 昨日起点 / 近 7 天起点 / 明日起点。 */
@@ -104,3 +105,17 @@ fun aggregateWaterStats(
         last7Days = PenguinLifeWaterDayStats(last7DaysCount, last7DaysVolume, last7DaysAmount),
     )
 }
+
+/**
+ * 喝水记录卡筛选循环（预设清单反向：全部 → 最后一个设备 → … → 第一个设备 → 全部）。
+ *
+ * 未知 goodsId（预设变更后的旧记录）按「全部」处理。
+ */
+internal fun nextWaterFilterGoodsId(
+    current: String?,
+    devices: List<PenguinLifeDevice>,
+): String? =
+    when (val index = devices.indexOfFirst { device -> device.goodsId == current }) {
+        -1 -> devices.lastOrNull()?.goodsId
+        else -> devices.getOrNull(index - 1)?.goodsId
+    }

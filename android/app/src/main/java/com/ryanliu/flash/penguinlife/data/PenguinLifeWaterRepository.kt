@@ -9,6 +9,9 @@ import java.time.ZoneId
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -23,31 +26,48 @@ internal object PenguinLifeWaterPaging {
 /** 分页不完整异常：整次刷新失败，不写部分统计。 */
 internal class PenguinLifeWaterPaginationIncomplete : Exception("饮水订单过多，无法完成摘要统计")
 
+/** 最近一次成功刷新的订单明细与统计窗口；筛选切换时本地重算，不重新请求。 */
+data class PenguinLifeWaterOrdersSnapshot(
+    val orders: List<PenguinLifeWaterIncludedOrder>,
+    val boundaries: PenguinLifeWaterDayBoundaries,
+)
+
 /**
- * 饮水统计仓库：order/list 分页 → order/detail → 窗口聚合。
+ * 饮水订单仓库：order/list 分页 → order/detail（LRU 缓存）→ 订单明细快照。
  *
- * 分页未完成或任一详情最终失败时整次失败，不产生部分统计。
+ * 分页未完成或任一详情最终失败时整次失败，保留上一次快照。
  */
+@Suppress("TooManyFunctions")
 class PenguinLifeWaterRepository(
     private val remote: PenguinLifeRemoteDataSource,
     private val detailCache: PenguinLifeWaterDetailCache,
 ) {
-    /** 清空详情缓存（登出时随会话一并清理）。 */
+    private val ordersSnapshotState = MutableStateFlow<PenguinLifeWaterOrdersSnapshot?>(null)
+
+    /** 订单明细快照（筛选与聚合的数据源）。 */
+    val ordersSnapshot: StateFlow<PenguinLifeWaterOrdersSnapshot?> =
+        ordersSnapshotState.asStateFlow()
+
+    /** 清空详情缓存与订单快照（登出时随会话一并清理）。 */
     suspend fun clearCaches() {
         detailCache.clear()
+        ordersSnapshotState.value = null
     }
 
     /**
-     * 刷新今日/昨日/近 7 天统计。
+     * 刷新近 7 天饮水订单明细。
      */
-    suspend fun refreshTodayYesterday(): Result<PenguinLifeWaterHomeStats> =
+    suspend fun refreshWaterOrders(): Result<PenguinLifeWaterOrdersSnapshot> =
         runCatching {
             detailCache.ensureLoaded()
             val boundaries = PenguinLifeWaterDayBoundaries(ZoneId.systemDefault())
             val listItems = paginateWaterOrders(boundaries)
             val candidates = filterCandidates(listItems, boundaries)
             val included = fetchIncludedOrders(candidates)
-            aggregateWaterStats(included, boundaries)
+            val snapshot =
+                PenguinLifeWaterOrdersSnapshot(orders = included, boundaries = boundaries)
+            ordersSnapshotState.value = snapshot
+            snapshot
         }
 
     /** 分页拉取饮水订单，直到覆盖近 7 天窗口或短页；超过上限整次失败。 */
@@ -134,11 +154,20 @@ class PenguinLifeWaterRepository(
                 volumeMl = volumeMl,
                 amountYuan = waterDetailAmountYuan(detail),
                 machineName = itemFieldValue(item, KEY_MACHINE_NAME),
+                goodsId = itemGoodsId(item),
             )
         } else {
             null
         }
     }
+
+    /** 订单所属设备 goodsId（`tradeOrderItem[].goodsId`，水单取第一个）；缺失为 null。 */
+    private fun itemGoodsId(item: JsonObject): String? =
+        (item[KEY_TRADE_ORDER_ITEM] as? JsonArray)
+            ?.mapNotNull { entry -> entry as? JsonObject }
+            ?.firstNotNullOfOrNull { entry ->
+                (entry[KEY_GOODS_ID] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
+            }
 
     /** 详情拉取：LRU 缓存 + 失败重试一次；重试后仍失败则抛出最后一次错误。 */
     private suspend fun fetchDetailWithRetry(orderId: String): JsonObject {
@@ -193,6 +222,8 @@ class PenguinLifeWaterRepository(
         const val KEY_ORDER_NO = "orderNo"
         const val KEY_CREATE_TIME = "createTime"
         const val KEY_MACHINE_NAME = "machineName"
+        const val KEY_TRADE_ORDER_ITEM = "tradeOrderItem"
+        const val KEY_GOODS_ID = "goodsId"
     }
 }
 

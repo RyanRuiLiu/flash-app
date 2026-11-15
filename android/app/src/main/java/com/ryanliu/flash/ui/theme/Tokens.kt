@@ -30,8 +30,8 @@ internal object Tokens {
     /** 下拉刷新触发距离。 */
     val PullToRefreshThreshold: Dp = 48.dp
 
-    /** 统计表首列宽（时段名）。 */
-    val StatPeriodColumnWidth: Dp = 36.dp
+    /** 统计表首列宽（时段名与设备筛选名）。 */
+    val StatPeriodColumnWidth: Dp = 44.dp
 
     /** 指标列水平内边距。 */
     val MetricColumnHorizontalPadding: Dp = 8.dp

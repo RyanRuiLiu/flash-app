@@ -9,6 +9,7 @@ import com.ryanliu.flash.penguinlife.data.PenguinLifeBalanceRepository
 import com.ryanliu.flash.penguinlife.data.PenguinLifeDevicePreferences
 import com.ryanliu.flash.penguinlife.data.PenguinLifeDeviceRepository
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterDetailCache
+import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterFilterStore
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterRepository
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterSyncRepository
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiConfig
@@ -198,6 +199,13 @@ internal object PenguinLifeDataModule {
         @PenguinLifeDataStore dataStore:
             androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>,
     ): PenguinLifeWaterDetailCache = PenguinLifeWaterDetailCache(dataStore)
+
+    @Provides
+    @Singleton
+    fun provideWaterFilterStore(
+        @PenguinLifeDataStore dataStore:
+            androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>,
+    ): PenguinLifeWaterFilterStore = PenguinLifeWaterFilterStore(dataStore)
 
     @Provides
     @Singleton
