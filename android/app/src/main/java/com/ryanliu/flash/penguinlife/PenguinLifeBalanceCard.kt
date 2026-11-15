@@ -16,6 +16,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ryanliu.flash.penguinlife.data.formatTokenCoinFen
 import com.ryanliu.flash.ui.component.FlashElevatedCard
+import com.ryanliu.flash.ui.component.FlashMetricColumn
 import com.ryanliu.flash.ui.theme.Tokens
 
 /**
@@ -50,40 +51,23 @@ private fun BalanceMetrics(uiState: PenguinLifeBalanceCardUiState) {
     val showValueLoading = uiState.isLoading || !uiState.hasCompletedRefresh
     val balance = uiState.balance.takeUnless { uiState.refreshFailed }
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-        BalanceMetric(
+        FlashMetricColumn(
             modifier = Modifier.weight(1f),
             label = "余额",
             value = balance?.balanceYuan,
             isLoading = showValueLoading,
         )
-        BalanceMetric(
+        FlashMetricColumn(
             modifier = Modifier.weight(1f),
             label = "小票",
             value = balance?.tokenCoinFen?.let(::formatTokenCoinFen),
             isLoading = showValueLoading,
         )
-        BalanceMetric(
+        FlashMetricColumn(
             modifier = Modifier.weight(1f),
             label = "积分",
             value = balance?.integral?.toString(),
             isLoading = showValueLoading,
         )
     }
-}
-
-@Composable
-private fun BalanceMetric(
-    modifier: Modifier,
-    label: String,
-    value: String?,
-    isLoading: Boolean,
-) {
-    PenguinLifeMetricColumn(
-        modifier = modifier.padding(horizontal = Tokens.MetricColumnHorizontalPadding),
-        label = label,
-        value = value,
-        isLoading = isLoading,
-        valueTextStyle = MaterialTheme.typography.titleMedium,
-        valueColor = MaterialTheme.colorScheme.onSurface,
-    )
 }

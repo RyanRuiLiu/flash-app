@@ -12,25 +12,27 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterDayStats
 import com.ryanliu.flash.penguinlife.data.formatWaterAmountYuan
 import com.ryanliu.flash.penguinlife.data.formatWaterVolumeLiter
 import com.ryanliu.flash.ui.component.FlashElevatedCard
+import com.ryanliu.flash.ui.component.FlashMetricColumn
 import com.ryanliu.flash.ui.theme.Tokens
 
 private const val CYCLE_FILTER_CLICK_LABEL = "切换统计设备"
+
+/** 首列固定宽：容纳最长时段/筛选标签，切换筛选时列位不动。 */
+private const val FIRST_COLUMN_WIDTH_DP = 44
+private val firstColumnWidth = FIRST_COLUMN_WIDTH_DP.dp
 
 /**
  * 首页喝水记录卡片：设备筛选 + 今日 / 昨日 / 近 7 天；点击卡片循环筛选。
@@ -73,17 +75,13 @@ private fun WaterStatsGrid(
 ) {
     val showValueLoading = uiState.isLoading || !uiState.hasCompletedRefresh
     val stats = uiState.stats.takeUnless { uiState.refreshFailed }
-    val firstColumnLabels =
-        listOf(uiState.filterLabel, "今日", "昨日", "近7天")
-    val firstColumnWidth = rememberFirstColumnWidth(firstColumnLabels)
     Column(modifier = modifier.fillMaxWidth()) {
-        WaterGridHeaderRow(filterLabel = uiState.filterLabel, firstColumnWidth = firstColumnWidth)
+        WaterGridHeaderRow(filterLabel = uiState.filterLabel)
         WaterGridDataRow(
             period = "今日",
             stats = stats?.today,
             showValueLoading = showValueLoading,
             emphasized = true,
-            firstColumnWidth = firstColumnWidth,
             modifier = Modifier.padding(top = Tokens.SpacingXSmall),
         )
         WaterGridDataRow(
@@ -91,7 +89,6 @@ private fun WaterStatsGrid(
             stats = stats?.yesterday,
             showValueLoading = showValueLoading,
             emphasized = false,
-            firstColumnWidth = firstColumnWidth,
             modifier = Modifier.padding(top = Tokens.SpacingTiny),
         )
         WaterGridDataRow(
@@ -99,36 +96,14 @@ private fun WaterStatsGrid(
             stats = stats?.last7Days,
             showValueLoading = showValueLoading,
             emphasized = false,
-            firstColumnWidth = firstColumnWidth,
             modifier = Modifier.padding(top = Tokens.SpacingTiny),
         )
-    }
-}
-
-/**
- * 首列宽取全部首列标签的实测最大值，随文案与字体缩放自适应；列宽行间共用保证对齐。
- */
-@Composable
-private fun rememberFirstColumnWidth(labels: List<String>): Dp {
-    val textMeasurer = rememberTextMeasurer()
-    val density = LocalDensity.current
-    val textStyle = MaterialTheme.typography.labelMedium
-    return remember(labels, textStyle, density.fontScale) {
-        with(density) {
-            labels
-                .maxOf { label ->
-                    textMeasurer
-                        .measure(text = label, style = textStyle, maxLines = 1, softWrap = false)
-                        .size.width
-                }.toDp()
-        } + Tokens.SpacingTiny
     }
 }
 
 @Composable
 private fun WaterGridHeaderRow(
     filterLabel: String,
-    firstColumnWidth: Dp,
     modifier: Modifier = Modifier,
 ) {
     Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -163,7 +138,6 @@ private fun WaterGridDataRow(
     stats: PenguinLifeWaterDayStats?,
     showValueLoading: Boolean,
     emphasized: Boolean,
-    firstColumnWidth: Dp,
     modifier: Modifier = Modifier,
 ) {
     Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -203,9 +177,9 @@ private fun WaterGridValue(
     showValueLoading: Boolean,
     emphasized: Boolean,
 ) {
-    PenguinLifeMetricValue(
-        modifier =
-            modifier.padding(horizontal = Tokens.MetricColumnHorizontalPadding),
+    FlashMetricColumn(
+        modifier = modifier,
+        label = null,
         value = value,
         isLoading = showValueLoading,
         valueTextStyle =
