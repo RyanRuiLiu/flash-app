@@ -6,6 +6,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import timber.log.Timber
 
 /** 支付宝 SDK 网关；`payV2` 必须在 IO 线程调用。 */
 @Singleton
@@ -29,6 +30,7 @@ internal class PenguinLifeAlipayGateway
                 val result =
                     runCatching { PayTask(target).payV2(orderInfo, true) }
                         .getOrElse { error ->
+                            Timber.w(error, "支付宝 SDK 调用失败")
                             return@withContext PenguinLifeWasherPaymentResult.Failed(error.message)
                         }
                 parseAlipayMapResult(result)

@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import timber.log.Timber
 
 private class PaymentAbort : RuntimeException()
 
@@ -471,7 +472,10 @@ internal class PenguinLifeWasherSessionCoordinator
                     )
             mutableState.value = PenguinLifeWasherSessionState.PollingPayStatus(session)
             if (!pollUntilTrue(payStatusAttempts, pollDelayMillis) {
-                    orderRepository.payStatus(orderNo).getOrNull()
+                    orderRepository
+                        .payStatus(orderNo)
+                        .onFailure { error -> Timber.w(error, "支付状态轮询失败") }
+                        .getOrNull()
                 }
             ) {
                 abort(
@@ -489,7 +493,10 @@ internal class PenguinLifeWasherSessionCoordinator
                         canRetryPay = true,
                     )
             if (!pollUntilTrue(startAttempts, pollDelayMillis) {
-                    orderRepository.deviceIsStart(startOrderNo).getOrNull()
+                    orderRepository
+                        .deviceIsStart(startOrderNo)
+                        .onFailure { error -> Timber.w(error, "设备启动轮询失败") }
+                        .getOrNull()
                 }
             ) {
                 abort(
@@ -517,7 +524,10 @@ internal class PenguinLifeWasherSessionCoordinator
                 return
             }
             if (!pollUntilTrue(startAttempts, pollDelayMillis) {
-                    orderRepository.syncMachine(msgId).getOrNull()
+                    orderRepository
+                        .syncMachine(msgId)
+                        .onFailure { error -> Timber.w(error, "设备同步轮询失败") }
+                        .getOrNull()
                 }
             ) {
                 abort(session, PenguinLifeWasherSessionCopy.HEALTH_TIMEOUT)
@@ -551,6 +561,7 @@ internal class PenguinLifeWasherSessionCoordinator
             canRetryPay: Boolean = false,
             canRefreshOrder: Boolean = false,
         ) {
+            Timber.w("洗衣机流程中止: %s", message)
             mutableState.value =
                 PenguinLifeWasherSessionState.Failed(
                     session = session,
@@ -575,6 +586,7 @@ internal class PenguinLifeWasherSessionCoordinator
             canRetryPay: Boolean = false,
         ): T =
             getOrElse { error ->
+                Timber.w(error, "洗衣机流程异常中止")
                 abort(
                     session = session,
                     // 业务失败透传服务端原因；传输/解析失败用当前步骤的语境文案。
@@ -620,6 +632,7 @@ private suspend fun resolveLocation(
     val outline =
         orderRepository
             .fetchShopOutline(orgId, session.goodsId)
+            .onFailure { error -> Timber.w(error, "门店轮廓获取失败，回退零坐标") }
             .getOrNull()
     val lat = outline?.lat
     val lng = outline?.lng

@@ -7,6 +7,7 @@ import com.ryanliu.flash.penguinlife.remote.PenguinLifeRemoteDataSource
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import timber.log.Timber
 
 /** 会话探测结果。 */
 enum class PenguinLifeSessionProbeResult {
@@ -147,6 +148,7 @@ class PenguinLifeSessionRepository(
             localStore.clearSession()
             PenguinLifeSessionProbeResult.INVALID
         } else {
+            Timber.w(error, "会话探测失败，保留本地会话")
             PenguinLifeSessionProbeResult.VALID
         }
 

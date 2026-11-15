@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import timber.log.Timber
 
 /** 首页洗衣机卡 UI 状态（metric 行数据源）。 */
 internal data class PenguinLifeWasherCardUiState(
@@ -130,7 +131,9 @@ internal class PenguinLifeWasherCardViewModel
                                 goodsId to
                                     deviceRepository
                                         .fetchWasherDevice(goodsId)
-                                        .getOrNull()
+                                        .onFailure { error ->
+                                            Timber.w(error, "设备短状态获取失败")
+                                        }.getOrNull()
                                         ?.toWasherStatusEntry()
                             }
                         }.awaitAll()
@@ -151,6 +154,7 @@ internal class PenguinLifeWasherCardViewModel
                         ),
                 )
             if (result.isFailure) {
+                Timber.w(result.exceptionOrNull(), "运行订单刷新失败，运行单已清空")
                 runningOrders.value = emptyMap()
                 return
             }

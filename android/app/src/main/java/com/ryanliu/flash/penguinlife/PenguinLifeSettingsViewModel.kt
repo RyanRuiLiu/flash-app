@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import timber.log.Timber
 
 /** 设置页胖乖生活分区的界面状态。 */
 data class PenguinLifeSettingsUiState(
@@ -85,6 +86,7 @@ class PenguinLifeSettingsViewModel
                     .fold(
                         onSuccess = { startCooldown() },
                         onFailure = { error ->
+                            Timber.w(error, "发送验证码失败")
                             _uiState.update {
                                 it.copy(
                                     userMessage = error.penguinLifeUserMessage(),
@@ -113,6 +115,7 @@ class PenguinLifeSettingsViewModel
                             _uiState.update { it.copy(session = sessionHolder.session) }
                         },
                         onFailure = { error ->
+                            Timber.w(error, "验证码登录失败")
                             _uiState.update {
                                 it.copy(
                                     userMessage = error.penguinLifeUserMessage(),
@@ -140,6 +143,7 @@ class PenguinLifeSettingsViewModel
                             _uiState.update { it.copy(session = sessionHolder.session) }
                         },
                         onFailure = { error ->
+                            Timber.w(error, "token 导入失败")
                             _uiState.update {
                                 it.copy(
                                     userMessage = error.penguinLifeUserMessage(),
@@ -164,7 +168,11 @@ class PenguinLifeSettingsViewModel
         /** 确认：注销服务端会话并清除本地；token 已作废，登录输入清空。 */
         fun confirmLogout() {
             viewModelScope.launch {
-                val releaseError = sessionRepository.logout().exceptionOrNull()
+                val releaseError =
+                    sessionRepository
+                        .logout()
+                        .onFailure { error -> Timber.w(error, "服务端注销失败") }
+                        .exceptionOrNull()
                 waterRepository.clearCaches()
                 _uiState.value =
                     PenguinLifeSettingsUiState(

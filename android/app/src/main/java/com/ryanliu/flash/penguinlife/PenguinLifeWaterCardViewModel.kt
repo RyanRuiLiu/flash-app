@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import timber.log.Timber
 
 private const val FILTER_ALL_LABEL = "全部"
 
@@ -97,7 +98,9 @@ class PenguinLifeWaterCardViewModel
         init {
             viewModelScope.launch {
                 filterGoodsId.value =
-                    runCatching { filterStore.filterGoodsId.first() }.getOrNull()
+                    runCatching { filterStore.filterGoodsId.first() }
+                        .onFailure { error -> Timber.w(error, "筛选偏好读取失败") }
+                        .getOrNull()
             }
             viewModelScope.launch {
                 // 首条发射即视为跃迁：冷启动已登录时触发首刷。
@@ -148,6 +151,7 @@ class PenguinLifeWaterCardViewModel
                                 PenguinLifeWaterRefreshState(hasCompletedRefresh = true)
                         },
                         onFailure = { error ->
+                            Timber.w(error, "喝水统计刷新失败")
                             refreshState.value =
                                 PenguinLifeWaterRefreshState(
                                     hasCompletedRefresh = true,

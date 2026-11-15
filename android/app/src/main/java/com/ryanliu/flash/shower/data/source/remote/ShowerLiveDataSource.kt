@@ -248,12 +248,10 @@ class ShowerLiveDataSource
                                 onSocketGone(gen)
                             }
                         },
-                    enabled = SHOW_WSS_LOGS,
                 )
             val socket =
                 ShowerWebSocketLogging.wrapSocket(
                     socket = client.newWebSocket(request, listener),
-                    enabled = SHOW_WSS_LOGS,
                 )
             socketRef.getAndSet(null)?.cancel()
             socketRef.set(socket)
@@ -500,7 +498,6 @@ class ShowerLiveDataSource
         private fun clockSeconds(): Double = System.currentTimeMillis() / MILLIS_PER_SECOND
 
         private companion object {
-            const val SHOW_WSS_LOGS = true
             const val MILLIS_PER_SECOND = 1000.0
             const val NORMAL_CLOSE_CODE = 1000
             const val RECONNECT_BACKOFF_INITIAL_MS = 1_000L

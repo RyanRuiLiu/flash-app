@@ -10,6 +10,7 @@ import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import timber.log.Timber
 
 /** 饮水订单详情缓存：内存 LRU + 磁盘持久化（跨进程）。 */
 class PenguinLifeWaterDetailCache(
@@ -41,7 +42,7 @@ class PenguinLifeWaterDetailCache(
                     put(orderId, Json.parseToJsonElement(json) as JsonObject)
                 }
             }
-        }
+        }.onFailure { error -> Timber.w(error, "饮水详情缓存恢复失败，忽略") }
     }
 
     fun get(orderId: String): JsonObject? = cache[orderId]
@@ -61,7 +62,7 @@ class PenguinLifeWaterDetailCache(
                         snapshot.mapValues { it.value.toString() },
                     )
             }
-        }
+        }.onFailure { error -> Timber.w(error, "饮水详情缓存落盘失败") }
     }
 
     /** 清空（登出时随会话一并清理），磁盘移除完成后才返回。 */
@@ -69,7 +70,7 @@ class PenguinLifeWaterDetailCache(
         cache.clear()
         runCatching {
             dataStore.edit { preferences -> preferences.remove(cacheKey) }
-        }
+        }.onFailure { error -> Timber.w(error, "饮水详情缓存清盘失败") }
     }
 
     private companion object {

@@ -24,6 +24,7 @@ import com.ryanliu.flash.penguinlife.remote.toWasherCreatedOrder
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.serialization.builtins.ListSerializer
+import timber.log.Timber
 
 /** 洗衣机订单/支付 HTTP 命令。 */
 @Suppress("TooManyFunctions")
@@ -256,7 +257,8 @@ internal class PenguinLifeWasherOrderRepositoryImpl
                         .requireData(PenguinLifeWasherDeviceFaultDto.serializer())
                         .solution
                         ?.takeIf { solution -> solution.isNotBlank() }
-                }.getOrNull()
+                }.onFailure { error -> Timber.w(error, "故障方案获取失败") }
+                .getOrNull()
 
         override suspend fun cancelCombine(combineNo: String): Result<Unit> =
             remote

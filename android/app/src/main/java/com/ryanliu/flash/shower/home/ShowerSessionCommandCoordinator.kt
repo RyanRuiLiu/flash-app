@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import timber.log.Timber
 
 /** 分配/结算命令单飞（Mutex）；仅真实 HTTP 命令期间置 in-flight。 */
 @Singleton
@@ -123,6 +124,7 @@ class ShowerSessionCommandCoordinator
                     )
                 },
                 onFailure = { error ->
+                    Timber.w(error, "浴室指令失败")
                     messageBus.post(showerFailureMessage(error))
                 },
             )

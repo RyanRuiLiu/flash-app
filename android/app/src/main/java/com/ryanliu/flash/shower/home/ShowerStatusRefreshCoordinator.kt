@@ -18,6 +18,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
+import timber.log.Timber
 
 /** 浴室状态 WSS 会话协调：Mutex 单飞；soft / ensure / hard 三级。 */
 @Singleton
@@ -122,6 +123,7 @@ class ShowerStatusRefreshCoordinator
                         },
                     )
                 result.exceptionOrNull()?.let { error ->
+                    Timber.w(error, "浴室会话引导失败")
                     repository.applyLiveRefreshOutcome(
                         result = result,
                         errorMessage = showerFailureMessage(error),

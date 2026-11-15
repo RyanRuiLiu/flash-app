@@ -1,36 +1,23 @@
 package com.ryanliu.flash.shower.data.source.remote
 
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
+import timber.log.Timber
 
-/** Debug WSS 日志：包一层 WebSocketListener / WebSocket，帧正文完整输出。 */
+/** WSS 帧日志：包一层 WebSocketListener / WebSocket，帧正文完整输出；输出经 Timber，仅装树的 debug 构建可见。 */
 internal object ShowerWebSocketLogging {
     const val LOG_TAG: String = "OkHttp-WSS"
 
     fun wrapListener(
         delegate: okhttp3.WebSocketListener,
-        enabled: Boolean = BuildConfig.DEBUG,
         logger: (String) -> Unit = defaultLogger,
-    ): okhttp3.WebSocketListener =
-        if (enabled) {
-            LoggingWebSocketListener(delegate, logger)
-        } else {
-            delegate
-        }
+    ): okhttp3.WebSocketListener = LoggingWebSocketListener(delegate, logger)
 
     fun wrapSocket(
         socket: okhttp3.WebSocket,
-        enabled: Boolean = BuildConfig.DEBUG,
         logger: (String) -> Unit = defaultLogger,
-    ): okhttp3.WebSocket =
-        if (enabled) {
-            LoggingWebSocket(socket, logger)
-        } else {
-            socket
-        }
+    ): okhttp3.WebSocket = LoggingWebSocket(socket, logger)
 
     private val defaultLogger: (String) -> Unit = { message ->
-        android.util.Log.d(LOG_TAG, message)
+        Timber.tag(LOG_TAG).d(message)
     }
 }
 
@@ -121,8 +108,4 @@ internal class LoggingWebSocket(
         logger("--> WSS CANCEL")
         delegate.cancel()
     }
-}
-
-private object BuildConfig {
-    const val DEBUG = true
 }

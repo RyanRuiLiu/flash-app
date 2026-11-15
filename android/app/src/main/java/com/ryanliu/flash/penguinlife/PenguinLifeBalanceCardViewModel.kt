@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import timber.log.Timber
 
 /** 账户余额卡片界面状态。 */
 data class PenguinLifeBalanceCardUiState(
@@ -75,6 +76,7 @@ class PenguinLifeBalanceCardViewModel
                             _uiState.value = _uiState.value.copy(balance = balance)
                         },
                         onFailure = { error ->
+                            Timber.w(error, "余额刷新失败")
                             _uiState.value =
                                 _uiState.value.copy(
                                     refreshFailed = true,

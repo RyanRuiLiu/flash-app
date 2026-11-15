@@ -5,12 +5,22 @@ import com.ryanliu.flash.penguinlife.session.PenguinLifeLocalSessionStore
 import com.ryanliu.flash.shower.home.ShowerAppForegroundWatcher
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
+import timber.log.Timber
 
 /**
- * 应用入口：挂载 Hilt 依赖容器，并在进程启动时完成本地会话水合。
+ * 应用入口：挂载 Hilt 依赖容器，装日志树，并在进程启动时完成本地会话水合。
  */
 @HiltAndroidApp
 class FlashApplication : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        // 仅 debug 构建装树（Timber 官方用法：release 不装树时全部日志调用为空操作）；
+        // DebugTree 以调用方类名自动作 tag。
+        if (BuildConfig.DEBUG) {
+            Timber.plant(Timber.DebugTree())
+        }
+    }
+
     /** 注入即触发 DataStore → 内存会话的水合（runBlocking，进程级一次）。 */
     @Inject
     lateinit var localSessionStore: PenguinLifeLocalSessionStore

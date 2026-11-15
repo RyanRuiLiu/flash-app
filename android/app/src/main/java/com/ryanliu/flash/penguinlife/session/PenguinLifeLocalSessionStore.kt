@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import timber.log.Timber
 
 /** 会话本地存储的键。 */
 private val TOKEN_KEY = stringPreferencesKey("token")
@@ -42,6 +43,7 @@ class PenguinLifeLocalSessionStore(
     suspend fun syncHolder(stored: Preferences) {
         when (val decoded = stored.decodeSession()) {
             is SessionDecode.Corrupt -> {
+                Timber.w("会话密文损坏，清空本地会话")
                 clearSession()
             }
 

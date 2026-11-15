@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import timber.log.Timber
 
 /** 设备格相位。 */
 sealed interface PenguinLifeDevicePhase {
@@ -144,6 +145,9 @@ class PenguinLifeDispenseController
                 usePointsDiscount = usePointsDiscount,
             ).fold(
                 onFailure = { error ->
+                    if (error !is PenguinLifeAdmissionBlockedException) {
+                        Timber.w(error, "开阀准入意外失败")
+                    }
                     fatal(goodsId, admissionFailureText(error))
                 },
                 onSuccess = { facts ->
@@ -181,7 +185,9 @@ class PenguinLifeDispenseController
                 )
             val unlock =
                 if (prep.isFailure) {
-                    fatal(facts.goodsId, prep.exceptionOrNull()!!.penguinLifeUserMessage())
+                    val prepError = prep.exceptionOrNull()!!
+                    Timber.w(prepError, "后付静默预检失败")
+                    fatal(facts.goodsId, prepError.penguinLifeUserMessage())
                     null
                 } else {
                     runUnlock(
@@ -223,6 +229,7 @@ class PenguinLifeDispenseController
                     ),
                 ).fold(
                     onFailure = { error ->
+                        Timber.w(error, "开阀失败")
                         fatal(facts.goodsId, error.penguinLifeUserMessage())
                         null
                     },
@@ -235,6 +242,7 @@ class PenguinLifeDispenseController
         ) {
             waterSyncRepository.endWater(goodsId).fold(
                 onFailure = { error ->
+                    Timber.w(error, "结束用水失败")
                     fatal(goodsId, error.penguinLifeUserMessage().ifBlank { SETTLE_FAILED })
                 },
                 onSuccess = {
@@ -264,6 +272,7 @@ class PenguinLifeDispenseController
                     .waterSync(skuId)
                     .fold(
                         onFailure = { error ->
+                            Timber.w(error, "出水轮询失败")
                             fatal(goodsId, error.penguinLifeUserMessage())
                             settled = true
                         },

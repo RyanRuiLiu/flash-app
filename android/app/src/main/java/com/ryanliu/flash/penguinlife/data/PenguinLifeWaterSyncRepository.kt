@@ -11,6 +11,7 @@ import com.ryanliu.flash.penguinlife.remote.PenguinLifeWaterUnlockDto
 import com.ryanliu.flash.penguinlife.remote.decodeData
 import com.ryanliu.flash.penguinlife.remote.decodeDataOrNull
 import kotlinx.coroutines.delay
+import timber.log.Timber
 
 /** 开停水 HTTP 仓库：unlock / msg 同步 / water 同步 / 结束 / 后付订单同步。 */
 class PenguinLifeWaterSyncRepository(
@@ -114,7 +115,9 @@ class PenguinLifeWaterSyncRepository(
                         return true
                     }
                 },
-                onFailure = { },
+                onFailure = { error ->
+                    Timber.w(error, "msgSync 轮询失败")
+                },
             )
             delay(MSG_SYNC_POLL_MS)
         }
