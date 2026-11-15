@@ -25,14 +25,6 @@ class ShowerHomeMessageBus
             }
         }
 
-        /** 发射服务端命令结果文案；terminalMessage 为空时回落 fallback。 */
-        fun postServerEnvelope(
-            snackbarText: String,
-            fallback: String,
-        ) {
-            post(snackbarText.ifEmpty { fallback })
-        }
-
         private companion object {
             const val MESSAGE_BUFFER = 16
         }

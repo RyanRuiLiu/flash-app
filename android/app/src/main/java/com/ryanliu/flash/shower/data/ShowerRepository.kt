@@ -1,9 +1,11 @@
 package com.ryanliu.flash.shower.data
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 
-/** 浴室状态模块内偏好、账密与实时喷头 SSOT 的唯一仓库入口。 */
+/** 浴室状态模块内偏好、账密与实时喷头 SSOT 的唯一仓库入口；主页与协调器仅经此触达远端。 */
+@Suppress("TooManyFunctions")
 interface ShowerRepository {
     /** 本地偏好；hydrate 后立刻持有当前值。 */
     val preferences: StateFlow<ShowerPreferences>
@@ -44,13 +46,32 @@ interface ShowerRepository {
 
     suspend fun clearCredentials()
 
-    fun publishLiveState(
-        isSocketConnected: Boolean,
-        deviceOnline: Boolean,
-        doors: List<ShowerDoor>,
-        clockSkewSeconds: Double,
-        hasCompletedLiveRefresh: Boolean,
-    )
+    /** 喷头分配（HTTP 命令）；成功携带归一后的服务端提示文案（空串表示服务端无文案）。 */
+    suspend fun assignDoor(doorId: Int): Result<String>
+
+    /** 结束当前用水（HTTP 命令）；成功携带归一后的服务端提示文案（空串表示服务端无文案）。 */
+    suspend fun settleDoor(): Result<String>
+
+    /** 实时会话控制：前后台切换。 */
+    fun setAppForeground(foreground: Boolean)
+
+    /** 实时会话控制：网络恢复。 */
+    fun onNetworkAvailable()
+
+    /** 实时会话控制：连接策略（总开关 ∧ 可见卡）。 */
+    fun setLivePolicyShouldConnect(connected: Boolean)
+
+    /** 实时会话控制：断开并清空快照。 */
+    fun disconnectLive()
+
+    /** 开启连接策略并强制重连，返回引导完成信号；与 [awaitLiveBootstrap] 配对。 */
+    fun beginLiveBootstrap(): CompletableDeferred<Result<Unit>>
+
+    /** 等待引导完成；引导超时映射为超时异常以归一用户文案。 */
+    suspend fun awaitLiveBootstrap(waiter: CompletableDeferred<Result<Unit>>): Result<Unit>
+
+    /** 注册会话 Ensure 回调（连接缺失时触发主页刷新收敛）。 */
+    fun setLiveSessionEnsureHandler(handler: () -> Unit)
 
     fun setLiveRefreshInFlight(inFlight: Boolean)
 

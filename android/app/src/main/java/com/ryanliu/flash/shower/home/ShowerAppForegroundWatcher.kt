@@ -6,7 +6,7 @@ import android.net.Network
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
-import com.ryanliu.flash.shower.data.source.remote.ShowerLiveDataSource
+import com.ryanliu.flash.shower.data.ShowerRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -17,17 +17,17 @@ class ShowerAppForegroundWatcher
     @Inject
     constructor(
         @ApplicationContext private val context: Context,
-        private val liveDataSource: ShowerLiveDataSource,
+        private val repository: ShowerRepository,
     ) {
         init {
             ProcessLifecycleOwner.get().lifecycle.addObserver(
                 object : DefaultLifecycleObserver {
                     override fun onStart(owner: LifecycleOwner) {
-                        liveDataSource.setAppForeground(foreground = true)
+                        repository.setAppForeground(foreground = true)
                     }
 
                     override fun onStop(owner: LifecycleOwner) {
-                        liveDataSource.setAppForeground(foreground = false)
+                        repository.setAppForeground(foreground = false)
                     }
                 },
             )
@@ -39,7 +39,7 @@ class ShowerAppForegroundWatcher
             manager.registerDefaultNetworkCallback(
                 object : ConnectivityManager.NetworkCallback() {
                     override fun onAvailable(network: Network) {
-                        liveDataSource.onNetworkAvailable()
+                        repository.onNetworkAvailable()
                     }
                 },
             )

@@ -2,9 +2,7 @@ package com.ryanliu.flash.shower.home
 
 import com.ryanliu.flash.shower.data.ShowerDoor
 import com.ryanliu.flash.shower.data.ShowerRepository
-import com.ryanliu.flash.shower.data.source.remote.ShowerApiConfig
-import com.ryanliu.flash.shower.data.source.remote.ShowerApiEnvelope
-import com.ryanliu.flash.shower.data.source.remote.ShowerRemoteDataSource
+import com.ryanliu.flash.shower.data.showerFailureMessage
 import com.ryanliu.flash.shower.di.ShowerCoroutineScope
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -21,7 +19,6 @@ import timber.log.Timber
 class ShowerSessionCommandCoordinator
     @Inject
     constructor(
-        private val remoteDataSource: ShowerRemoteDataSource,
         private val repository: ShowerRepository,
         private val messageBus: ShowerHomeMessageBus,
         @ShowerCoroutineScope private val scope: CoroutineScope,
@@ -87,41 +84,17 @@ class ShowerSessionCommandCoordinator
         }
 
         private suspend fun postAssign(doorId: Int) {
-            val credentials = repository.credentials.value
-            val result =
-                remoteDataSource.postJson(
-                    path = ShowerApiConfig.PATH_ASSIGN,
-                    jsonBody =
-                        mapOf(
-                            ShowerApiConfig.FIELD_DOOR_NO to doorId,
-                            ShowerApiConfig.FIELD_CERT_NO to credentials.studentId.trim(),
-                            ShowerApiConfig.FIELD_PASSWORD to credentials.password,
-                        ),
-                )
-            emitCommandResult(result)
+            emitCommandResult(repository.assignDoor(doorId))
         }
 
         private suspend fun postSettle() {
-            val credentials = repository.credentials.value
-            val result =
-                remoteDataSource.postJson(
-                    path = ShowerApiConfig.PATH_SETTLE,
-                    jsonBody =
-                        mapOf(
-                            ShowerApiConfig.FIELD_CERT_NO to credentials.studentId.trim(),
-                            ShowerApiConfig.FIELD_PASSWORD to credentials.password,
-                        ),
-                )
-            emitCommandResult(result)
+            emitCommandResult(repository.settleDoor())
         }
 
-        private fun emitCommandResult(result: Result<ShowerApiEnvelope>) {
+        private fun emitCommandResult(result: Result<String>) {
             result.fold(
-                onSuccess = { envelope ->
-                    messageBus.postServerEnvelope(
-                        snackbarText = envelope.snackbarText(FALLBACK_OK),
-                        fallback = ShowerApiConfig.COMMAND_OK_MESSAGE,
-                    )
+                onSuccess = { serverMessage ->
+                    messageBus.post(serverMessage.ifBlank { FALLBACK_OK })
                 },
                 onFailure = { error ->
                     Timber.w(error, "浴室指令失败")

@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.ryanliu.flash.shower.data.ShowerCredentialsHolder
+import com.ryanliu.flash.shower.data.ShowerLiveStateStore
 import com.ryanliu.flash.shower.data.ShowerRepository
 import com.ryanliu.flash.shower.data.ShowerRepositoryImpl
 import com.ryanliu.flash.shower.data.source.local.ShowerKeystoreSecretCipher
@@ -161,13 +162,13 @@ internal object ShowerModule {
     @Singleton
     fun provideLiveDataSource(
         @ShowerLiveOkHttpClient client: OkHttpClient,
-        repository: ShowerRepository,
+        liveStateStore: ShowerLiveStateStore,
         @ShowerCoroutineScope scope: CoroutineScope,
         remoteDataSource: ShowerRemoteDataSource,
     ): ShowerLiveDataSource =
         ShowerLiveDataSource(
             client = client,
-            repository = repository,
+            stateStore = liveStateStore,
             scope = scope,
             remoteDataSource = remoteDataSource,
         )

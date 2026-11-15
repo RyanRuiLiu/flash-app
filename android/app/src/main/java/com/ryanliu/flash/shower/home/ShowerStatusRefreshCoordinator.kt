@@ -1,22 +1,18 @@
 package com.ryanliu.flash.shower.home
 
 import com.ryanliu.flash.shower.data.ShowerRepository
-import com.ryanliu.flash.shower.data.source.remote.ShowerApiConfig
-import com.ryanliu.flash.shower.data.source.remote.ShowerLiveDataSource
+import com.ryanliu.flash.shower.data.showerFailureMessage
 import com.ryanliu.flash.shower.di.ShowerCoroutineScope
-import java.util.concurrent.TimeoutException
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import timber.log.Timber
 
@@ -25,7 +21,6 @@ import timber.log.Timber
 class ShowerStatusRefreshCoordinator
     @Inject
     constructor(
-        private val liveDataSource: ShowerLiveDataSource,
         private val repository: ShowerRepository,
         @ShowerCoroutineScope private val scope: CoroutineScope,
     ) {
@@ -36,7 +31,7 @@ class ShowerStatusRefreshCoordinator
         private var enabled: Boolean = true
 
         init {
-            liveDataSource.setSessionEnsureHandler {
+            repository.setLiveSessionEnsureHandler {
                 scope.launch {
                     refresh()
                 }
@@ -49,7 +44,7 @@ class ShowerStatusRefreshCoordinator
                         enabled = isEnabled
                         if (!isEnabled) {
                             mutex.withLock {
-                                liveDataSource.disconnect()
+                                repository.disconnectLive()
                             }
                         }
                     }
@@ -78,14 +73,14 @@ class ShowerStatusRefreshCoordinator
         private suspend fun executeRefresh(shouldConnect: Boolean): Result<Unit> =
             if (!shouldConnect) {
                 mutex.withLock {
-                    liveDataSource.setPolicyShouldConnect(connected = false)
+                    repository.setLivePolicyShouldConnect(connected = false)
                 }
                 Result.success(Unit)
             } else if (isLiveHealthy()) {
                 Result.success(Unit)
             } else {
                 awaitBootstrapWithInFlight {
-                    liveDataSource.beginForceReconnect()
+                    repository.beginLiveBootstrap()
                 }
             }
 
@@ -104,24 +99,9 @@ class ShowerStatusRefreshCoordinator
             return try {
                 val snapshotWaiter =
                     mutex.withLock {
-                        liveDataSource.setPolicyShouldConnect(connected = true)
                         beginWaiter()
                     }
-                val result =
-                    runCatching {
-                        withTimeout(BOOTSTRAP_TIMEOUT_MS) {
-                            snapshotWaiter.await()
-                        }
-                    }.fold(
-                        onSuccess = { awaitResult -> awaitResult },
-                        onFailure = { error ->
-                            if (error is TimeoutCancellationException) {
-                                Result.failure(TimeoutException())
-                            } else {
-                                Result.failure(error)
-                            }
-                        },
-                    )
+                val result = repository.awaitLiveBootstrap(snapshotWaiter)
                 result.exceptionOrNull()?.let { error ->
                     Timber.w(error, "浴室会话引导失败")
                     repository.applyLiveRefreshOutcome(
@@ -161,7 +141,6 @@ class ShowerStatusRefreshCoordinator
         )
 
         private companion object {
-            val BOOTSTRAP_TIMEOUT_MS: Long = ShowerApiConfig.BOOTSTRAP_TIMEOUT_MS
             const val IN_FLIGHT_UI_OBSERVE_DELAY_MS = 1L
         }
     }

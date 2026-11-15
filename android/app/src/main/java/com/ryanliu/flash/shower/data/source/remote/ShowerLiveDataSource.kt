@@ -1,7 +1,7 @@
 package com.ryanliu.flash.shower.data.source.remote
 
 import com.ryanliu.flash.shower.data.ShowerDoor
-import com.ryanliu.flash.shower.data.ShowerRepository
+import com.ryanliu.flash.shower.data.ShowerLiveStateStore
 import com.ryanliu.flash.shower.di.ShowerCoroutineScope
 import com.ryanliu.flash.shower.di.ShowerLiveOkHttpClient
 import java.util.concurrent.TimeoutException
@@ -36,7 +36,7 @@ class ShowerLiveDataSource
     @Inject
     constructor(
         @ShowerLiveOkHttpClient private val client: OkHttpClient,
-        private val repository: ShowerRepository,
+        private val stateStore: ShowerLiveStateStore,
         @ShowerCoroutineScope private val scope: CoroutineScope,
         private val remoteDataSource: ShowerRemoteDataSource,
     ) {
@@ -327,7 +327,7 @@ class ShowerLiveDataSource
             if (shouldStayConnected()) {
                 markLiveSessionFailedWithoutToast()
                 hasCompletedLiveRefresh = false
-                repository.publishLiveState(
+                stateStore.publishLiveState(
                     isSocketConnected = false,
                     deviceOnline = deviceOnline,
                     doors = doors,
@@ -339,7 +339,7 @@ class ShowerLiveDataSource
         }
 
         private fun markLiveSessionFailedWithoutToast() {
-            repository.applyLiveRefreshOutcome(
+            stateStore.applyLiveRefreshOutcome(
                 result =
                     Result.failure(
                         java.io.IOException(ShowerApiConfig.NETWORK_FAILURE_MESSAGE),
@@ -408,7 +408,7 @@ class ShowerLiveDataSource
                     }
                     val timeout = TimeoutException()
                     failWaiters(timeout)
-                    repository.applyLiveRefreshOutcome(
+                    stateStore.applyLiveRefreshOutcome(
                         result = Result.failure(timeout),
                         errorMessage = null,
                     )
@@ -432,7 +432,7 @@ class ShowerLiveDataSource
             cancelReconnect()
             backoffMs.set(RECONNECT_BACKOFF_INITIAL_MS)
             hasCompletedLiveRefresh = true
-            repository.applyLiveRefreshOutcome(
+            stateStore.applyLiveRefreshOutcome(
                 result = Result.success(Unit),
                 errorMessage = null,
             )
@@ -442,7 +442,7 @@ class ShowerLiveDataSource
 
         private fun publishSocketOpenAwaitingLiveBootstrap() {
             hasCompletedLiveRefresh = false
-            repository.publishLiveState(
+            stateStore.publishLiveState(
                 isSocketConnected = true,
                 deviceOnline = deviceOnline,
                 doors = doors,
@@ -453,7 +453,7 @@ class ShowerLiveDataSource
 
         private fun publishTransportConnecting() {
             hasCompletedLiveRefresh = false
-            repository.publishLiveState(
+            stateStore.publishLiveState(
                 isSocketConnected = false,
                 deviceOnline = deviceOnline,
                 doors = doors,
@@ -463,7 +463,7 @@ class ShowerLiveDataSource
         }
 
         private fun publishSocketPaused() {
-            repository.publishLiveState(
+            stateStore.publishLiveState(
                 isSocketConnected = false,
                 deviceOnline = deviceOnline,
                 doors = doors,
@@ -476,7 +476,7 @@ class ShowerLiveDataSource
             hasCompletedLiveRefresh = false
             deviceOnline = false
             doors = emptyList()
-            repository.publishLiveState(
+            stateStore.publishLiveState(
                 isSocketConnected = false,
                 deviceOnline = false,
                 doors = emptyList(),
@@ -486,7 +486,7 @@ class ShowerLiveDataSource
         }
 
         private fun publishState(isSocketConnected: Boolean) {
-            repository.publishLiveState(
+            stateStore.publishLiveState(
                 isSocketConnected = isSocketConnected,
                 deviceOnline = deviceOnline,
                 doors = doors,

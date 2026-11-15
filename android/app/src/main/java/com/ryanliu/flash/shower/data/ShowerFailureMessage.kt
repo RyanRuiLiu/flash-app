@@ -1,4 +1,4 @@
-package com.ryanliu.flash.shower.home
+package com.ryanliu.flash.shower.data
 
 import com.ryanliu.flash.shower.data.source.remote.ShowerApiConfig
 
