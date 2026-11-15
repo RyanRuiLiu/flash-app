@@ -107,9 +107,9 @@ fun aggregateWaterStats(
 }
 
 /**
- * 喝水记录卡筛选循环（预设清单反向：全部 → 最后一个设备 → … → 第一个设备 → 全部）。
+ * 喝水记录卡筛选循环（传入清单反向：全部 → 最后一个设备 → … → 第一个设备 → 全部）。
  *
- * 未知 goodsId（预设变更后的旧记录）按「全部」处理。
+ * goodsId 不在清单内（清单变更后残留的持久化记录）按「全部」处理。
  */
 internal fun nextWaterFilterGoodsId(
     current: String?,

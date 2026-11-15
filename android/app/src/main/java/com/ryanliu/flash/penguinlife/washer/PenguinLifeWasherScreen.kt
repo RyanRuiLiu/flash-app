@@ -40,7 +40,7 @@ import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherSku
 import com.ryanliu.flash.ui.theme.Tokens
 import com.ryanliu.flash.ui.theme.flashSwitchColors
 
-/** 洗衣机选程序页：分区与文案对齐原版流程，视觉用应用统一语言。 */
+/** 洗衣机选程序页：设备、待支付订单、洗衣类型、附加商品分区与底部主按钮。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PenguinLifeWasherScreen(

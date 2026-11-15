@@ -60,8 +60,8 @@ internal class PenguinLifeWasherCardViewModel
         init {
             refreshOnEntry()
             viewModelScope.launch {
-                // 未登录 → 登录跃迁时再刷一次，补齐运行中订单；登出清运行单内存
-                // （设备状态 details 匿名可读，entries 保留展示）。
+                // 未登录 → 登录跃迁时再刷一次，补齐运行中订单；登出清运行单内存，
+                // 设备短状态保留展示。
                 var loggedIn = false
                 sessionStore.session.collect { session ->
                     val wasLoggedIn = loggedIn

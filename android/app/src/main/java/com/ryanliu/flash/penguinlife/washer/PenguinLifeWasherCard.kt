@@ -65,7 +65,7 @@ internal fun PenguinLifeWasherCard(
                     device = device,
                     valueText = state.valueText,
                     isLoading = uiState.isLoading,
-                    // 加载/刷新中禁用点击：避免以旧数据触发动作（对齐旧版 showValueLoading 门槛）。
+                    // 加载/刷新中禁用点击：避免以过期数据触发动作。
                     onClick =
                         if (uiState.isLoading) {
                             null

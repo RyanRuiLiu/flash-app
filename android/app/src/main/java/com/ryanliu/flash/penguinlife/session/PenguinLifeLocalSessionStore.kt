@@ -24,7 +24,7 @@ private sealed class SessionDecode {
 
 /**
  * 会话本地持久化：token/phone 经 [PenguinLifeSecretCipher] 加密落盘，
- * 读取时同步 [PenguinLifeSessionHolder]；历史明文就地迁移；损坏密文清空会话。
+ * 读取时同步 [PenguinLifeSessionHolder]；读到明文就地迁移为密文；损坏密文清空会话。
  */
 class PenguinLifeLocalSessionStore(
     private val dataStore: DataStore<Preferences>,
