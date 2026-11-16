@@ -82,19 +82,19 @@ class PenguinLifeWasherCardStateTest {
     }
 
     @Test
-    fun runningFault_showsFaultWithoutClick() {
+    fun runningFault_showsFaultDescWithoutClick() {
         val state =
             penguinLifeWasherCardState(
                 entry = idleEntry(),
                 runningOrder =
                     runningOrder(
                         completeTimeEpochMs = null,
-                    ).copy(faultSolution = "重启设备"),
+                    ).copy(faultText = "门锁异常"),
                 isLoggedIn = true,
                 nowEpochMs = 0L,
             )
 
-        assertEquals("设备异常", state.valueText)
+        assertEquals("门锁异常", state.valueText)
         assertEquals(PenguinLifeWasherCardAction.None, state.action)
     }
 

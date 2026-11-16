@@ -72,9 +72,9 @@ private fun runningState(
     runningOrder: PenguinLifeWasherRunningOrder,
     nowEpochMs: Long,
 ): PenguinLifeWasherCardState {
-    if (runningOrder.faultSolution != null) {
+    if (runningOrder.faultText != null) {
         return PenguinLifeWasherCardState(
-            PenguinLifeWasherSessionCopy.WASHER_FAULT,
+            runningOrder.faultText,
             PenguinLifeWasherCardAction.None,
         )
     }

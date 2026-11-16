@@ -30,9 +30,10 @@ internal fun penguinLifeWasherRemainingText(
 private const val MILLIS_PER_SECOND = 1_000L
 private const val SECONDS_PER_MINUTE = 60L
 
-/** `trade/device/find_fault` 成功信封 `data`；仅取故障判定所需字段。 */
+/** `trade/device/find_fault` 成功信封 `data`；官方语义以 `ifFault` 判定故障。 */
 @Serializable
 internal data class PenguinLifeWasherDeviceFaultDto(
     val faultDesc: String? = null,
     val solution: String? = null,
+    val ifFault: Boolean? = null,
 )

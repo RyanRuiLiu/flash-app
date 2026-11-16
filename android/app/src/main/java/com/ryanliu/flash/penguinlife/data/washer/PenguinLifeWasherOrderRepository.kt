@@ -96,5 +96,12 @@ internal interface PenguinLifeWasherOrderRepository {
         payToken: String? = null,
     ): Result<PenguinLifeWasherCombineDetail>
 
-    suspend fun fetchFaultSolution(orderNo: String): String?
+    /**
+     * `trade/device/find_fault` 故障判定；官方语义以 `ifFault` 判定，返回 `faultDesc` 原文。
+     * 订单按所属账号查询：截取模式订单必须传对应池会话 `payToken`，本人单缺省。
+     */
+    suspend fun fetchFaultSolution(
+        orderNo: String,
+        payToken: String? = null,
+    ): String?
 }

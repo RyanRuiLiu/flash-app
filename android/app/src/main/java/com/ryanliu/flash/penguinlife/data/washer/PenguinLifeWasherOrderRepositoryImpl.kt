@@ -298,17 +298,27 @@ internal class PenguinLifeWasherOrderRepositoryImpl
                         ).toCombineDetail(combineNo)
                 }
 
-        override suspend fun fetchFaultSolution(orderNo: String): String? =
+        override suspend fun fetchFaultSolution(
+            orderNo: String,
+            payToken: String?,
+        ): String? =
             remote
                 .tradeDeviceFindFault(
                     mapOf(PenguinLifeApiConfig.FIELD_ORDER_NO to orderNo),
+                    tokenOverride = payToken?.let(::PenguinLifeTokenOverride),
                 ).mapCatching { envelope ->
                     envelope.requireSuccess()
-                    envelope
-                        .requireData(PenguinLifeWasherDeviceFaultDto.serializer())
-                        .solution
-                        ?.takeIf { solution -> solution.isNotBlank() }
-                }.onFailure { error -> Timber.w(error, "故障方案获取失败") }
+                    val fault =
+                        envelope
+                            .requireData(PenguinLifeWasherDeviceFaultDto.serializer())
+                    // 官方语义：ifFault 判定故障，展示 faultDesc 原文（如「门锁异常」）。
+                    if (fault.ifFault == true) {
+                        fault.faultDesc?.takeIf { it.isNotBlank() }
+                            ?: PenguinLifeWasherSessionCopy.WASHER_FAULT
+                    } else {
+                        null
+                    }
+                }.onFailure { error -> Timber.w(error, "故障查询获取失败") }
                 .getOrNull()
 
         private companion object {

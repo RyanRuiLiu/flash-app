@@ -11,7 +11,7 @@ import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherOrderRepositor
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherPreset
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherRunningOrder
 import com.ryanliu.flash.penguinlife.data.washer.toWasherRunningOrder
-import com.ryanliu.flash.penguinlife.data.washer.withFaultSolution
+import com.ryanliu.flash.penguinlife.data.washer.withFaultText
 import com.ryanliu.flash.penguinlife.data.washer.withServerCompleteTime
 import com.ryanliu.flash.penguinlife.session.PenguinLifeLocalSessionStore
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -173,7 +173,7 @@ internal class PenguinLifeWasherCardViewModel
                                     order
                                         .withServerCompleteTime { orderId ->
                                             orderRepository.fetchOrderDetail(orderId)
-                                        }.withFaultSolution { orderNo ->
+                                        }.withFaultText { orderNo ->
                                             orderRepository.fetchFaultSolution(orderNo)
                                         }
                                 }
@@ -185,7 +185,7 @@ internal class PenguinLifeWasherCardViewModel
             runningOrders.value = own + intercepted
         }
 
-        /** 截取单：逐笔凭登记的池会话查询运行态；已完成/已失效/token 失效即移除登记。 */
+        /** 截取单：逐笔凭登记的池会话查询运行态与故障；已完成/已失效/token 失效即移除登记。 */
         private suspend fun refreshInterceptionOrders(
             goodsIds: Set<String>,
         ): Map<String, PenguinLifeWasherRunningOrder> {
@@ -200,8 +200,16 @@ internal class PenguinLifeWasherCardViewModel
                         async {
                             orderRepository
                                 .fetchOrderDetail(entry.orderId, payToken = entry.payToken)
-                                .map { detail -> detail.toWasherRunningOrder(entry.goodsId) }
-                                .fold(
+                                .map { detail ->
+                                    detail
+                                        .toWasherRunningOrder(entry.goodsId)
+                                        ?.withFaultText { orderNo ->
+                                            orderRepository.fetchFaultSolution(
+                                                orderNo,
+                                                payToken = entry.payToken,
+                                            )
+                                        }
+                                }.fold(
                                     onSuccess = { order ->
                                         if (order == null) {
                                             interceptionStore.remove(entry.orderId)

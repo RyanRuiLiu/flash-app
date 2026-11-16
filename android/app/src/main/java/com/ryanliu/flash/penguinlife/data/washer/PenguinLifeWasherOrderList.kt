@@ -66,7 +66,8 @@ data class PenguinLifeWasherRunningOrder(
     val orderNo: String,
     val orderId: String?,
     val completeTimeEpochMs: Long?,
-    val faultSolution: String? = null,
+    /** 故障展示原文（`trade/device/find_fault` 的 faultDesc，如「门锁异常」）；无故障为 null。 */
+    val faultText: String? = null,
     val machineFunctionName: String?,
     val markMinutes: Int?,
     val payPrice: String?,
@@ -125,7 +126,7 @@ internal suspend fun PenguinLifeWasherRunningOrder.withServerCompleteTime(
         ?.let { completeTime -> copy(completeTimeEpochMs = completeTime) }
         ?: this
 
-/** 用 `trade/device/find_fault`（按订单实时判定）补齐故障指引；官方口径为 `solution` 非空。 */
-internal suspend fun PenguinLifeWasherRunningOrder.withFaultSolution(
-    fetchSolution: suspend (String) -> String?,
-): PenguinLifeWasherRunningOrder = copy(faultSolution = fetchSolution(orderNo))
+/** 用 `trade/device/find_fault`（按订单实时判定）补齐故障展示原文；官方语义为 `ifFault` 判定。 */
+internal suspend fun PenguinLifeWasherRunningOrder.withFaultText(
+    fetchFault: suspend (String) -> String?,
+): PenguinLifeWasherRunningOrder = copy(faultText = fetchFault(orderNo))
