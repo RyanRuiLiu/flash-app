@@ -50,20 +50,18 @@ internal fun buildWasherForbiddenPromotions(orgId: String?): String {
 }
 
 /**
- * 截取模式重算用 `promotions`：preview 响应的优惠项中，已选中的项与可用积分项（最优价）
- * 原样映射为请求条目；`promotionsJson` 缺失或不可解析时返回空数组。
+ * 截取模式重算用 `promotions`：preview 响应的优惠项按选择规则映射为请求条目；
+ * `promotionsJson` 缺失或不可解析时返回空数组。
  */
 internal fun buildWasherReselectedPromotionsJson(promotionsJson: String?): String =
     buildJsonArray {
         parseWasherPromotionOptions(promotionsJson)
-            .filter { option ->
-                option.isUsed ||
-                    (option.promotionType == POINTS_PROMOTION_TYPE && option.isAvailable)
-            }.forEach { option -> add(option.toRequestEntry()) }
+            .filter { option -> option.isSelectedForOrder() }
+            .forEach { option -> add(option.toRequestEntry()) }
     }.toString()
 
 /**
- * 截取模式下单用 `promotions`：preview 已选中的优惠项（券/积分实付实证生效）
+ * 截取模式下单用 `promotions`：同选择规则（券 + 积分实付最优净价，实测多次复现）
  * + type-4 排除条目（现金支付不耗小票）；`promotionsJson` 缺失时回落排除表形态。
  */
 internal fun buildWasherCreatePromotionsJson(
@@ -72,10 +70,14 @@ internal fun buildWasherCreatePromotionsJson(
 ): String =
     buildJsonArray {
         parseWasherPromotionOptions(promotionsJson)
-            .filter { option -> option.isUsed }
+            .filter { option -> option.isSelectedForOrder() }
             .forEach { option -> add(option.toRequestEntry()) }
         washerForbiddenEntry(orgId)?.let { entry -> add(entry) }
     }.toString()
+
+/** 优惠项选择规则：已选中项 + 可用积分项（type 8）。 */
+private fun WasherPromotionOption.isSelectedForOrder(): Boolean =
+    isUsed || (promotionType == POINTS_PROMOTION_TYPE && isAvailable)
 
 private fun parseWasherPromotionOptions(promotionsJson: String?): List<WasherPromotionOption> =
     runCatching {

@@ -37,22 +37,31 @@ internal class PenguinLifeWasherOrderJsonTest {
     }
 
     @Test
-    fun create_carriesUsedOptionsAndForbiddenEntry() {
+    fun create_carriesUsedPointsAndForbiddenEntry() {
         val entries =
             Json
                 .parseToJsonElement(
                     buildWasherCreatePromotionsJson(previewPromotions, "200103230"),
                 ).jsonArray
-        // create 只带 isUsed 项（券）+ type-4 排除条目；未选中的积分项不进下单载荷。
-        assertEquals(2, entries.size)
+        // create 按选择规则携带：券（isUsed）+ 积分（type8 可用）+ type-4 排除条目。
+        assertEquals(3, entries.size)
         assertEquals(
             "7",
             entries[0]
                 .jsonObject
                 .getValue("promotionType")
-                .jsonPrimitive.content,
+                .jsonPrimitive
+                .content,
         )
-        val forbidden = entries[1].jsonObject
+        assertEquals(
+            "8",
+            entries[1]
+                .jsonObject
+                .getValue("promotionType")
+                .jsonPrimitive
+                .content,
+        )
+        val forbidden = entries[2].jsonObject
         assertEquals("4", forbidden.getValue("promotionType").jsonPrimitive.content)
         assertEquals("3482", forbidden.getValue("oldPromotionId").jsonPrimitive.content)
         assertEquals("200103230", forbidden.getValue("orgId").jsonPrimitive.content)
@@ -71,7 +80,8 @@ internal class PenguinLifeWasherOrderJsonTest {
             entries[0]
                 .jsonObject
                 .getValue("promotionType")
-                .jsonPrimitive.content,
+                .jsonPrimitive
+                .content,
         )
     }
 
@@ -82,13 +92,23 @@ internal class PenguinLifeWasherOrderJsonTest {
                 .parseToJsonElement(
                     buildWasherCreatePromotionsJson(previewPromotions, ""),
                 ).jsonArray
-        assertEquals(1, entries.size)
+        // orgId 缺失仅省略 type-4 排除条目；优惠项（券 + 积分）照常携带。
+        assertEquals(2, entries.size)
         assertEquals(
             "7",
             entries[0]
                 .jsonObject
                 .getValue("promotionType")
-                .jsonPrimitive.content,
+                .jsonPrimitive
+                .content,
+        )
+        assertEquals(
+            "8",
+            entries[1]
+                .jsonObject
+                .getValue("promotionType")
+                .jsonPrimitive
+                .content,
         )
     }
 }
