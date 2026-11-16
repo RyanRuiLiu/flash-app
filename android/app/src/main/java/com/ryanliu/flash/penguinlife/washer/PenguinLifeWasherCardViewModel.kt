@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ryanliu.flash.penguinlife.data.PenguinLifeDeviceRepository
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWasherStatusEntry
+import com.ryanliu.flash.penguinlife.data.penguinLifeBusinessMessageOrNull
 import com.ryanliu.flash.penguinlife.data.toWasherStatusEntry
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherDevices
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherInterceptionStore
@@ -217,8 +218,16 @@ internal class PenguinLifeWasherCardViewModel
                                         order?.let { entry.goodsId to it }
                                     },
                                     onFailure = { error ->
-                                        Timber.w(error, "截取订单状态查询失败，移除登记")
-                                        interceptionStore.remove(entry.orderId)
+                                        // 传输失败保留登记待下次刷新重试；服务端明确
+                                        // 判非（已完成 / 判非本单 / token 失效）才移除。
+                                        val transport =
+                                            error.penguinLifeBusinessMessageOrNull() == null
+                                        if (transport) {
+                                            Timber.w(error, "截取订单状态查询失败，保留登记待重试")
+                                        } else {
+                                            Timber.w(error, "截取订单判定失效，移除登记")
+                                            interceptionStore.remove(entry.orderId)
+                                        }
                                         null
                                     },
                                 )
