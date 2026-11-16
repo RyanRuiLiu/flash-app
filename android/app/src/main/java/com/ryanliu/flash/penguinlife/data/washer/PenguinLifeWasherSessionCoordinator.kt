@@ -60,7 +60,7 @@ internal class PenguinLifeWasherSessionCoordinator
         /** 当前状态；UI 只 collect。 */
         val state: StateFlow<PenguinLifeWasherSessionState> = mutableState.asStateFlow()
 
-        /** 进入选程序页：设备信息、SKU、附加商品与池会话 token 四路并发加载。 */
+        /** 进入选程序页：设备信息、SKU 与附加商品三路并发加载；token 由测价任务补缺失领取。 */
         fun start(
             goodsId: String,
             imei: String,
@@ -76,7 +76,7 @@ internal class PenguinLifeWasherSessionCoordinator
             loadJob =
                 scope.launch {
                     try {
-                        val parts = loadDeviceParts(goodsId, deviceName)
+                        val parts = loadDeviceParts(goodsId)
                         // 预选上次选中的洗衣类型（全局）；无记录时取第一个可扫码机型。
                         val lastSkuName = lastSkuStore.lastSkuName.first()
                         val defaultSku =
@@ -93,7 +93,6 @@ internal class PenguinLifeWasherSessionCoordinator
                                 skus = parts.skus,
                                 attachItems = parts.attachItems,
                                 selectedSkuId = defaultSku?.skuId,
-                                payToken = parts.payToken,
                             )
                         // 取消后的旧任务不得覆盖新任务的加载态（goodsId 已被新任务改写）。
                         val current = mutableState.value
@@ -110,11 +109,8 @@ internal class PenguinLifeWasherSessionCoordinator
                 }
         }
 
-        /** 四要素并行加载：前三件为展示数据，token 供截取模式支付链（与详情互不依赖）。 */
-        private suspend fun loadDeviceParts(
-            goodsId: String,
-            deviceName: String,
-        ): DeviceParts =
+        /** 设备加载三要素并行：details 快照、SKU 列表、附加商品列表（均失败即整次失败）。 */
+        private suspend fun loadDeviceParts(goodsId: String): DeviceParts =
             coroutineScope {
                 val deviceDeferred =
                     async {
@@ -134,43 +130,19 @@ internal class PenguinLifeWasherSessionCoordinator
                             .fetchWasherAttachItems(goodsId)
                             .orAbort(null, PenguinLifeWasherSessionCopy.LOAD_FAILED)
                     }
-                val tokenDeferred = async { acquireSessionToken(goodsId, deviceName) }
                 DeviceParts(
                     device = deviceDeferred.await(),
                     skus = skusDeferred.await(),
                     attachItems = attachDeferred.await(),
-                    payToken = tokenDeferred.await(),
                 )
             }
 
-        /** 设备加载四要素：details 快照、SKU 列表、附加商品列表、池会话 token（截取开时）。 */
+        /** 设备加载三要素：details 快照、SKU 列表、附加商品列表。 */
         private data class DeviceParts(
             val device: PenguinLifeWasherDevice,
             val skus: List<PenguinLifeWasherSku>,
             val attachItems: List<PenguinLifeWasherAttachItem>,
-            val payToken: String?,
         )
-
-        /**
-         * 截取开启时领取池会话 token；关闭或失败返回 null（静默）。
-         * 此刻设备详情未返回（缺 imei/orgId），未绑定机会失败，由测价任务以完整参数重试。
-         */
-        private suspend fun acquireSessionToken(
-            goodsId: String,
-            deviceName: String,
-        ): String? {
-            if (!payTokenProvider.isInterceptionEnabled()) {
-                return null
-            }
-            return payTokenProvider
-                .acquirePayToken(
-                    goodsId = goodsId,
-                    imei = null,
-                    orgId = null,
-                    deviceName = deviceName,
-                ).onFailure { error -> Timber.w(error, "进页领取池会话 token 失败，测价时重试") }
-                .getOrNull()
-        }
 
         /** 选择洗衣类型；保留池会话 token（同账号重测），测价与渠道随选择重建。 */
         fun selectSku(skuId: String) {
@@ -339,6 +311,8 @@ internal class PenguinLifeWasherSessionCoordinator
                 return
             }
             priceJob?.cancel()
+            // 启动即置转圈：换 SKU/进页重测期间按钮可见加载态，净价不再无声跳变。
+            publishPrice(session, priced = null, loading = true)
             priceJob =
                 scope.launch {
                     try {

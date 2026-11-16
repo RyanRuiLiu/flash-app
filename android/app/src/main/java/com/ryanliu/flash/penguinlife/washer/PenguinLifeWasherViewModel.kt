@@ -6,13 +6,14 @@ import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherSessionCoordin
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 
@@ -23,7 +24,12 @@ internal class PenguinLifeWasherViewModel
     constructor(
         private val coordinator: PenguinLifeWasherSessionCoordinator,
     ) : ViewModel() {
-        private var startedGoodsId: String? = null
+        /**
+         * 已在本页启动的 goodsId；null = 未启动。
+         * 协调器是单例（活过页面），新 ViewModel 订阅首帧会拿到上页残留状态——
+         * 启动前一律以加载态呈现，杜绝旧内容闪现。
+         */
+        private val startedGoodsId = MutableStateFlow<String?>(null)
 
         private val _messages = MutableSharedFlow<String>(extraBufferCapacity = MESSAGE_BUFFER)
 
@@ -31,9 +37,14 @@ internal class PenguinLifeWasherViewModel
         val messages: SharedFlow<String> = _messages.asSharedFlow()
 
         init {
-            coordinator.state
-                .map { state -> state.penguinLifeWasherFeedback() }
-                .distinctUntilChanged()
+            combine(coordinator.state, startedGoodsId) { state, started ->
+                val mapped = state.toWasherUiState()
+                if (mapped.goodsId.isNotEmpty() && started != mapped.goodsId) {
+                    null
+                } else {
+                    state.penguinLifeWasherFeedback()
+                }
+            }.distinctUntilChanged()
                 .onEach { feedback ->
                     feedback?.let { message -> _messages.tryEmit(message) }
                 }.launchIn(viewModelScope)
@@ -41,28 +52,33 @@ internal class PenguinLifeWasherViewModel
 
         /** 页面状态。 */
         val uiState: StateFlow<PenguinLifeWasherUiState> =
-            coordinator.state
-                .map { state -> state.toWasherUiState() }
-                .stateIn(
-                    scope = viewModelScope,
-                    started = SharingStarted.WhileSubscribed(WHILE_SUBSCRIBED_MS),
-                    initialValue = coordinator.state.value.toWasherUiState(),
-                )
+            combine(coordinator.state, startedGoodsId) { state, started ->
+                val mapped = state.toWasherUiState()
+                if (mapped.goodsId.isNotEmpty() && started != mapped.goodsId) {
+                    PenguinLifeWasherUiState()
+                } else {
+                    mapped
+                }
+            }.stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(WHILE_SUBSCRIBED_MS),
+                initialValue = PenguinLifeWasherUiState(),
+            )
 
         /** 进入页面时加载设备、SKU 与附加商品；同 goodsId 只加载一次设备。 */
         fun start(
             goodsId: String,
             deviceName: String,
         ) {
-            if (startedGoodsId == goodsId) {
+            if (startedGoodsId.value == goodsId) {
                 return
             }
-            startedGoodsId = goodsId
             coordinator.start(
                 goodsId = goodsId,
                 imei = "",
                 deviceName = deviceName,
             )
+            startedGoodsId.value = goodsId
         }
 
         /** 处理页面操作；支付相关操作必须由 UI 传入 Activity。 */
@@ -90,8 +106,8 @@ internal class PenguinLifeWasherViewModel
         }
 
         private fun reload() {
-            val goodsId = startedGoodsId ?: return
-            startedGoodsId = null
+            val goodsId = startedGoodsId.value ?: return
+            startedGoodsId.value = null
             start(goodsId, "")
         }
 
