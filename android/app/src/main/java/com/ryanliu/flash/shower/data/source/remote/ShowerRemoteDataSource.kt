@@ -64,7 +64,8 @@ class ShowerRemoteDataSource(
         return response.use { bodyResponse ->
             val raw = bodyResponse.body.string()
             if (!bodyResponse.isSuccessful) {
-                error(problemDetail(raw) ?: "HTTP ${bodyResponse.code}")
+                // 无 problem detail 的非 2xx 属传输族：统一网络文案（业务原文仅认 detail）。
+                error(problemDetail(raw) ?: ShowerApiConfig.NETWORK_FAILURE_MESSAGE)
             }
             raw
         }
@@ -132,7 +133,7 @@ class ShowerRemoteDataSource(
         return response.use { bodyResponse ->
             val raw = bodyResponse.body.string()
             if (!bodyResponse.isSuccessful) {
-                error(problemDetail(raw) ?: "HTTP ${bodyResponse.code}")
+                error(problemDetail(raw) ?: ShowerApiConfig.NETWORK_FAILURE_MESSAGE)
             }
             ShowerApiEnvelope.parse(raw)
         }

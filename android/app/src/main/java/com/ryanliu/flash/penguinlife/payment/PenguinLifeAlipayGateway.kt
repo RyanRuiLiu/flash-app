@@ -2,6 +2,7 @@ package com.ryanliu.flash.penguinlife.payment
 
 import android.app.Activity
 import com.alipay.sdk.app.PayTask
+import com.ryanliu.flash.penguinlife.data.NETWORK_FAILURE_MESSAGE
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
@@ -31,7 +32,9 @@ internal class PenguinLifeAlipayGateway
                     runCatching { PayTask(target).payV2(orderInfo, true) }
                         .getOrElse { error ->
                             Timber.w(error, "支付宝 SDK 调用失败")
-                            return@withContext PenguinLifeWasherPaymentResult.Failed(error.message)
+                            return@withContext PenguinLifeWasherPaymentResult.Failed(
+                                NETWORK_FAILURE_MESSAGE,
+                            )
                         }
                 parseAlipayMapResult(result)
             }
