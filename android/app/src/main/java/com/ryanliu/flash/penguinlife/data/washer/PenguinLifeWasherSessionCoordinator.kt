@@ -352,26 +352,36 @@ internal class PenguinLifeWasherSessionCoordinator
             session: PenguinLifeWasherSession,
         ): PenguinLifeWasherSession = ensurePayMethod(ensurePreview(ensureToken(session)))
 
-        /** 截取开启且未持有会话时领取 token；关闭或已持有原样返回。 */
+        /**
+         * 会话模式与开关一致（token 有无 == 开关态）时按补缺失返回；不一致整组作废——
+         * 页面停留期间切换开关后，token=账号=价格必须贯穿（确认一次点击自愈，换模式重取）。
+         */
         private suspend fun ensureToken(
             session: PenguinLifeWasherSession,
         ): PenguinLifeWasherSession {
-            if (session.payToken != null || !payTokenProvider.isInterceptionEnabled()) {
-                return session
+            val enabled = payTokenProvider.isInterceptionEnabled()
+            val base =
+                if ((session.payToken != null) == enabled) {
+                    session
+                } else {
+                    session.copy(payToken = null, preview = null, payMethod = null)
+                }
+            if (base.payToken != null || !enabled) {
+                return base
             }
             val token =
                 payTokenProvider
                     .acquirePayToken(
-                        goodsId = session.goodsId,
-                        imei = session.imei.takeIf { it.isNotBlank() },
-                        orgId = session.device.orgId,
-                        deviceName = session.deviceName,
+                        goodsId = base.goodsId,
+                        imei = base.imei.takeIf { it.isNotBlank() },
+                        orgId = base.device.orgId,
+                        deviceName = base.deviceName,
                     ).getOrElse { error ->
                         throw PricingFailure(
                             error.message ?: PenguinLifeWasherSessionCopy.PREVIEW_FAILED,
                         )
                     }
-            return session.copy(payToken = token)
+            return base.copy(payToken = token)
         }
 
         /** preview 缺失时测算：自动选优 +（截取模式）显式重选，实付与最优净价一致。 */
