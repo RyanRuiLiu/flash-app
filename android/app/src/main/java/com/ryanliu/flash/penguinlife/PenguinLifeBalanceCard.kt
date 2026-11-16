@@ -4,13 +4,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ryanliu.flash.penguinlife.data.LABEL_LOAD_FAILURE
 import com.ryanliu.flash.penguinlife.data.formatTokenCoinFen
 import com.ryanliu.flash.ui.component.FlashElevatedCard
 import com.ryanliu.flash.ui.component.FlashMetricColumn
@@ -36,10 +36,7 @@ fun PenguinLifeBalanceCard(
             }
             // 刷新失败且有上次数据：保留旧值（失败经 Toast 提示，网络恢复自动刷新）。
             if (uiState.refreshFailed && uiState.balance == null) {
-                PenguinLifeStateMetric(
-                    value = "加载失败",
-                    valueColor = MaterialTheme.colorScheme.error,
-                )
+                PenguinLifeStateMetric(value = LABEL_LOAD_FAILURE)
                 return@Column
             }
             BalanceMetrics(uiState = uiState)

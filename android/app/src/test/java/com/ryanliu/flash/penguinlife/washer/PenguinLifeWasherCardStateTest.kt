@@ -122,7 +122,7 @@ class PenguinLifeWasherCardStateTest {
                 nowEpochMs = 0L,
             )
 
-        assertEquals("失败", state.valueText)
+        assertEquals("加载失败", state.valueText)
         assertEquals(PenguinLifeWasherCardAction.None, state.action)
     }
 

@@ -6,15 +6,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import com.ryanliu.flash.ui.component.FlashMetricColumn
 
-/** 登录前占位列：单列「状态 / [value]」；失败态经 [value]/[valueColor] 复用同款形态。 */
+/** 登录前占位列：单列「状态 / [value]」；加载失败态经 [value] 复用同款中性形态。 */
 @Composable
 fun PenguinLifeStateMetric(
     modifier: Modifier = Modifier,
     value: String = "未登录",
-    valueColor: Color = MaterialTheme.colorScheme.onSurface,
 ) {
     Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         FlashMetricColumn(
@@ -23,7 +21,7 @@ fun PenguinLifeStateMetric(
             value = value,
             isLoading = false,
             valueTextStyle = MaterialTheme.typography.titleMedium,
-            valueColor = valueColor,
+            valueColor = MaterialTheme.colorScheme.onSurface,
         )
     }
 }

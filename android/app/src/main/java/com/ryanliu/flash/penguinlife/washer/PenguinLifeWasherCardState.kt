@@ -2,6 +2,7 @@ package com.ryanliu.flash.penguinlife.washer
 
 import com.ryanliu.flash.penguinlife.data.LABEL_IDLE
 import com.ryanliu.flash.penguinlife.data.LABEL_IN_USE
+import com.ryanliu.flash.penguinlife.data.LABEL_LOAD_FAILURE
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWasherStatusEntry
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherRunningOrder
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherSessionCopy
@@ -39,10 +40,10 @@ internal fun penguinLifeWasherCardState(
     nowEpochMs: Long,
 ): PenguinLifeWasherCardState =
     when {
-        // 设备状态加载失败（details 无结果）：可辨识失败文案（重试走下拉/回前台/网络恢复）。
+        // 设备状态加载失败（details 无结果）：与故障/离线同权重的中性状态词。
         entry == null -> {
             PenguinLifeWasherCardState(
-                valueText = "失败",
+                valueText = LABEL_LOAD_FAILURE,
                 action = PenguinLifeWasherCardAction.None,
             )
         }

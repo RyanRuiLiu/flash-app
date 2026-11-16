@@ -18,6 +18,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ryanliu.flash.penguinlife.data.LABEL_LOAD_FAILURE
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterDayStats
 import com.ryanliu.flash.penguinlife.data.formatWaterAmountYuan
 import com.ryanliu.flash.penguinlife.data.formatWaterVolumeLiter
@@ -51,10 +52,7 @@ fun PenguinLifeWaterCard(
             }
             // 刷新失败且有上次数据：保留旧值（失败经 Toast 提示，网络恢复自动刷新）。
             if (uiState.refreshFailed && uiState.stats == null) {
-                PenguinLifeStateMetric(
-                    value = "加载失败",
-                    valueColor = MaterialTheme.colorScheme.error,
-                )
+                PenguinLifeStateMetric(value = LABEL_LOAD_FAILURE)
                 return@Column
             }
             WaterStatsGrid(

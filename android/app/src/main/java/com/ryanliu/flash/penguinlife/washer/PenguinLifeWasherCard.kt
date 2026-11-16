@@ -3,7 +3,6 @@ package com.ryanliu.flash.penguinlife.washer
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -91,12 +90,6 @@ internal fun PenguinLifeWasherCard(
                     label = device.name,
                     value = state.valueText,
                     isLoading = uiState.isLoading,
-                    valueColor =
-                        if (uiState.entries[device.goodsId] == null) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        },
                     onClick =
                         cardClickAction(
                             isLoading = uiState.isLoading,
