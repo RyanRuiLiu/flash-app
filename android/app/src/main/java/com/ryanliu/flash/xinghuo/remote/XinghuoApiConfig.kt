@@ -14,6 +14,9 @@ internal object XinghuoApiConfig {
     /** 唤醒绑定设备，换取设备会话对象。 */
     const val PATH_MACHINE_SELECT = "api/machine/select"
 
+    /** 绑定（或幂等更新）常用设备；已绑条目重复绑定服务端按更新处理。 */
+    const val PATH_MACHINE_BIND = "api/machine/bind"
+
     const val HEADER_AUTHORIZATION = "Authorization"
     const val AUTH_BEARER_PREFIX = "Bearer "
 

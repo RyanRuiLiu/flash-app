@@ -19,7 +19,8 @@ import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 
 /**
- * 截取模式 token 提供者回归测试：会话领取链路、目标机未绑定自动绑定、401 自动重登。
+ * 截取模式 token 提供者回归测试：NQT/IMEI 绑定形态选取、目标机未绑定或绑定形态
+ * 不可用时 IMEI 自动绑定、缺 IMEI 失败、401 自动重登。
  */
 internal class XinghuoWasherPayTokenProviderTest {
     private lateinit var server: MockWebServer
@@ -44,13 +45,24 @@ internal class XinghuoWasherPayTokenProviderTest {
     }
 
     @Test
-    fun acquire_success_returnsSessionToken() =
+    fun acquire_nqtBoundEntry_returnsSessionToken() =
         runTest {
-            enqueueJson(machineListJson)
+            enqueueJson(machineListNqtJson)
             enqueueJson(selectJson)
 
-            val result =
-                provider.acquirePayToken("1101169506")
+            val result = acquire(goodsId = GOODS_ID_5, imei = IMEI_5)
+
+            assertTrue(result.isSuccess)
+            assertEquals("session-token", result.getOrNull())
+        }
+
+    @Test
+    fun acquire_imeiBoundEntry_returnsSessionToken() =
+        runTest {
+            enqueueJson(machineListImeiJson)
+            enqueueJson(selectJson)
+
+            val result = acquire(goodsId = GOODS_ID_1, imei = null)
 
             assertTrue(result.isSuccess)
             assertEquals("session-token", result.getOrNull())
@@ -60,11 +72,10 @@ internal class XinghuoWasherPayTokenProviderTest {
     fun acquire_sessionExpired_relogsOnceAndRetries() =
         runTest {
             enqueueJson("""{"code":401,"msg":"登录已失效"}""")
-            enqueueJson(machineListJson)
+            enqueueJson(machineListNqtJson)
             enqueueJson(selectJson)
 
-            val result =
-                provider.acquirePayToken("1101169506")
+            val result = acquire(goodsId = GOODS_ID_5, imei = IMEI_5)
 
             assertTrue(result.isSuccess)
             assertEquals("session-token", result.getOrNull())
@@ -72,30 +83,52 @@ internal class XinghuoWasherPayTokenProviderTest {
         }
 
     @Test
-    fun acquire_unboundTarget_failsWithoutSelect() =
+    fun acquire_unboundTarget_autoBindsWithImeiAndSelects() =
         runTest {
-            enqueueJson(machineListJson) // 清单只有 5 号，目标 7 号未绑定
+            enqueueJson(machineListWithoutTargetJson)
+            enqueueJson(bindJson)
+            enqueueJson(selectJson)
 
-            val result = provider.acquirePayToken("1101169508")
+            val result = acquire(goodsId = GOODS_ID_7, imei = IMEI_7)
 
-            assertTrue(result.isFailure)
-            assertEquals(
-                "该设备未在星火助手完成绑定，请先在星火助手绑定后重试",
-                result.exceptionOrNull()?.message,
-            )
-            assertEquals(1, server.requestCount)
+            assertTrue(result.isSuccess)
+            assertEquals("session-token", result.getOrNull())
+            val listRequest = server.takeRequest()
+            val bindRequest = server.takeRequest()
+            val selectRequest = server.takeRequest()
+            assertEquals("/api/machine/list", listRequest.path)
+            assertEquals("/api/machine/bind", bindRequest.path)
+            assertEquals("/api/machine/select", selectRequest.path)
+            val bindBody = bindRequest.body.readUtf8()
+            assertTrue(bindBody.contains("\"machine_id\":\"$GOODS_ID_7\""))
+            assertTrue(bindBody.contains("\"code_type\":\"IMEI\""))
+            assertTrue(bindBody.contains("\"code_value\":\"$IMEI_7\""))
+            assertTrue(bindBody.contains("\"shop_id\":\"$ORG_ID\""))
         }
 
     @Test
-    fun acquire_bindingWithoutNqt_failsWithoutSelect() =
+    fun acquire_codelessBinding_autoBindsToUpdate() =
         runTest {
-            enqueueJson(machineListWithoutNqtJson)
+            enqueueJson(machineListCodelessJson)
+            enqueueJson(bindJson)
+            enqueueJson(selectJson)
 
-            val result = provider.acquirePayToken("1101169508")
+            val result = acquire(goodsId = GOODS_ID_7, imei = IMEI_7)
+
+            assertTrue(result.isSuccess)
+            assertEquals("session-token", result.getOrNull())
+        }
+
+    @Test
+    fun acquire_unboundTargetWithoutImei_failsAfterList() =
+        runTest {
+            enqueueJson(machineListWithoutTargetJson)
+
+            val result = acquire(goodsId = GOODS_ID_7, imei = null)
 
             assertTrue(result.isFailure)
             assertEquals(
-                "该设备未在星火助手完成绑定，请先在星火助手绑定后重试",
+                "设备信息缺少 IMEI，无法自动绑定星火助手",
                 result.exceptionOrNull()?.message,
             )
             assertEquals(1, server.requestCount)
@@ -107,10 +140,20 @@ internal class XinghuoWasherPayTokenProviderTest {
             server.enqueue(
                 MockResponse().setResponseCode(500).setBody("""{"code":-1,"msg":"boom"}"""),
             )
-            val result =
-                provider.acquirePayToken("1101169506")
+            val result = acquire(goodsId = GOODS_ID_5, imei = IMEI_5)
             assertEquals("网络异常，请稍后重试", result.exceptionOrNull()?.message)
         }
+
+    private suspend fun acquire(
+        goodsId: String,
+        imei: String?,
+    ): Result<String> =
+        provider.acquirePayToken(
+            goodsId = goodsId,
+            imei = imei,
+            orgId = ORG_ID,
+            deviceName = DEVICE_NAME,
+        )
 
     private fun enqueueJson(body: String) {
         server.enqueue(
@@ -118,25 +161,46 @@ internal class XinghuoWasherPayTokenProviderTest {
         )
     }
 
-    private val machineListJson =
+    private val machineListNqtJson =
         """
         {"code":0,"msg":"ok","data":{"list":[
-            {"id":297,"machine_id":"1101169506","shop_id":"200103230",
+            {"id":297,"machine_id":"$GOODS_ID_5","shop_id":"$ORG_ID",
             "code_type":"NQT","code_value":"uuid-5"}
         ]}}
         """
 
-    private val machineListWithoutNqtJson =
+    private val machineListImeiJson =
         """
         {"code":0,"msg":"ok","data":{"list":[
-            {"id":418,"machine_id":"1101169508","shop_id":"200103230",
-            "code_type":"","code_value":"1101169508"}
+            {"id":442,"machine_id":"$GOODS_ID_1","shop_id":"$ORG_ID",
+            "code_type":"IMEI","code_value":"$IMEI_1"}
         ]}}
+        """
+
+    private val machineListWithoutTargetJson =
+        """
+        {"code":0,"msg":"ok","data":{"list":[
+            {"id":297,"machine_id":"$GOODS_ID_5","shop_id":"$ORG_ID",
+            "code_type":"NQT","code_value":"uuid-5"}
+        ]}}
+        """
+
+    private val machineListCodelessJson =
+        """
+        {"code":0,"msg":"ok","data":{"list":[
+            {"id":418,"machine_id":"$GOODS_ID_7","shop_id":"$ORG_ID",
+            "code_type":"","code_value":"$GOODS_ID_7"}
+        ]}}
+        """
+
+    private val bindJson =
+        """
+        {"code":0,"msg":"绑定成功","data":{"id":453}}
         """
 
     private val selectJson =
         """
-        {"code":0,"msg":"ok","data":{"machine_id":"1101169506","shop_id":"200103230",
+        {"code":0,"msg":"ok","data":{"machine_id":"$GOODS_ID_5","shop_id":"$ORG_ID",
         "token":"session-token","qr_upload_id":0}}
         """
 
@@ -177,5 +241,16 @@ internal class XinghuoWasherPayTokenProviderTest {
             login("account", "password")
             return Result.success("fresh-token")
         }
+    }
+
+    private companion object {
+        const val GOODS_ID_1 = "1101169502"
+        const val GOODS_ID_5 = "1101169506"
+        const val GOODS_ID_7 = "1101169508"
+        const val IMEI_1 = "862270067234860"
+        const val IMEI_5 = "862270069481261"
+        const val IMEI_7 = "862270068738075"
+        const val ORG_ID = "200103230"
+        const val DEVICE_NAME = "洗衣机7号机"
     }
 }

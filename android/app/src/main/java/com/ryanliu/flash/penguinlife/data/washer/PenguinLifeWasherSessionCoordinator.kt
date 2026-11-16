@@ -290,8 +290,12 @@ internal class PenguinLifeWasherSessionCoordinator
 
                 else -> {
                     payTokenProvider
-                        .acquirePayToken(goodsId = session.goodsId)
-                        .fold(
+                        .acquirePayToken(
+                            goodsId = session.goodsId,
+                            imei = session.imei.takeIf { it.isNotBlank() },
+                            orgId = session.device.orgId,
+                            deviceName = session.deviceName,
+                        ).fold(
                             onSuccess = { token -> session.copy(payToken = token) },
                             onFailure = { error ->
                                 abort(

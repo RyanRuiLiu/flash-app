@@ -28,6 +28,10 @@ class XinghuoRemoteDataSource(
     suspend fun machineSelect(id: Long): Result<XinghuoEnvelope> =
         call { api.machineSelect(XinghuoMachineSelectRequest(id = id)) }
 
+    /** 绑定（或幂等更新）常用设备，返回绑定条目。 */
+    suspend fun machineBind(request: XinghuoMachineBindRequest): Result<XinghuoEnvelope> =
+        call { api.machineBind(request) }
+
     private suspend fun call(block: suspend () -> XinghuoEnvelope): Result<XinghuoEnvelope> =
         try {
             Result.success(block())
