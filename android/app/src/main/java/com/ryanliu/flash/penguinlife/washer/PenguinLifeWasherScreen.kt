@@ -180,19 +180,15 @@ private fun WasherScreenContent(
         }
 
         uiState.device == null -> {
-            // 整页失败（设备加载失败）：文案 + 点击重试（复用 Reload，重新拉设备三件套）。
             Text(
-                text = "${uiState.errorMessage ?: "设备信息加载失败"}，点击重试",
-                style = MaterialTheme.typography.bodySmall,
+                text = uiState.errorMessage ?: "设备信息加载失败",
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.error,
                 modifier =
-                    Modifier
-                        .padding(
-                            horizontal = Tokens.SpacingLarge,
-                            vertical = Tokens.SpacingMedium,
-                        ).clickable(
-                            onClick = { onAction(PenguinLifeWasherAction.Reload) },
-                        ),
+                    Modifier.padding(
+                        horizontal = Tokens.SpacingLarge,
+                        vertical = Tokens.SpacingMedium,
+                    ),
             )
         }
 

@@ -41,12 +41,6 @@ private fun cardClickAction(
                 }
             }
 
-            PenguinLifeWasherCardAction.Retry -> {
-                {
-                    viewModel.refreshOnEntry()
-                }
-            }
-
             is PenguinLifeWasherCardAction.Message -> {
                 {
                     viewModel.showMessage(action.text)
@@ -98,7 +92,7 @@ internal fun PenguinLifeWasherCard(
                     value = state.valueText,
                     isLoading = uiState.isLoading,
                     valueColor =
-                        if (state.action is PenguinLifeWasherCardAction.Retry) {
+                        if (uiState.entries[device.goodsId] == null) {
                             MaterialTheme.colorScheme.error
                         } else {
                             MaterialTheme.colorScheme.onSurface

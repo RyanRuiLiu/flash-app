@@ -113,7 +113,7 @@ class PenguinLifeWasherCardStateTest {
     }
 
     @Test
-    fun missingEntry_showsRetry() {
+    fun missingEntry_showsFailure() {
         val state =
             penguinLifeWasherCardState(
                 entry = null,
@@ -123,7 +123,7 @@ class PenguinLifeWasherCardStateTest {
             )
 
         assertEquals("失败", state.valueText)
-        assertEquals(PenguinLifeWasherCardAction.Retry, state.action)
+        assertEquals(PenguinLifeWasherCardAction.None, state.action)
     }
 
     private companion object {

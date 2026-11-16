@@ -37,9 +37,8 @@ fun PenguinLifeBalanceCard(
             // 刷新失败且有上次数据：保留旧值（失败经 Toast 提示，网络恢复自动刷新）。
             if (uiState.refreshFailed && uiState.balance == null) {
                 PenguinLifeStateMetric(
-                    value = "加载失败，点击重试",
+                    value = "加载失败",
                     valueColor = MaterialTheme.colorScheme.error,
-                    onClick = viewModel::refreshOnEntry,
                 )
                 return@Column
             }
