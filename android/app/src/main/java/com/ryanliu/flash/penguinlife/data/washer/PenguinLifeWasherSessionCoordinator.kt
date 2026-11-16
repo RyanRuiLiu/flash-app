@@ -394,7 +394,7 @@ internal class PenguinLifeWasherSessionCoordinator
                 if (created.combineNo != null) {
                     val withCreated = session.copy(createdOrder = created)
                     orderRepository
-                        .fetchCombineDetail(created.combineNo)
+                        .fetchCombineDetail(created.combineNo, payToken = session.payToken)
                         .orAbort(
                             withCreated,
                             PenguinLifeWasherSessionCopy.COMBINE_DETAIL_FAILED,
