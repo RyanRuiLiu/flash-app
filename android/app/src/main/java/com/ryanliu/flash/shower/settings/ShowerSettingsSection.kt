@@ -1,5 +1,6 @@
 package com.ryanliu.flash.shower.settings
 
+import android.content.ClipData
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,20 +19,29 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ryanliu.flash.ui.component.FlashToastEffect
 import com.ryanliu.flash.ui.theme.Tokens
+import kotlinx.coroutines.launch
 
-/** 浴室状态设置分区：API Key + 账号密码对列表（可增删）+ 清除本地凭据。 */
+/**
+ * 浴室状态设置分区：API Key 登录（已登录一行 + 退出登录，输入内容保留）+ 账密组（可增删），
+ * 添加账号与保存在同一行。
+ */
 @Composable
 fun ShowerSettingsSection(
     modifier: Modifier = Modifier,
@@ -50,7 +60,26 @@ fun ShowerSettingsSection(
                     vertical = Tokens.SpacingXSmall,
                 ),
         )
-        ShowerCredentialInputs(
+        if (uiState.isLoggedIn) {
+            ShowerApiKeyRow(
+                savedApikey = uiState.savedApikey,
+                onAction = viewModel::onAction,
+                onCopy = { viewModel.showMessage("已复制") },
+            )
+        } else {
+            ShowerApiKeyField(
+                uiState = uiState,
+                onAction = viewModel::onAction,
+            )
+        }
+        uiState.pairInputs.forEachIndexed { index, pair ->
+            ShowerPairRow(
+                index = index,
+                pair = pair,
+                onAction = viewModel::onAction,
+            )
+        }
+        ShowerPairActionsRow(
             uiState = uiState,
             onAction = viewModel::onAction,
         )
@@ -58,53 +87,68 @@ fun ShowerSettingsSection(
     }
 }
 
+/** 已登录态：API Key 行（点击复制）+ 退出登录；退出仅清除已保存 API Key。 */
 @Composable
-private fun ShowerCredentialInputs(
+private fun ShowerApiKeyRow(
+    savedApikey: String,
+    onAction: (ShowerSettingsAction) -> Unit,
+    onCopy: () -> Unit,
+) {
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    ListItem(
+        headlineContent = { Text(text = "API Key") },
+        supportingContent = {
+            Text(
+                text = savedApikey,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        trailingContent = {
+            OutlinedButton(onClick = { onAction(ShowerSettingsAction.Logout) }) {
+                Text(text = "退出登录")
+            }
+        },
+        modifier =
+            Modifier.clickable(enabled = savedApikey.isNotBlank()) {
+                scope.launch {
+                    clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("apikey", savedApikey)))
+                }
+                onCopy()
+            },
+    )
+}
+
+/** 未登录态：API Key 输入框 + 行尾登录（保存即登录）。 */
+@Composable
+private fun ShowerApiKeyField(
     uiState: ShowerSettingsUiState,
     onAction: (ShowerSettingsAction) -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        OutlinedTextField(
-            value = uiState.apikeyInput,
-            onValueChange = { onAction(ShowerSettingsAction.ApikeyChange(it)) },
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Tokens.SpacingLarge, vertical = Tokens.SpacingXSmall),
-            label = { Text(text = "API Key") },
-            singleLine = true,
-            keyboardOptions =
-                KeyboardOptions(
-                    keyboardType = KeyboardType.Text,
-                    imeAction = ImeAction.Next,
-                ),
-        )
-        uiState.pairInputs.forEachIndexed { index, pair ->
-            ShowerPairRow(
-                index = index,
-                pair = pair,
-                onAction = onAction,
-            )
-        }
-        OutlinedButton(
-            onClick = { onAction(ShowerSettingsAction.AddPair) },
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Tokens.SpacingLarge, vertical = Tokens.SpacingXSmall),
-        ) {
-            Text(text = "添加账号")
-        }
-        ShowerSaveButton(
-            enabled = uiState.apikeyInput.isNotBlank() && !uiState.isSaving,
-            isSaving = uiState.isSaving,
-            onAction = onAction,
-        )
-        ShowerClearCredentials(
-            isConfirmVisible = uiState.isClearConfirmVisible,
-            onAction = onAction,
-        )
-    }
+    OutlinedTextField(
+        value = uiState.apikeyInput,
+        onValueChange = { onAction(ShowerSettingsAction.ApikeyChange(it)) },
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Tokens.SpacingLarge, vertical = Tokens.SpacingXSmall),
+        label = { Text(text = "API Key") },
+        singleLine = true,
+        keyboardOptions =
+            KeyboardOptions(
+                keyboardType = KeyboardType.Text,
+                imeAction = ImeAction.Next,
+            ),
+        trailingIcon = {
+            TextButton(
+                onClick = { onAction(ShowerSettingsAction.Login) },
+                enabled = uiState.apikeyInput.isNotBlank(),
+            ) {
+                Text(text = "登录")
+            }
+        },
+    )
 }
 
 @Composable
@@ -158,61 +202,31 @@ private fun ShowerPairRow(
     }
 }
 
+/** 添加账号与保存在同一行：等宽双按钮。 */
 @Composable
-private fun ShowerSaveButton(
-    enabled: Boolean,
-    isSaving: Boolean,
+private fun ShowerPairActionsRow(
+    uiState: ShowerSettingsUiState,
     onAction: (ShowerSettingsAction) -> Unit,
 ) {
-    Button(
-        onClick = { onAction(ShowerSettingsAction.SaveCredentials) },
-        enabled = enabled,
+    Row(
         modifier =
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = Tokens.SpacingLarge, vertical = Tokens.SpacingXSmall),
+        horizontalArrangement = Arrangement.spacedBy(Tokens.SpacingMedium),
     ) {
-        Text(text = if (isSaving) "保存中…" else "保存")
-    }
-}
-
-@Composable
-private fun ShowerClearCredentials(
-    isConfirmVisible: Boolean,
-    onAction: (ShowerSettingsAction) -> Unit,
-) {
-    ListItem(
-        headlineContent = {
-            Text(
-                text = "清除本地凭据",
-                color = MaterialTheme.colorScheme.error,
-            )
-        },
-        modifier =
-            Modifier.clickable(
-                onClick = { onAction(ShowerSettingsAction.RequestClearCredentials) },
-            ),
-    )
-    if (isConfirmVisible) {
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Tokens.SpacingLarge),
-            horizontalArrangement = Arrangement.spacedBy(Tokens.SpacingMedium),
+        OutlinedButton(
+            onClick = { onAction(ShowerSettingsAction.AddPair) },
+            modifier = Modifier.weight(1f),
         ) {
-            OutlinedButton(
-                onClick = { onAction(ShowerSettingsAction.ConfirmClearCredentials) },
-                modifier = Modifier.weight(1f),
-            ) {
-                Text(text = "确认清除")
-            }
-            OutlinedButton(
-                onClick = { onAction(ShowerSettingsAction.DismissClearCredentials) },
-                modifier = Modifier.weight(1f),
-            ) {
-                Text(text = "取消")
-            }
+            Text(text = "添加账号")
+        }
+        Button(
+            onClick = { onAction(ShowerSettingsAction.SaveCredentials) },
+            enabled = uiState.canSave,
+            modifier = Modifier.weight(1f),
+        ) {
+            Text(text = if (uiState.isSaving) "保存中…" else "保存")
         }
     }
 }

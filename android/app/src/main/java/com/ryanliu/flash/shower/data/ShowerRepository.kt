@@ -39,8 +39,6 @@ interface ShowerRepository {
 
     suspend fun saveCredentials(credentials: ShowerCredentials)
 
-    suspend fun clearCredentials()
-
     /** 喷头分配（HTTP 命令，账密随请求体）；成功携带归一后的服务端提示文案（空串表示无文案）。 */
     suspend fun assignDoor(
         doorId: Int,

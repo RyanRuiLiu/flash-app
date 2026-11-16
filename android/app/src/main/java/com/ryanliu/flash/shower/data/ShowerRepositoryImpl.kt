@@ -60,10 +60,6 @@ class ShowerRepositoryImpl
             localDataSource.saveCredentials(credentials)
         }
 
-        override suspend fun clearCredentials() {
-            localDataSource.clearCredentials()
-        }
-
         override suspend fun assignDoor(
             doorId: Int,
             pair: ShowerCredentialPair,

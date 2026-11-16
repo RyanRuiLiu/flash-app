@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -27,7 +27,51 @@ data class ShowerPairInput(
     val password: String = "",
 )
 
-/** 浴室设置分区 ViewModel。 */
+/** 设置分区 UI 状态；登录态以已保存凭据为准（非草稿输入）。 */
+data class ShowerSettingsUiState(
+    val isLoggedIn: Boolean = false,
+    val savedApikey: String = "",
+    val apikeyInput: String = "",
+    val pairInputs: List<ShowerPairInput> = emptyList(),
+    val isSaving: Boolean = false,
+) {
+    val canSave: Boolean
+        get() = !isSaving
+}
+
+/** 设置分区用户操作。 */
+sealed interface ShowerSettingsAction {
+    data class ApikeyChange(
+        val value: String,
+    ) : ShowerSettingsAction
+
+    data class StudentIdChange(
+        val index: Int,
+        val value: String,
+    ) : ShowerSettingsAction
+
+    data class PasswordChange(
+        val index: Int,
+        val value: String,
+    ) : ShowerSettingsAction
+
+    data object AddPair : ShowerSettingsAction
+
+    data class RemovePair(
+        val index: Int,
+    ) : ShowerSettingsAction
+
+    data object SaveCredentials : ShowerSettingsAction
+
+    data object Login : ShowerSettingsAction
+
+    data object Logout : ShowerSettingsAction
+}
+
+/**
+ * 浴室设置分区 ViewModel：API Key 登录/退出与账密组保存三条路径互不携带对方数据；
+ * 进入页面零网络请求，登录态读已保存凭据。
+ */
 @HiltViewModel
 class ShowerSettingsViewModel
     @Inject
@@ -43,25 +87,26 @@ class ShowerSettingsViewModel
         /** 一次性用户消息（Toast 通道，不回放）。 */
         val messages: SharedFlow<String> = _messages.asSharedFlow()
 
-        private fun showMessage(message: String) {
+        /** 一次性用户消息（Toast 通道，不回放）；复制成功等瞬时提示复用本通道。 */
+        fun showMessage(message: String) {
             _messages.tryEmit(message)
         }
 
         /** 设置分区 UI 状态。 */
         val uiState: StateFlow<ShowerSettingsUiState> =
-            draft
-                .map { form ->
-                    ShowerSettingsUiState(
-                        apikeyInput = form.apikeyInput,
-                        pairInputs = form.pairInputs,
-                        isSaving = form.isSaving,
-                        isClearConfirmVisible = form.isClearConfirmVisible,
-                    )
-                }.stateIn(
-                    scope = viewModelScope,
-                    started = SharingStarted.Eagerly,
-                    initialValue = ShowerSettingsUiState(),
+            combine(repository.credentials, draft) { credentials, form ->
+                ShowerSettingsUiState(
+                    isLoggedIn = credentials.apikey.isNotBlank(),
+                    savedApikey = credentials.apikey,
+                    apikeyInput = form.apikeyInput,
+                    pairInputs = form.pairInputs,
+                    isSaving = form.isSaving,
                 )
+            }.stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.Eagerly,
+                initialValue = ShowerSettingsUiState(),
+            )
 
         fun onAction(action: ShowerSettingsAction) {
             when (action) {
@@ -101,27 +146,67 @@ class ShowerSettingsViewModel
                 }
 
                 ShowerSettingsAction.SaveCredentials -> {
-                    saveCredentials()
+                    savePairs()
                 }
 
-                ShowerSettingsAction.RequestClearCredentials -> {
-                    draft.update { current -> current.copy(isClearConfirmVisible = true) }
+                ShowerSettingsAction.Login -> {
+                    login()
                 }
 
-                ShowerSettingsAction.DismissClearCredentials -> {
-                    draft.update { current -> current.copy(isClearConfirmVisible = false) }
-                }
-
-                ShowerSettingsAction.ConfirmClearCredentials -> {
-                    clearCredentials()
+                ShowerSettingsAction.Logout -> {
+                    logout()
                 }
             }
         }
 
-        /** 保存：学号或密码不齐备的行不生效；学号去除首尾空白。 */
-        private fun saveCredentials() {
+        /** 登录：持久化输入框中的 API Key（账密组不动）；空白输入提示。 */
+        private fun login() {
+            val apikey = draft.value.apikeyInput.trim()
+            if (apikey.isEmpty()) {
+                showMessage(APIKEY_REQUIRED_MESSAGE)
+                return
+            }
+            viewModelScope.launch {
+                try {
+                    repository.saveCredentials(
+                        ShowerCredentials(
+                            apikey = apikey,
+                            pairs = repository.credentials.value.pairs,
+                        ),
+                    )
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: IOException) {
+                    Timber.w(error, "浴室 API Key 保存失败")
+                    showMessage(SAVE_FAILED_MESSAGE)
+                }
+            }
+        }
+
+        /** 退出登录：仅清除已保存 API Key；输入框草稿与账密组保留。 */
+        private fun logout() {
+            viewModelScope.launch {
+                try {
+                    repository.saveCredentials(
+                        ShowerCredentials(
+                            apikey = "",
+                            pairs = repository.credentials.value.pairs,
+                        ),
+                    )
+                    showMessage(LOGOUT_MESSAGE)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: IOException) {
+                    Timber.w(error, "浴室退出登录失败")
+                    showMessage(LOGOUT_FAILED_MESSAGE)
+                }
+            }
+        }
+
+        /** 保存账密组草稿；API Key 不在此入口变更（登录独占）。学号或密码不齐备的行不生效。 */
+        private fun savePairs() {
             val form = draft.value
-            if (!form.canSave) {
+            if (form.isSaving) {
                 return
             }
             viewModelScope.launch {
@@ -129,7 +214,7 @@ class ShowerSettingsViewModel
                 try {
                     repository.saveCredentials(
                         ShowerCredentials(
-                            apikey = form.apikeyInput.trim(),
+                            apikey = repository.credentials.value.apikey,
                             pairs = form.completedPairs(),
                         ),
                     )
@@ -145,78 +230,22 @@ class ShowerSettingsViewModel
             }
         }
 
-        private fun clearCredentials() {
-            viewModelScope.launch {
-                draft.update { current -> current.copy(isClearConfirmVisible = false) }
-                try {
-                    repository.clearCredentials()
-                    draft.value = ShowerDraft.from(ShowerCredentials())
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: IOException) {
-                    Timber.w(error, "浴室凭据清除失败")
-                    showMessage(CLEAR_FAILED_MESSAGE)
-                }
-            }
-        }
-
         private companion object {
             const val SAVE_MESSAGE = "已保存"
             const val SAVE_FAILED_MESSAGE = "保存失败，请重试"
-            const val CLEAR_FAILED_MESSAGE = "清除失败，请重试"
+            const val LOGOUT_MESSAGE = "已退出登录"
+            const val LOGOUT_FAILED_MESSAGE = "退出登录失败，请重试"
+            const val APIKEY_REQUIRED_MESSAGE = "请输入 API Key"
             const val MESSAGE_BUFFER = 8
         }
     }
-
-/** 设置分区用户操作。 */
-sealed interface ShowerSettingsAction {
-    data class ApikeyChange(
-        val value: String,
-    ) : ShowerSettingsAction
-
-    data class StudentIdChange(
-        val index: Int,
-        val value: String,
-    ) : ShowerSettingsAction
-
-    data class PasswordChange(
-        val index: Int,
-        val value: String,
-    ) : ShowerSettingsAction
-
-    data object AddPair : ShowerSettingsAction
-
-    data class RemovePair(
-        val index: Int,
-    ) : ShowerSettingsAction
-
-    data object SaveCredentials : ShowerSettingsAction
-
-    data object RequestClearCredentials : ShowerSettingsAction
-
-    data object ConfirmClearCredentials : ShowerSettingsAction
-
-    data object DismissClearCredentials : ShowerSettingsAction
-}
-
-/** 设置分区 UI 状态。 */
-data class ShowerSettingsUiState(
-    val apikeyInput: String = "",
-    val pairInputs: List<ShowerPairInput> = emptyList(),
-    val isSaving: Boolean = false,
-    val isClearConfirmVisible: Boolean = false,
-)
 
 /** 设置表单草稿。 */
 private data class ShowerDraft(
     val apikeyInput: String = "",
     val pairInputs: List<ShowerPairInput> = emptyList(),
     val isSaving: Boolean = false,
-    val isClearConfirmVisible: Boolean = false,
 ) {
-    val canSave: Boolean
-        get() = !isSaving && apikeyInput.isNotBlank()
-
     /** 学号与密码齐备的行才进入持久化；学号去除首尾空白。 */
     fun completedPairs(): List<ShowerCredentialPair> =
         pairInputs
