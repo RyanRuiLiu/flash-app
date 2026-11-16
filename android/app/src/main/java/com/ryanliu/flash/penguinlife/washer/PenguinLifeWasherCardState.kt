@@ -19,6 +19,8 @@ internal sealed interface PenguinLifeWasherCardAction {
 
     data object OpenDevice : PenguinLifeWasherCardAction
 
+    data object Retry : PenguinLifeWasherCardAction
+
     data class Message(
         val text: String,
     ) : PenguinLifeWasherCardAction
@@ -39,9 +41,17 @@ internal fun penguinLifeWasherCardState(
     nowEpochMs: Long,
 ): PenguinLifeWasherCardState =
     when {
-        entry == null || !entry.isWasherCategory -> {
+        // 设备状态加载失败（details 无结果）：可辨识失败 + 点击重试。
+        entry == null -> {
             PenguinLifeWasherCardState(
-                valueText = entry?.label ?: "—",
+                valueText = "失败",
+                action = PenguinLifeWasherCardAction.Retry,
+            )
+        }
+
+        !entry.isWasherCategory -> {
+            PenguinLifeWasherCardState(
+                valueText = entry.label,
                 action = PenguinLifeWasherCardAction.None,
             )
         }

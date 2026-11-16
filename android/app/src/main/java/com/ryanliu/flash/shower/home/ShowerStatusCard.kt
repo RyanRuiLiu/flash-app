@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -101,6 +102,7 @@ fun ShowerStatusCard(
                 pendingDoorNos = pendingDoorNos,
                 waterPendingDoorNos = waterPendingDoorNos,
                 waterBoardStatuses = waterBoardStatuses,
+                onRetry = viewModel::refresh,
                 onDoorClick = viewModel.commandCoordinator::onDoorClick,
                 onDoorLongClick = viewModel.commandCoordinator::onDoorLongClick,
             )
@@ -117,6 +119,7 @@ private fun ShowerStatusContentSlot(
     pendingDoorNos: Set<Int>,
     waterPendingDoorNos: Set<Int>,
     waterBoardStatuses: Map<Int, Int>,
+    onRetry: () -> Unit,
     onDoorClick: (ShowerDoor) -> Unit,
     onDoorLongClick: (ShowerDoor) -> Unit,
 ) {
@@ -143,6 +146,10 @@ private fun ShowerStatusContentSlot(
                 )
             }
 
+            ShowerStatusContentPhase.Failure -> {
+                ShowerFailureRetryText(onRetry = onRetry)
+            }
+
             is ShowerStatusContentPhase.Message -> {
                 ShowerDoorGridStatusMessage(text = phase.text)
             }
@@ -160,6 +167,26 @@ private fun ShowerStatusContentSlot(
                 )
             }
         }
+    }
+}
+
+/** 失败态：可点击重试（走与下拉/回前台同一刷新入口）。 */
+@Composable
+private fun ShowerFailureRetryText(onRetry: () -> Unit) {
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "加载失败，点击重试",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+            textAlign = TextAlign.Center,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onRetry),
+        )
     }
 }
 

@@ -49,6 +49,15 @@ fun PenguinLifeWaterCard(
                 PenguinLifeStateMetric()
                 return@Column
             }
+            // 刷新失败且有上次数据：保留旧值（失败经 Toast 提示，网络恢复自动刷新）。
+            if (uiState.refreshFailed && uiState.stats == null) {
+                PenguinLifeStateMetric(
+                    value = "加载失败，点击重试",
+                    valueColor = MaterialTheme.colorScheme.error,
+                    onClick = viewModel::refreshOnEntry,
+                )
+                return@Column
+            }
             WaterStatsGrid(
                 uiState = uiState,
                 modifier =
@@ -67,7 +76,7 @@ private fun WaterStatsGrid(
     modifier: Modifier = Modifier,
 ) {
     val showValueLoading = uiState.isLoading || !uiState.hasCompletedRefresh
-    val stats = uiState.stats.takeUnless { uiState.refreshFailed }
+    val stats = uiState.stats
     Column(modifier = modifier.fillMaxWidth()) {
         WaterGridHeaderRow(filterLabel = uiState.filterLabel)
         WaterGridDataRow(

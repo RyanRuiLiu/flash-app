@@ -42,9 +42,11 @@ object ShowerDoorStateColors {
 internal fun showerDoorStateColor(state: String): Color =
     ShowerDoorStateColors.color(state = state, darkTheme = isSystemInDarkTheme())
 
-/** 内容槽相位（Loading / 文案 / 网格）。 */
+/** 内容槽相位（Loading / 失败 / 文案 / 网格）。 */
 internal sealed interface ShowerStatusContentPhase {
     data object Loading : ShowerStatusContentPhase
+
+    data object Failure : ShowerStatusContentPhase
 
     data class Message(
         val text: String,
@@ -139,7 +141,6 @@ internal object ShowerDoorStatePresentation {
     /** UI 进度条满格对应的分配时长（秒）。 */
     const val DISPLAY_CAP_SECONDS: Long = 20 * 60
 
-    const val STATUS_PLACEHOLDER_TEXT = "—"
     const val DEVICE_OFFLINE_MESSAGE = "设备离线"
     const val EMPTY_DOORS_MESSAGE = "暂无喷头"
 
@@ -168,7 +169,7 @@ internal object ShowerDoorStatePresentation {
             }
 
             liveRefreshFailed -> {
-                ShowerStatusContentPhase.Message(text = STATUS_PLACEHOLDER_TEXT)
+                ShowerStatusContentPhase.Failure
             }
 
             !deviceOnline -> {

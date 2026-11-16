@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -33,6 +34,15 @@ fun PenguinLifeBalanceCard(
                 PenguinLifeStateMetric()
                 return@Column
             }
+            // 刷新失败且有上次数据：保留旧值（失败经 Toast 提示，网络恢复自动刷新）。
+            if (uiState.refreshFailed && uiState.balance == null) {
+                PenguinLifeStateMetric(
+                    value = "加载失败，点击重试",
+                    valueColor = MaterialTheme.colorScheme.error,
+                    onClick = viewModel::refreshOnEntry,
+                )
+                return@Column
+            }
             BalanceMetrics(uiState = uiState)
         }
     }
@@ -41,7 +51,7 @@ fun PenguinLifeBalanceCard(
 @Composable
 private fun BalanceMetrics(uiState: PenguinLifeBalanceCardUiState) {
     val showValueLoading = uiState.isLoading || !uiState.hasCompletedRefresh
-    val balance = uiState.balance.takeUnless { uiState.refreshFailed }
+    val balance = uiState.balance
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         FlashMetricColumn(
             modifier = Modifier.weight(1f),
