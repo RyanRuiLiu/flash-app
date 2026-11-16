@@ -13,6 +13,5 @@ object PenguinLifeWasherDevices {
             PenguinLifeWasherPreset(goodsId = "1101169505", name = "4号-左"),
             PenguinLifeWasherPreset(goodsId = "1101169506", name = "5号-中"),
             PenguinLifeWasherPreset(goodsId = "1101169507", name = "6号-右"),
-            PenguinLifeWasherPreset(goodsId = "1101169508", name = "7号"),
         )
 }
