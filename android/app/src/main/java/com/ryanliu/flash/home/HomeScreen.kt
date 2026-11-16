@@ -19,6 +19,7 @@ import androidx.compose.material3.pulltorefresh.pullToRefresh
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,6 +42,7 @@ import com.ryanliu.flash.penguinlife.washer.PenguinLifeWasherCardViewModel
 import com.ryanliu.flash.shower.home.ShowerStatusCard
 import com.ryanliu.flash.shower.home.ShowerStatusCardViewModel
 import com.ryanliu.flash.ui.theme.Tokens
+import kotlinx.coroutines.flow.Flow
 
 /**
  * 首页：功能卡片列表，卡片可由多个数据源共同提供。
@@ -55,6 +57,7 @@ fun HomeScreen(
     val waterViewModel: PenguinLifeWaterCardViewModel = hiltViewModel()
     val washerCardViewModel: PenguinLifeWasherCardViewModel = hiltViewModel()
     val showerViewModel: ShowerStatusCardViewModel = hiltViewModel()
+    val networkViewModel: HomeNetworkViewModel = hiltViewModel()
 
     Scaffold(
         topBar = {
@@ -71,20 +74,17 @@ fun HomeScreen(
             )
         },
     ) { innerPadding ->
-        HomeForegroundRefreshEffect {
+        val refreshAll = {
             balanceViewModel.refreshOnEntry()
             waterViewModel.refreshOnEntry()
             washerCardViewModel.refreshOnEntry()
             showerViewModel.refresh()
         }
+        HomeForegroundRefreshEffect(refreshAll)
+        HomeNetworkRefreshEffect(networkViewModel.restored, refreshAll)
         HomePullToRefreshContent(
             onOpenWasher = onOpenWasher,
-            onRefresh = {
-                balanceViewModel.refreshOnEntry()
-                waterViewModel.refreshOnEntry()
-                washerCardViewModel.refreshOnEntry()
-                showerViewModel.refresh()
-            },
+            onRefresh = refreshAll,
             modifier = Modifier.padding(innerPadding),
         )
     }
@@ -155,5 +155,19 @@ private fun HomeForegroundRefreshEffect(onRefresh: () -> Unit) {
             }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
+    }
+}
+
+/** 网络丢失→恢复跃迁时刷新全部卡片；与下拉/回前台共用同一扇出。 */
+@Composable
+private fun HomeNetworkRefreshEffect(
+    restored: Flow<Unit>,
+    onRefresh: () -> Unit,
+) {
+    val latestOnRefresh by rememberUpdatedState(onRefresh)
+    LaunchedEffect(restored) {
+        restored.collect {
+            latestOnRefresh()
+        }
     }
 }

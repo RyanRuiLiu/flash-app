@@ -1,23 +1,24 @@
 package com.ryanliu.flash.shower.home
 
-import android.content.Context
-import android.net.ConnectivityManager
-import android.net.Network
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import com.ryanliu.flash.core.network.NetworkWatcher
 import com.ryanliu.flash.shower.data.ShowerRepository
-import dagger.hilt.android.qualifiers.ApplicationContext
+import com.ryanliu.flash.shower.di.ShowerCoroutineScope
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
-/** 前后台切换与网络恢复驱动 WSS 会话；进程注入即生效。 */
+/** 前后台切换驱动 WSS 会话；网络恢复经全局 NetworkWatcher 转发。进程注入即生效。 */
 @Singleton
 class ShowerAppForegroundWatcher
     @Inject
     constructor(
-        @ApplicationContext private val context: Context,
         private val repository: ShowerRepository,
+        networkWatcher: NetworkWatcher,
+        @ShowerCoroutineScope scope: CoroutineScope,
     ) {
         init {
             ProcessLifecycleOwner.get().lifecycle.addObserver(
@@ -31,17 +32,10 @@ class ShowerAppForegroundWatcher
                     }
                 },
             )
-            registerNetworkCallback()
-        }
-
-        private fun registerNetworkCallback() {
-            val manager = context.getSystemService(ConnectivityManager::class.java) ?: return
-            manager.registerDefaultNetworkCallback(
-                object : ConnectivityManager.NetworkCallback() {
-                    override fun onAvailable(network: Network) {
-                        repository.onNetworkAvailable()
-                    }
-                },
-            )
+            scope.launch {
+                networkWatcher.restored.collect {
+                    repository.onNetworkAvailable()
+                }
+            }
         }
     }

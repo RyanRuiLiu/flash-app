@@ -14,6 +14,7 @@
 
 - 单模块 `:app`，按层与数据源划分包：
   - `core/security/`：共享加解密（Android Keystore AES-256-GCM，按模块 keyAlias 隔离）
+  - `core/network/`：全局网络恢复事件源（默认网络丢失→恢复跃迁）
   - `core/washerpay/`：洗衣机支付链 token 契约（截取模式由星火侧实现）
   - `penguinlife/`：胖乖生活域——`remote/`（Retrofit 网关）、`session/`（会话存储）、`data/`（仓库与领域逻辑，含 `washer/`）、`washer/` 与根包（UI 与编排）、`payment/`、`di/`
   - `shower/`：浴室域——`data/`（凭据与仓库，`source/remote|local` 数据源）、`home/`（状态卡与协调器）、`settings/`、`di/`
@@ -29,6 +30,8 @@
 - 深色主题：Compose 跟随系统 + `values-night` 深色窗口背景
 - 日志：Timber，调试构建装树输出、发布构建静默；失败路径必须落日志或向用户提示
 - 错误处理：取消异常必须向上传播；DataStore 写失败向用户提示；错误文案单一来源
+- 错误文案二元分类：业务失败透传服务端原文；传输失败（DNS/超时/无业务体 HTTP/解析）统一「网络异常，请稍后重试」
+- 网络恢复自愈：`core/network/NetworkWatcher` 单点注册默认网络回调，仅在丢失→恢复跃迁发射；浴室 WSS 与主页胖乖卡片收集该事件自愈，消费方以各自的进行中守卫合并抖动
 - 凭据安全：敏感字段经共享加解密后落 Preferences DataStore；HTTP 以 Bearer 携带 API Key
 - 截取模式：星火 `machine/select` 会话 token 注入胖乖支付链；每次新的下单尝试重新领取，已有订单复用原 token
 - 质量门禁：`gradlew build`（Android Lint、单元测试含 Konsist 架构测试、detekt、ktlint）

@@ -1,6 +1,7 @@
 package com.ryanliu.flash
 
 import android.app.Application
+import com.ryanliu.flash.core.network.NetworkWatcher
 import com.ryanliu.flash.penguinlife.session.PenguinLifeLocalSessionStore
 import com.ryanliu.flash.shower.home.ShowerAppForegroundWatcher
 import dagger.hilt.android.HiltAndroidApp
@@ -28,4 +29,8 @@ class FlashApplication : Application() {
     /** 注入即注册前后台与网络回调，驱动浴室 WSS 会话。 */
     @Inject
     lateinit var showerAppForegroundWatcher: ShowerAppForegroundWatcher
+
+    /** 注入即注册全局网络回调：丢失→恢复跃迁发布到 restored，驱动主页卡片与浴室自愈。 */
+    @Inject
+    lateinit var networkWatcher: NetworkWatcher
 }
