@@ -45,6 +45,12 @@ internal object Tokens {
     /** 设备格进行中指示环粗细。 */
     val QuickCellProgressStroke: Dp = 2.dp
 
+    /** 主按钮内测价转圈尺寸（恒定占位，防文字位移）。 */
+    val ButtonProgressSize: Dp = 16.dp
+
+    /** 主按钮内测价转圈粗细。 */
+    val ButtonProgressStroke: Dp = 2.dp
+
     /** 指标加载扫光条尺寸与圆角。 */
     val ShimmerBarWidth: Dp = 36.dp
     val ShimmerBarHeight: Dp = 12.dp

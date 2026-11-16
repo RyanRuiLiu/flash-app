@@ -5,6 +5,7 @@ package com.ryanliu.flash.penguinlife.washer
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -160,14 +161,20 @@ private fun WasherPrimaryButtonBar(
             enabled = enabled,
             modifier = Modifier.fillMaxWidth(),
         ) {
+            // 转圈槽位恒定占位：loading 增减不改变文字位置（避免按钮内容重居中位移）。
             Text(text = label)
-            if (loading) {
-                Spacer(modifier = Modifier.width(Tokens.SpacingTiny))
-                CircularProgressIndicator(
-                    modifier = Modifier.size(Tokens.QuickCellIconSize),
-                    strokeWidth = Tokens.QuickCellProgressStroke,
-                    color = MaterialTheme.colorScheme.onPrimary,
-                )
+            Spacer(modifier = Modifier.width(Tokens.SpacingTiny))
+            Box(
+                modifier = Modifier.size(Tokens.ButtonProgressSize),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (loading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(Tokens.ButtonProgressSize),
+                        strokeWidth = Tokens.ButtonProgressStroke,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                    )
+                }
             }
         }
     }
