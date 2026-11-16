@@ -146,8 +146,10 @@ internal class PenguinLifeWasherSessionCoordinator
 
         /** 选择洗衣类型；保留池会话 token（同账号重测），测价与渠道随选择重建。 */
         fun selectSku(skuId: String) {
+            // 支付链从确认点击起贯穿 SelectingSku 相位：期间改选择会被建单覆盖。
             val current =
-                mutableState.value as? PenguinLifeWasherSessionState.SelectingSku
+                (mutableState.value as? PenguinLifeWasherSessionState.SelectingSku)
+                    ?.takeIf { paymentJob?.isActive != true }
                     ?: return
             val sku =
                 current.session.skus.firstOrNull { item -> item.skuId == skuId }
@@ -177,8 +179,10 @@ internal class PenguinLifeWasherSessionCoordinator
 
         /** 勾选/取消附加商品；默认全部不勾选，每品类固定 1 份规格。 */
         fun toggleAttach(attachSkuId: String) {
+            // 同 selectSku：支付链进行中改选择会被建单覆盖。
             val current =
-                mutableState.value as? PenguinLifeWasherSessionState.SelectingSku
+                (mutableState.value as? PenguinLifeWasherSessionState.SelectingSku)
+                    ?.takeIf { paymentJob?.isActive != true }
                     ?: return
             val item =
                 current.session.attachItems
