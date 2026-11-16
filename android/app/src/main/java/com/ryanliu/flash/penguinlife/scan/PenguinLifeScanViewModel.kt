@@ -34,6 +34,9 @@ internal class PenguinLifeScanViewModel
         private var lastAcceptedValue: String? = null
         private var lastAcceptedAtMs: Long = 0L
 
+        /** 识别在途守卫：识别期间帧回调直接忽略（单槽语义，防速扫双开阀）。 */
+        private var resolveInFlight = false
+
         /** 成功放行事件（返回主页一次消费）。 */
         private val _pendingScanned = MutableStateFlow(false)
 
@@ -74,47 +77,56 @@ internal class PenguinLifeScanViewModel
             val recentDuplicate =
                 payload.value == lastAcceptedValue &&
                     now - lastAcceptedAtMs < DEDUP_WINDOW_MS
-            if (recentDuplicate) {
+            if (recentDuplicate || resolveInFlight) {
                 return
             }
             lastAcceptedValue = payload.value
             lastAcceptedAtMs = now
+            resolveInFlight = true
             resolvePayload(payload)
         }
 
         private fun resolvePayload(payload: PenguinLifeScanQrPayload) {
             viewModelScope.launch {
-                deviceRepository
-                    .fetchScanV2(
-                        idTypeKey = payload.idType.queryKey,
-                        idValue = payload.value,
-                    ).fold(
-                        onFailure = { error ->
-                            showLiveTip(error.penguinLifeUserMessage())
-                        },
-                        onSuccess = { scanV2 ->
-                            if (!scanV2.isWaterDispenser) {
-                                showLiveTip(UNSUPPORTED_DEVICE_TYPE)
-                                return@fold
-                            }
-                            val device =
-                                PenguinLifeDevice(
-                                    goodsId = scanV2.goodsId,
-                                    name =
-                                        scanV2.categoryName
-                                            ?.trim()
-                                            ?.takeIf { it.isNotEmpty() }
-                                            ?: DEVICE_NAME_FALLBACK,
-                                )
-                            controller.registerScannedDevice(device)
-                            controller.start(
-                                device = device,
-                                usePointsDiscount = usePointsDiscount.value,
-                            )
-                            _pendingScanned.value = true
-                        },
-                    )
+                try {
+                    resolvePayloadBody(payload)
+                } finally {
+                    resolveInFlight = false
+                }
             }
+        }
+
+        private suspend fun resolvePayloadBody(payload: PenguinLifeScanQrPayload) {
+            deviceRepository
+                .fetchScanV2(
+                    idTypeKey = payload.idType.queryKey,
+                    idValue = payload.value,
+                ).fold(
+                    onFailure = { error ->
+                        showLiveTip(error.penguinLifeUserMessage())
+                    },
+                    onSuccess = { scanV2 ->
+                        if (!scanV2.isWaterDispenser) {
+                            showLiveTip(UNSUPPORTED_DEVICE_TYPE)
+                            return@fold
+                        }
+                        val device =
+                            PenguinLifeDevice(
+                                goodsId = scanV2.goodsId,
+                                name =
+                                    scanV2.categoryName
+                                        ?.trim()
+                                        ?.takeIf { it.isNotEmpty() }
+                                        ?: DEVICE_NAME_FALLBACK,
+                            )
+                        controller.registerScannedDevice(device)
+                        controller.start(
+                            device = device,
+                            usePointsDiscount = usePointsDiscount.value,
+                        )
+                        _pendingScanned.value = true
+                    },
+                )
         }
 
         private fun showLiveTip(message: String) {
