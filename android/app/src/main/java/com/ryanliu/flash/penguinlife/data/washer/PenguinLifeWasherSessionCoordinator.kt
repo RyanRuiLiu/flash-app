@@ -25,6 +25,11 @@ import timber.log.Timber
 
 private class PaymentAbort : RuntimeException()
 
+/** 测价/渠道失败：userMessage 为可直接展示的用户文案；价格任务静默处理，确认路径透出。 */
+private class PricingFailure(
+    val userMessage: String,
+) : RuntimeException(userMessage)
+
 /**
  * 洗衣机选程序 → 支付 → 启动 → 运行详情的唯一状态机。
  *
@@ -50,17 +55,19 @@ internal class PenguinLifeWasherSessionCoordinator
         private val paymentMutex = Mutex()
         private var loadJob: Job? = null
         private var paymentJob: Job? = null
+        private var priceJob: Job? = null
 
         /** 当前状态；UI 只 collect。 */
         val state: StateFlow<PenguinLifeWasherSessionState> = mutableState.asStateFlow()
 
-        /** 进入选程序页：加载设备、SKU 与附加商品。 */
+        /** 进入选程序页：设备信息、SKU、附加商品与池会话 token 四路并发加载。 */
         fun start(
             goodsId: String,
             imei: String,
             deviceName: String,
         ) {
             loadJob?.cancel()
+            priceJob?.cancel()
             mutableState.value =
                 PenguinLifeWasherSessionState.LoadingDevice(
                     goodsId = goodsId,
@@ -69,23 +76,24 @@ internal class PenguinLifeWasherSessionCoordinator
             loadJob =
                 scope.launch {
                     try {
-                        val (device, skus, attachItems) = loadDeviceParts(goodsId)
+                        val parts = loadDeviceParts(goodsId, deviceName)
                         // 预选上次选中的洗衣类型（全局）；无记录时取第一个可扫码机型。
                         val lastSkuName = lastSkuStore.lastSkuName.first()
                         val defaultSku =
-                            skus.firstOrNull { sku ->
+                            parts.skus.firstOrNull { sku ->
                                 sku.name == lastSkuName && sku.scanAvailable
-                            } ?: skus.firstOrNull { sku -> sku.scanAvailable }
-                                ?: skus.firstOrNull()
+                            } ?: parts.skus.firstOrNull { sku -> sku.scanAvailable }
+                                ?: parts.skus.firstOrNull()
                         val session =
                             PenguinLifeWasherSession(
                                 goodsId = goodsId,
-                                deviceName = device.name ?: deviceName,
-                                imei = device.imei ?: imei,
-                                device = device,
-                                skus = skus,
-                                attachItems = attachItems,
+                                deviceName = parts.device.name ?: deviceName,
+                                imei = parts.device.imei ?: imei,
+                                device = parts.device,
+                                skus = parts.skus,
+                                attachItems = parts.attachItems,
                                 selectedSkuId = defaultSku?.skuId,
+                                payToken = parts.payToken,
                             )
                         // 取消后的旧任务不得覆盖新任务的加载态（goodsId 已被新任务改写）。
                         val current = mutableState.value
@@ -94,6 +102,7 @@ internal class PenguinLifeWasherSessionCoordinator
                         ) {
                             mutableState.value =
                                 PenguinLifeWasherSessionState.SelectingSku(session)
+                            launchPriceJob()
                         }
                     } catch (_: PaymentAbort) {
                         // 失败状态已由 abort()/orAbort() 写入。
@@ -101,8 +110,11 @@ internal class PenguinLifeWasherSessionCoordinator
                 }
         }
 
-        /** details/skus/attachList 相互无依赖，并发加载；任一失败即整次失败。 */
-        private suspend fun loadDeviceParts(goodsId: String): DeviceParts =
+        /** 四要素并行加载：前三件为展示数据，token 供截取模式支付链（与详情互不依赖）。 */
+        private suspend fun loadDeviceParts(
+            goodsId: String,
+            deviceName: String,
+        ): DeviceParts =
             coroutineScope {
                 val deviceDeferred =
                     async {
@@ -122,21 +134,45 @@ internal class PenguinLifeWasherSessionCoordinator
                             .fetchWasherAttachItems(goodsId)
                             .orAbort(null, PenguinLifeWasherSessionCopy.LOAD_FAILED)
                     }
+                val tokenDeferred = async { acquireSessionToken(goodsId, deviceName) }
                 DeviceParts(
                     device = deviceDeferred.await(),
                     skus = skusDeferred.await(),
                     attachItems = attachDeferred.await(),
+                    payToken = tokenDeferred.await(),
                 )
             }
 
-        /** 设备加载三件套：details 快照、SKU 列表、附加商品列表。 */
+        /** 设备加载四要素：details 快照、SKU 列表、附加商品列表、池会话 token（截取开时）。 */
         private data class DeviceParts(
             val device: PenguinLifeWasherDevice,
             val skus: List<PenguinLifeWasherSku>,
             val attachItems: List<PenguinLifeWasherAttachItem>,
+            val payToken: String?,
         )
 
-        /** 选择洗衣类型；按钮金额由本地 SKU 价格直接计算。 */
+        /**
+         * 截取开启时领取池会话 token；关闭或失败返回 null（静默）。
+         * 此刻设备详情未返回（缺 imei/orgId），未绑定机会失败，由测价任务以完整参数重试。
+         */
+        private suspend fun acquireSessionToken(
+            goodsId: String,
+            deviceName: String,
+        ): String? {
+            if (!payTokenProvider.isInterceptionEnabled()) {
+                return null
+            }
+            return payTokenProvider
+                .acquirePayToken(
+                    goodsId = goodsId,
+                    imei = null,
+                    orgId = null,
+                    deviceName = deviceName,
+                ).onFailure { error -> Timber.w(error, "进页领取池会话 token 失败，测价时重试") }
+                .getOrNull()
+        }
+
+        /** 选择洗衣类型；保留池会话 token（同账号重测），测价与渠道随选择重建。 */
         fun selectSku(skuId: String) {
             val current =
                 mutableState.value as? PenguinLifeWasherSessionState.SelectingSku
@@ -160,10 +196,11 @@ internal class PenguinLifeWasherSessionCoordinator
                     preview = null,
                     createdOrder = null,
                     washerOrder = null,
-                    payToken = null,
+                    payMethod = null,
                 )
             mutableState.value = PenguinLifeWasherSessionState.SelectingSku(session)
             sku.name?.let { name -> scope.launch { lastSkuStore.store(name) } }
+            launchPriceJob()
         }
 
         /** 勾选/取消附加商品；默认全部不勾选，每品类固定 1 份规格。 */
@@ -196,9 +233,10 @@ internal class PenguinLifeWasherSessionCoordinator
                         preview = null,
                         createdOrder = null,
                         washerOrder = null,
-                        payToken = null,
+                        payMethod = null,
                     )
                 mutableState.value = PenguinLifeWasherSessionState.SelectingSku(session)
+                launchPriceJob()
             }
         }
 
@@ -246,7 +284,7 @@ internal class PenguinLifeWasherSessionCoordinator
                 ?.takeIf { current -> current.createdOrder != null }
 
         private fun launchPayment(block: suspend () -> Unit) {
-            paymentJob =
+            val job =
                 scope.launch {
                     paymentMutex.withLock {
                         try {
@@ -256,114 +294,197 @@ internal class PenguinLifeWasherSessionCoordinator
                         }
                     }
                 }
+            job.invokeOnCompletion {
+                // 支付链结束（成功进运行态或失败回选程序态）后按当前状态决定是否重启后台测价。
+                launchPriceJob()
+            }
+            paymentJob = job
         }
 
         private suspend fun pay(
             session: PenguinLifeWasherSession,
             activity: Activity?,
         ) {
-            val priced = preparePayment(session)
+            // 等待在跑的后台测价落定，读取其结果（缓存健康则零测算请求）。
+            priceJob?.join()
+            val latest =
+                (mutableState.value as? PenguinLifeWasherSessionState.SelectingSku)?.session
+                    ?: session
+            publishPrice(latest, priced = null, loading = true)
+            val priced =
+                try {
+                    ensurePriced(latest)
+                } catch (error: PricingFailure) {
+                    abort(latest, error.userMessage)
+                }
             val withOrder = createOrder(priced)
             prepayAndPay(withOrder, activity)
         }
 
         /**
-         * 截取模式：经星火选择目标机会话并领取 token。
-         * 关闭、已有待支付订单或未选服务时原样返回；每次新的下单尝试重新领取，
-         * 以当轮账号的券与积分重新测算。失败按流程中止（Toast 星火侧文案）。
+         * 后台测价：补缺失式填充 token/preview/渠道，仅更新按钮展示。
+         * 失败静默（按钮回本地估算）；确认下单会在支付任务内重试并透出原因。
          */
-        private suspend fun prepareInterceptionToken(
-            session: PenguinLifeWasherSession,
-        ): PenguinLifeWasherSession =
-            when {
-                !payTokenProvider.isInterceptionEnabled() -> {
-                    session
-                }
-
-                session.createdOrder != null -> {
-                    session
-                }
-
-                session.selectedSku == null -> {
-                    session
-                }
-
-                else -> {
-                    payTokenProvider
-                        .acquirePayToken(
-                            goodsId = session.goodsId,
-                            imei = session.imei.takeIf { it.isNotBlank() },
-                            orgId = session.device.orgId,
-                            deviceName = session.deviceName,
-                        ).fold(
-                            onSuccess = { token -> session.copy(payToken = token) },
-                            onFailure = { error ->
-                                abort(
-                                    session,
-                                    error.message?.takeIf { it.isNotBlank() }
-                                        ?: PenguinLifeWasherSessionCopy.PREVIEW_FAILED,
-                                )
-                            },
-                        )
-                }
+        private fun launchPriceJob() {
+            val current =
+                mutableState.value as? PenguinLifeWasherSessionState.SelectingSku
+                    ?: return
+            val session = current.session
+            val canPrice =
+                session.createdOrder == null &&
+                    session.selectedSku != null &&
+                    session.payMethod == null &&
+                    paymentJob?.isActive != true
+            if (!canPrice) {
+                return
             }
+            priceJob?.cancel()
+            priceJob =
+                scope.launch {
+                    try {
+                        val priced = ensurePriced(session)
+                        publishPrice(session, priced = priced, loading = false)
+                    } catch (error: PricingFailure) {
+                        Timber.w(error, "后台测价失败")
+                        publishPrice(session, priced = null, loading = false)
+                    }
+                }
+        }
 
-        private suspend fun preparePayment(
+        /** 仅当状态仍指向测价启动时的同一 session（选择未变）才写回，过期结果丢弃。 */
+        private fun publishPrice(
+            captured: PenguinLifeWasherSession,
+            priced: PenguinLifeWasherSession?,
+            loading: Boolean,
+        ) {
+            val current =
+                mutableState.value as? PenguinLifeWasherSessionState.SelectingSku
+                    ?: return
+            if (current.session !== captured) {
+                return
+            }
+            mutableState.value =
+                current.copy(
+                    session = priced ?: current.session,
+                    priceLoading = loading,
+                )
+        }
+
+        /**
+         * 补缺失式测价：token 缺才领（星火）、preview 缺才测（网关）、渠道/支付方式缺才解析。
+         * 价格任务与确认下单共用；失败抛 [PricingFailure]，消息为可直接展示的用户文案。
+         */
+        private suspend fun ensurePriced(
+            session: PenguinLifeWasherSession,
+        ): PenguinLifeWasherSession = ensurePayMethod(ensurePreview(ensureToken(session)))
+
+        /** 截取开启且未持有会话时领取 token；关闭或已持有原样返回。 */
+        private suspend fun ensureToken(
             session: PenguinLifeWasherSession,
         ): PenguinLifeWasherSession {
-            // 先行置忙（星火取 token 需数秒）：按钮立即转为禁用反馈。
-            mutableState.value = PenguinLifeWasherSessionState.PreparingToken(session)
-            val intercepted = prepareInterceptionToken(session)
-            mutableState.value = PenguinLifeWasherSessionState.Previewing(intercepted)
+            if (session.payToken != null || !payTokenProvider.isInterceptionEnabled()) {
+                return session
+            }
+            val token =
+                payTokenProvider
+                    .acquirePayToken(
+                        goodsId = session.goodsId,
+                        imei = session.imei.takeIf { it.isNotBlank() },
+                        orgId = session.device.orgId,
+                        deviceName = session.deviceName,
+                    ).getOrElse { error ->
+                        throw PricingFailure(
+                            error.message ?: PenguinLifeWasherSessionCopy.PREVIEW_FAILED,
+                        )
+                    }
+            return session.copy(payToken = token)
+        }
+
+        /** preview 缺失时测算：自动选优 +（截取模式）显式重选，实付与最优净价一致。 */
+        private suspend fun ensurePreview(
+            session: PenguinLifeWasherSession,
+        ): PenguinLifeWasherSession {
+            if (session.preview != null) {
+                return session
+            }
             val autoPreview =
                 orderRepository
                     .preview(
-                        itemsJson = buildWasherItemsJson(intercepted),
+                        itemsJson = buildWasherItemsJson(session),
                         forbiddenPromotionsJson =
-                            buildWasherForbiddenPromotions(intercepted.device.orgId),
-                        payToken = intercepted.payToken,
-                    ).orAbort(intercepted, PenguinLifeWasherSessionCopy.PREVIEW_FAILED)
-            val withAuto = intercepted.copy(preview = autoPreview)
-            // 截取模式二次测算：显式选中优惠项（券 + 积分），实付与最优净价一致。
+                            buildWasherForbiddenPromotions(session.device.orgId),
+                        payToken = session.payToken,
+                    ).getOrElse { error ->
+                        throw PricingFailure(
+                            pricingStepMessage(error, PenguinLifeWasherSessionCopy.PREVIEW_FAILED),
+                        )
+                    }
+            // 截取模式二次测算：显式选中优惠项（券 + 积分）；原生模式自动选优即净价。
             val preview =
-                if (intercepted.payToken != null) {
-                    mutableState.value = PenguinLifeWasherSessionState.Previewing(withAuto)
+                if (session.payToken != null) {
                     orderRepository
                         .preview(
-                            itemsJson = buildWasherItemsJson(intercepted),
+                            itemsJson = buildWasherItemsJson(session),
                             promotionsJson =
                                 buildWasherReselectedPromotionsJson(autoPreview.promotionsJson),
                             isAutoSelectPromotion = PROMOTION_SELECTION_MANUAL,
                             forbiddenPromotionsJson =
-                                buildWasherForbiddenPromotions(intercepted.device.orgId),
-                            payToken = intercepted.payToken,
-                        ).orAbort(withAuto, PenguinLifeWasherSessionCopy.PREVIEW_FAILED)
+                                buildWasherForbiddenPromotions(session.device.orgId),
+                            payToken = session.payToken,
+                        ).getOrElse { error ->
+                            throw PricingFailure(
+                                pricingStepMessage(
+                                    error,
+                                    PenguinLifeWasherSessionCopy.PREVIEW_FAILED,
+                                ),
+                            )
+                        }
                 } else {
                     autoPreview
                 }
-            val priced = withAuto.copy(preview = preview)
-            val payPrice = priced.payPrice
-            if (payPrice.isNullOrBlank()) {
-                abort(priced, PenguinLifeWasherSessionCopy.PRICE_MISSING)
-            }
-            val channels =
-                orderRepository
-                    .fetchPayChannels(
-                        imei = priced.imei,
-                        goodsId = priced.goodsId,
-                        payPrice = payPrice,
-                        orgId = priced.device.orgId.orEmpty(),
-                        combineOrderStatus = preview.tradeType == COMBINED_TRADE_TYPE,
-                        payToken = intercepted.payToken,
-                    ).orAbort(priced, PenguinLifeWasherSessionCopy.PAY_FAILED)
-            val payMethod =
-                resolveWasherPayMethod(payPrice, channels)
-                    ?: abort(priced, PenguinLifeWasherSessionCopy.NO_ALIPAY)
-            val payable = priced.copy(payMethod = payMethod)
-            mutableState.value =
-                PenguinLifeWasherSessionState.SelectingPayChannel(payable, channels)
-            return payable
+            return session.copy(preview = preview)
         }
+
+        /** 渠道与支付方式缺失时解析并缓存。 */
+        private suspend fun ensurePayMethod(
+            session: PenguinLifeWasherSession,
+        ): PenguinLifeWasherSession {
+            if (session.payMethod != null) {
+                return session
+            }
+            return session.copy(payMethod = resolvePayMethod(session))
+        }
+
+        /** 渠道解析：0 元单优先余额，其余优先支付宝。 */
+        private suspend fun resolvePayMethod(
+            session: PenguinLifeWasherSession,
+        ): PenguinLifeWasherPayMethod {
+            val payPrice =
+                session.payPrice
+                    ?: throw PricingFailure(PenguinLifeWasherSessionCopy.PRICE_MISSING)
+            val channels = fetchUsableChannels(payPrice, session)
+            return resolveWasherPayMethod(payPrice, channels)
+                ?: throw PricingFailure(PenguinLifeWasherSessionCopy.NO_ALIPAY)
+        }
+
+        /** 按测算净价取可用支付渠道（余额/支付宝）。 */
+        private suspend fun fetchUsableChannels(
+            payPrice: String,
+            session: PenguinLifeWasherSession,
+        ): List<PenguinLifeWasherPayChannel> =
+            orderRepository
+                .fetchPayChannels(
+                    imei = session.imei,
+                    goodsId = session.goodsId,
+                    payPrice = payPrice,
+                    orgId = session.device.orgId.orEmpty(),
+                    combineOrderStatus = session.preview?.tradeType == COMBINED_TRADE_TYPE,
+                    payToken = session.payToken,
+                ).getOrElse { error ->
+                    throw PricingFailure(
+                        pricingStepMessage(error, PenguinLifeWasherSessionCopy.PAY_FAILED),
+                    )
+                }
 
         private suspend fun createOrder(
             session: PenguinLifeWasherSession,
@@ -401,7 +522,11 @@ internal class PenguinLifeWasherSessionCoordinator
                         itemsJson = buildWasherItemsJson(session),
                         promotionsJson = promotionsJson,
                         payToken = session.payToken,
-                    ).orAbort(session, PenguinLifeWasherSessionCopy.CREATE_FAILED)
+                    ).orAbort(
+                        // 建单失败：当轮账号作废（token/测算/渠道全清），重测换新账号。
+                        session.copy(payToken = null, preview = null, payMethod = null),
+                        PenguinLifeWasherSessionCopy.CREATE_FAILED,
+                    )
             val washerOrder =
                 if (created.combineNo != null) {
                     val withCreated = session.copy(createdOrder = created)
@@ -723,6 +848,14 @@ private suspend fun pollUntilTrue(
     }
     return false
 }
+
+/** 业务失败透传服务端原因；传输/解析失败用当前步骤的语境文案。 */
+private fun pricingStepMessage(
+    error: Throwable,
+    fallback: String,
+): String =
+    error.penguinLifeBusinessMessageOrNull()?.takeIf { it.isNotBlank() }
+        ?: fallback
 
 private suspend fun resolveLocation(
     orderRepository: PenguinLifeWasherOrderRepository,

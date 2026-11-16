@@ -7,10 +7,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -86,6 +89,7 @@ internal fun PenguinLifeWasherScreen(
             WasherPrimaryButtonBar(
                 label = primaryAction.label.takeIf { !stale },
                 enabled = primaryAction.enabled,
+                loading = primaryAction.loading,
                 onClick = {
                     primaryAction.action?.let { action ->
                         viewModel.onAction(action, activity)
@@ -135,6 +139,7 @@ private fun WasherTopBar(
 private fun WasherPrimaryButtonBar(
     label: String?,
     enabled: Boolean,
+    loading: Boolean,
     onClick: () -> Unit,
 ) {
     if (label == null) {
@@ -156,6 +161,14 @@ private fun WasherPrimaryButtonBar(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(text = label)
+            if (loading) {
+                Spacer(modifier = Modifier.width(Tokens.SpacingTiny))
+                CircularProgressIndicator(
+                    modifier = Modifier.size(Tokens.QuickCellIconSize),
+                    strokeWidth = Tokens.QuickCellProgressStroke,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                )
+            }
         }
     }
 }

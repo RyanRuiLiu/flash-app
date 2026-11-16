@@ -60,20 +60,8 @@ sealed interface PenguinLifeWasherSessionState {
     data class SelectingSku(
         val session: PenguinLifeWasherSession,
         val errorMessage: String? = null,
-    ) : PenguinLifeWasherSessionState
-
-    /** 截取模式：星火选择目标机会话并领取支付链 token。 */
-    data class PreparingToken(
-        val session: PenguinLifeWasherSession,
-    ) : PenguinLifeWasherSessionState
-
-    data class Previewing(
-        val session: PenguinLifeWasherSession,
-    ) : PenguinLifeWasherSessionState
-
-    data class SelectingPayChannel(
-        val session: PenguinLifeWasherSession,
-        val channels: List<PenguinLifeWasherPayChannel>,
+        /** 后台补缺失测价（token/preview/渠道）进行中：按钮转圈、行不禁用。 */
+        val priceLoading: Boolean = false,
     ) : PenguinLifeWasherSessionState
 
     data class CheckingDevice(
@@ -132,7 +120,6 @@ sealed interface PenguinLifeWasherSessionState {
 object PenguinLifeWasherSessionCopy {
     const val LOAD_FAILED = "设备信息加载失败，请重试"
     const val SELECT_SKU = "请先选择洗衣类型"
-    const val PREPARING_TOKEN = "获取洗衣优惠中…"
     const val PREVIEW_FAILED = "价格获取失败，请重试"
     const val PRICE_MISSING = "未获取到应付金额，请重试"
     const val NO_ALIPAY = "当前设备不支持支付宝支付"

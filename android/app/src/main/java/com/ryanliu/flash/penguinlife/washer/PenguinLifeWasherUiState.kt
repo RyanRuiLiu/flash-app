@@ -12,8 +12,6 @@ import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherSku
 internal enum class PenguinLifeWasherPhase {
     Loading,
     Selecting,
-    PreparingToken,
-    Previewing,
     CheckingDevice,
     CreatingOrder,
     Paying,
@@ -52,16 +50,18 @@ internal data class PenguinLifeWasherUiState(
     val selectedAttachSkuIds: Set<String> = emptySet(),
     val preview: PenguinLifeWasherPreview? = null,
     val estimatedPrice: String? = null,
+    val priceLoading: Boolean = false,
     val errorMessage: String? = null,
     val busyLabel: String? = null,
     val canSubmit: Boolean = false,
 )
 
-/** 底部主按钮的文案/可用态/动作。 */
+/** 底部主按钮的文案/可用态/动作/加载态。 */
 internal data class PenguinLifeWasherPrimaryAction(
     val label: String?,
     val enabled: Boolean,
     val action: PenguinLifeWasherAction?,
+    val loading: Boolean = false,
 )
 
 private val NON_BUSY_PHASES =
@@ -72,6 +72,7 @@ private val NON_BUSY_PHASES =
     )
 
 /** 底部主按钮唯一推导；Screen 只消费，不再重复推导文案。失败不提供重试按钮。 */
+@Suppress("LongMethod", "CyclomaticComplexMethod")
 internal fun penguinLifeWasherPrimaryAction(
     uiState: PenguinLifeWasherUiState,
 ): PenguinLifeWasherPrimaryAction {
@@ -93,19 +94,14 @@ internal fun penguinLifeWasherPrimaryAction(
             )
         }
 
-        uiState.estimatedPrice != null -> {
-            PenguinLifeWasherPrimaryAction(
-                label = "确认下单 · ¥${uiState.estimatedPrice}",
-                enabled = uiState.canSubmit,
-                action = PenguinLifeWasherAction.Confirm,
-            )
-        }
-
         else -> {
+            // 服务端净价优先，本地估算即时占位（测算中随转圈提示）。
+            val price = uiState.preview?.realPrice ?: uiState.estimatedPrice
             PenguinLifeWasherPrimaryAction(
-                label = "确认下单",
+                label = price?.let { text -> "确认下单 · ¥$text" } ?: "确认下单",
                 enabled = uiState.canSubmit,
                 action = PenguinLifeWasherAction.Confirm,
+                loading = uiState.priceLoading,
             )
         }
     }
@@ -138,25 +134,10 @@ internal fun PenguinLifeWasherSessionState.toWasherUiState(): PenguinLifeWasherU
                 selectedAttachSkuIds = session.selectedAttachSkuIds,
                 preview = session.preview,
                 estimatedPrice = session.estimatedPrice,
+                priceLoading = priceLoading,
                 errorMessage = errorMessage,
                 canSubmit = session.selectedSkuId != null,
             )
-        }
-
-        is PenguinLifeWasherSessionState.PreparingToken -> {
-            baseBusy(
-                session,
-                PenguinLifeWasherPhase.PreparingToken,
-                PenguinLifeWasherSessionCopy.PREPARING_TOKEN,
-            )
-        }
-
-        is PenguinLifeWasherSessionState.Previewing -> {
-            baseBusy(session, PenguinLifeWasherPhase.Previewing, "获取价格中…")
-        }
-
-        is PenguinLifeWasherSessionState.SelectingPayChannel -> {
-            baseBusy(session, PenguinLifeWasherPhase.Previewing, "获取支付渠道中…")
         }
 
         is PenguinLifeWasherSessionState.CheckingDevice -> {

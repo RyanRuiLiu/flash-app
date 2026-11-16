@@ -33,7 +33,7 @@
 - 错误文案二元分类：业务失败透传服务端原文；传输失败（DNS/超时/无业务体 HTTP/解析）统一「网络异常，请稍后重试」
 - 网络恢复自愈：`core/network/NetworkWatcher` 单点注册默认网络回调，仅在丢失→恢复跃迁发射；浴室 WSS 与主页胖乖卡片收集该事件自愈，消费方以各自的进行中守卫合并抖动
 - 凭据安全：敏感字段经共享加解密后落 Preferences DataStore；HTTP 以 Bearer 携带 API Key
-- 截取模式：星火 `machine/select` 会话 token 注入胖乖支付链；每次新的下单尝试重新领取，已有订单复用原 token
+- 截取模式：星火 `machine/select` 会话 token 注入胖乖支付链；每页会话领取一次（与设备信息并行预取，未绑定自动绑定），测价与渠道随选择补缺失缓存，确认复用缓存直达建单，建单失败或会话失效后重新领取
 - 质量门禁：`gradlew build`（Android Lint、单元测试含 Konsist 架构测试、detekt、ktlint）
 - 语言约定：界面文案、注释、文档中文；标识符英文
 
