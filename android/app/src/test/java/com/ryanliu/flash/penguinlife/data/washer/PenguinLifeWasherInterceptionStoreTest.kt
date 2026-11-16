@@ -2,8 +2,13 @@ package com.ryanliu.flash.penguinlife.data.washer
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import com.ryanliu.flash.core.security.FlashSecretCipher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -59,6 +64,29 @@ internal class PenguinLifeWasherInterceptionStoreTest {
             val entries = store.entries.first()
             assertEquals(1, entries.size)
             assertEquals("new-token", entries.single().payToken)
+        }
+
+    @Test
+    fun register_concurrentEntries_bothSurvive() =
+        runTest {
+            val store = buildStore()
+            val a = ENTRY
+            val b = ENTRY.copy(orderId = "0120261116005951081609-b", payToken = "pool-token-b")
+            // 卡片刷新剔除与协调器登记跨协程并发：编辑经 DataStore 串行原子应用，无丢失更新。
+            withContext(Dispatchers.Default) {
+                coroutineScope {
+                    listOf(
+                        async { store.register(a) },
+                        async { store.register(b) },
+                    ).awaitAll()
+                }
+            }
+            val ids =
+                store.entries
+                    .first()
+                    .map { it.orderId }
+                    .toSet()
+            assertEquals(setOf(a.orderId, b.orderId), ids)
         }
 
     private companion object {
