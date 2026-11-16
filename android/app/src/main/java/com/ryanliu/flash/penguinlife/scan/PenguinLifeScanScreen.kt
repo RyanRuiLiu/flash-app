@@ -66,8 +66,9 @@ internal fun PenguinLifeScanScreen(
     val pendingScanned by viewModel.pendingScanned.collectAsStateWithLifecycle()
     LaunchedEffect(pendingScanned) {
         if (pendingScanned) {
-            onBack()
+            // 先复位再返回：旋转重建组合时事件不会重放，杜绝二次弹栈。
             viewModel.onScannedConsumed()
+            onBack()
         }
     }
     PenguinLifeScanScreenContent(
