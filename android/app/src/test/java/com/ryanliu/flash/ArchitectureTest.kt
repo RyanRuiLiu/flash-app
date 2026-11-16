@@ -72,6 +72,19 @@ class ArchitectureTest {
     }
 
     @Test
+    fun `penguinlife scan 包不得 import remote`() {
+        Konsist
+            .scopeFromProduction()
+            .files
+            .withPackage("com.ryanliu.flash.penguinlife.scan..")
+            .assertFalse { file ->
+                file.imports.any { import ->
+                    import.hasNameStartingWith("com.ryanliu.flash.penguinlife.remote")
+                }
+            }
+    }
+
+    @Test
     fun `home 包不得 import 后端 remote 数据源`() {
         assertNoBackendRemoteImport("com.ryanliu.flash.home..")
     }
