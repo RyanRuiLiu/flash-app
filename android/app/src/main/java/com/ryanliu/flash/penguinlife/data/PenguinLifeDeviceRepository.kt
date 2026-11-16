@@ -14,6 +14,7 @@ import com.ryanliu.flash.penguinlife.remote.PenguinLifeGoodsDetailDto
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeGoodsSkuDto
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeJson
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeRemoteDataSource
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeScanV2Dto
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeShopOutlineDto
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherAttachItemDto
 import com.ryanliu.flash.penguinlife.remote.decodeData
@@ -30,6 +31,18 @@ class PenguinLifeDeviceRepository(
             .mapCatching { envelope ->
                 envelope.requireSuccess()
                 envelope.decodeData<PenguinLifeGoodsDetailDto>().toGoodsDetailSnapshot()
+            }
+
+    /** 扫码识别设备（`goods/scan/v2`）：请求键为二维码参数名（NQT/IMEI/SN）。 */
+    suspend fun fetchScanV2(
+        idTypeKey: String,
+        idValue: String,
+    ): Result<PenguinLifeScanV2Result> =
+        remote
+            .goodsScanV2(mapOf(idTypeKey to idValue))
+            .mapCatching { envelope ->
+                envelope.requireSuccess()
+                envelope.decodeData<PenguinLifeScanV2Dto>().toScanV2Result()
             }
 
     /** 洗衣机设备快照（`goods/normal/details`，categoryCode=00）。 */

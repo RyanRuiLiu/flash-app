@@ -51,6 +51,7 @@ import kotlinx.coroutines.flow.Flow
 @Composable
 fun HomeScreen(
     onNavigateToSettings: () -> Unit,
+    onNavigateToScan: () -> Unit,
     onOpenWasher: (goodsId: String, deviceName: String) -> Unit,
 ) {
     val balanceViewModel: PenguinLifeBalanceCardViewModel = hiltViewModel()
@@ -83,6 +84,7 @@ fun HomeScreen(
         HomeForegroundRefreshEffect(refreshAll)
         HomeNetworkRefreshEffect(networkViewModel.restored, refreshAll)
         HomePullToRefreshContent(
+            onNavigateToScan = onNavigateToScan,
             onOpenWasher = onOpenWasher,
             onRefresh = refreshAll,
             modifier = Modifier.padding(innerPadding),
@@ -94,6 +96,7 @@ fun HomeScreen(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HomePullToRefreshContent(
+    onNavigateToScan: () -> Unit,
     onOpenWasher: (goodsId: String, deviceName: String) -> Unit,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
@@ -121,7 +124,7 @@ private fun HomePullToRefreshContent(
                     onOpenDevice = onOpenWasher,
                 )
             }
-            item { PenguinLifeDeviceControlCard() }
+            item { PenguinLifeDeviceControlCard(onNavigateToScan = onNavigateToScan) }
             item { ShowerStatusCard() }
         }
         if (showPullIndicator) {

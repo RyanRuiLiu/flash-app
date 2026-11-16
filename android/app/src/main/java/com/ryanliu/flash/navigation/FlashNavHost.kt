@@ -10,6 +10,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.ryanliu.flash.home.HomeScreen
+import com.ryanliu.flash.penguinlife.scan.PenguinLifeScanScreen
 import com.ryanliu.flash.penguinlife.washer.PenguinLifeWasherScreen
 import com.ryanliu.flash.settings.SettingsScreen
 import kotlinx.serialization.Serializable
@@ -25,6 +26,12 @@ data object Home
  */
 @Serializable
 data object Settings
+
+/**
+ * 扫一扫目的地。
+ */
+@Serializable
+data object Scan
 
 /**
  * 洗衣机详情页目的地。
@@ -64,6 +71,7 @@ fun FlashNavHost() {
         composable<Home> {
             HomeScreen(
                 onNavigateToSettings = { navController.performIfResumed { navigate(Settings) } },
+                onNavigateToScan = { navController.performIfResumed { navigate(Scan) } },
                 onOpenWasher = { goodsId, deviceName ->
                     navController.performIfResumed { navigate(Washer(goodsId, deviceName)) }
                 },
@@ -72,6 +80,11 @@ fun FlashNavHost() {
         composable<Settings> {
             SettingsScreen(
                 onNavigateBack = { navController.performIfResumed { popBackStack() } },
+            )
+        }
+        composable<Scan> {
+            PenguinLifeScanScreen(
+                onBack = { navController.performIfResumed { popBackStack() } },
             )
         }
         composable<Washer> { entry ->

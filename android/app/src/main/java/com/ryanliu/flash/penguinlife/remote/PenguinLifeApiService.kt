@@ -106,6 +106,12 @@ interface PenguinLifeApiService {
     ): PenguinLifeApiEnvelope
 
     @retrofit2.http.FormUrlEncoded
+    @retrofit2.http.POST(PenguinLifeApiConfig.PATH_GOODS_SCAN_V2)
+    suspend fun goodsScanV2(
+        @retrofit2.http.FieldMap fields: Map<String, String>,
+    ): PenguinLifeApiEnvelope
+
+    @retrofit2.http.FormUrlEncoded
     @retrofit2.http.POST(PenguinLifeApiConfig.PATH_GOODS_WATER_SYNC)
     suspend fun goodsWaterSync(
         @retrofit2.http.FieldMap fields: Map<String, String>,

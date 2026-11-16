@@ -23,6 +23,9 @@ class PenguinLifeDeviceControlCardViewModel
         /** 设备清单（开发期配置）。 */
         val devices: List<PenguinLifeDevice> = PenguinLifeDevices.ALL
 
+        /** 扫一扫槽位：最近一次扫码放行的设备；null = 未扫过。 */
+        val scannedDevice: StateFlow<PenguinLifeDevice?> = controller.scannedDevice
+
         /** 各设备相位。 */
         val phases: StateFlow<Map<String, PenguinLifeDevicePhase>> = controller.phases
 

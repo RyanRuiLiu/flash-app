@@ -64,6 +64,9 @@ class PenguinLifeRemoteDataSource(
         fields: Map<String, String>,
     ): Result<PenguinLifeApiEnvelope> = call { api.addUserAfterPayChannel(withToken(fields)) }
 
+    suspend fun goodsScanV2(fields: Map<String, String>): Result<PenguinLifeApiEnvelope> =
+        call { api.goodsScanV2(withToken(fields)) }
+
     suspend fun goodsWaterUnlock(
         fields: Map<String, String>,
         risk: PenguinLifeOrderRisk,

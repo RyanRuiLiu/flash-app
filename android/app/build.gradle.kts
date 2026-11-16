@@ -89,6 +89,8 @@ dependencies {
     implementation(libs.androidx.compose.ui)
     implementation(libs.compose.shimmer)
     implementation(libs.androidx.navigation.compose)
+    implementation(libs.bundles.androidx.camera)
+    implementation(libs.mlkit.barcode.scanning)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.retrofit)

@@ -176,7 +176,8 @@ private const val VALIDATION_MISSING_ORG_ID = "无法获取店铺信息，暂不
 private const val VALIDATION_MISSING_IMEI = "无法获取设备编号，暂不能开阀"
 private const val VALIDATION_MISSING_SHOP_ID = "无法获取店铺编号，暂不能开阀"
 
-private const val UNSUPPORTED_DEVICE_TYPE = "暂不支持该设备类型"
+/** 非饮水机设备（开阀准入与扫码页共用）。 */
+internal const val UNSUPPORTED_DEVICE_TYPE = "暂不支持该设备类型"
 
 /** 完整准入（details → 分路 → 身份 → sku → 轮廓 → 预同步 → 软占用 → 组装事实）。 */
 internal suspend fun runDispenseAdmission(

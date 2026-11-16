@@ -28,14 +28,17 @@ import com.ryanliu.flash.ui.theme.Tokens
 private const val LABEL_STARTING = "解锁中"
 private const val LABEL_RUNNING = "点击结算"
 private const val LABEL_STOPPING = "结算中"
+private const val LABEL_SCAN = "扫一扫"
 
-/** 设备控制卡：个人设备格，点击开停出水。 */
+/** 设备控制卡：扫一扫格 + 个人设备格，点击开停出水。 */
 @Composable
 fun PenguinLifeDeviceControlCard(
+    onNavigateToScan: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: PenguinLifeDeviceControlCardViewModel = hiltViewModel(),
 ) {
     val phases by viewModel.phases.collectAsStateWithLifecycle()
+    val scannedDevice by viewModel.scannedDevice.collectAsStateWithLifecycle()
     FlashToastEffect(viewModel.messages)
 
     FlashElevatedCard(modifier = modifier.fillMaxWidth()) {
@@ -46,6 +49,24 @@ fun PenguinLifeDeviceControlCard(
                     .padding(Tokens.SpacingLarge),
             horizontalArrangement = Arrangement.spacedBy(Tokens.QuickGridSpacing),
         ) {
+            // 第一格：扫一扫入口；扫码放行的设备出水中时切为该设备相位，结算后自动恢复。
+            val scanned = scannedDevice
+            val scannedPhase = scanned?.let { phases[it.goodsId] }
+            if (scanned == null || scannedPhase == null ||
+                scannedPhase == PenguinLifeDevicePhase.Idle
+            ) {
+                ScanCell(
+                    modifier = Modifier.weight(1f),
+                    onClick = onNavigateToScan,
+                )
+            } else {
+                DeviceControlCell(
+                    device = scanned,
+                    phase = scannedPhase,
+                    modifier = Modifier.weight(1f),
+                    onTap = { viewModel.onDeviceTap(scanned) },
+                )
+            }
             viewModel.devices.forEach { device ->
                 DeviceControlCell(
                     device = device,
@@ -55,6 +76,32 @@ fun PenguinLifeDeviceControlCard(
                 )
             }
         }
+    }
+}
+
+/** 扫一扫格：入口图标，点击进扫码页。 */
+@Composable
+private fun ScanCell(
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    FlashQuickCell(
+        modifier = modifier,
+        onClick = onClick,
+        contentDescription = LABEL_SCAN,
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_device_qr_scan),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(Tokens.QuickCellIconSize),
+        )
+        Spacer(modifier = Modifier.height(Tokens.SpacingTiny))
+        Text(
+            text = LABEL_SCAN,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
     }
 }
 

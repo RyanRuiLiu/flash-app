@@ -16,13 +16,13 @@
   - `core/security/`：共享加解密（Android Keystore AES-256-GCM，按模块 keyAlias 隔离）
   - `core/network/`：全局网络恢复事件源（默认网络丢失→恢复跃迁）
   - `core/washerpay/`：洗衣机支付链 token 契约（截取模式由星火侧实现）
-  - `penguinlife/`：胖乖生活域——`remote/`（Retrofit 网关）、`session/`（会话存储）、`data/`（仓库与领域逻辑，含 `washer/`）、`washer/` 与根包（UI 与编排）、`payment/`、`di/`
+  - `penguinlife/`：胖乖生活域——`remote/`（Retrofit 网关）、`session/`（会话存储）、`data/`（仓库与领域逻辑，含 `washer/`）、`washer/`、`scan/`（扫码识别与放行）与根包（UI 与编排）、`payment/`、`di/`
   - `shower/`：浴室域——`data/`（凭据与仓库，`source/remote|local` 数据源）、`home/`（状态卡与协调器）、`settings/`、`di/`
   - `xinghuo/`：星火助手域——`remote/`、`data/`（登录、设置、设备绑定与会话 token）、`di/`
   - `penguinlife/core/`：会话模型与内存 SSOT（低层共享件，remote 可依赖）
   - `home/`、`settings/`、`navigation/`：页面宿主与路由；`ui/`：主题与共享组件
 - 分层规则由 Konsist 测试固化（`app/src/test/.../ArchitectureTest.kt`）：remote 不依赖 data/session；session 不依赖 data；UI 包不 import remote；home/settings/navigation 不触达后端 remote 数据源；两数据源域互不依赖
-- 依赖注入 Hilt；导航 Navigation Compose 类型安全路由（Home ↔ Settings）；Material 3 静态配色跟随系统深浅色
+- 依赖注入 Hilt；导航 Navigation Compose 类型安全路由（Home ↔ Settings ↔ Scan ↔ Washer）；Material 3 静态配色跟随系统深浅色
 
 ## 3. Crosscutting Concepts（横切概念）
 

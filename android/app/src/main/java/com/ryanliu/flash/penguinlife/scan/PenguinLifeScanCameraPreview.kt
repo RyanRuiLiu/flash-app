@@ -1,0 +1,246 @@
+package com.ryanliu.flash.penguinlife.scan
+
+import android.view.ViewGroup
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.TorchState
+import androidx.camera.mlkit.vision.MlKitAnalyzer
+import androidx.camera.view.LifecycleCameraController
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.Observer
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.google.mlkit.vision.barcode.BarcodeScanner
+import com.google.mlkit.vision.barcode.BarcodeScannerOptions
+import com.google.mlkit.vision.barcode.BarcodeScanning
+import com.google.mlkit.vision.barcode.ZoomSuggestionOptions
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.ryanliu.flash.R
+import com.ryanliu.flash.ui.theme.Tokens
+
+/**
+ * CameraX [PreviewView] + [MlKitAnalyzer] QR 识别（官方 LifecycleCameraController 路径）。
+ *
+ * - 捏合缩放 / 点按对焦：CameraController 默认能力（显式开启）。
+ * - 手电筒：`enableTorch` + `torchState`（官方 API）。
+ * - ML Kit ZoomSuggestion：辅助自动拉近，上限跟随相机 `maxZoomRatio`。
+ *
+ * 仅在组合进入树时绑定；离开组合时解绑并关灯。
+ */
+@Composable
+internal fun PenguinLifeScanCameraPreview(
+    onBarcodeRawValue: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var torchOn by remember { mutableStateOf(false) }
+    var hasFlashUnit by remember { mutableStateOf(false) }
+    val cameraController = rememberScanCameraController()
+    val barcodeScanner = rememberScanBarcodeScanner(cameraController)
+
+    PenguinLifeScanCameraBinding(
+        lifecycleOwner = LocalLifecycleOwner.current,
+        cameraController = cameraController,
+        barcodeScanner = barcodeScanner,
+        onBarcodeRawValue = onBarcodeRawValue,
+        onTorchStateChanged = { torchOn = it },
+        onFlashUnitAvailable = { hasFlashUnit = it },
+    )
+
+    Box(modifier = modifier) {
+        ScanPreviewView(
+            cameraController = cameraController,
+            modifier = Modifier.fillMaxSize(),
+        )
+        if (hasFlashUnit) {
+            ScanTorchButton(
+                torchOn = torchOn,
+                onToggleTorch = { cameraController.enableTorch(!torchOn) },
+                modifier =
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(Tokens.SpacingLarge),
+            )
+        }
+    }
+}
+
+/** 相机绑定与清理：torch 观察 / 闪光单元探测 / QR 分析器 / 生命周期绑定。 */
+@Composable
+private fun PenguinLifeScanCameraBinding(
+    lifecycleOwner: LifecycleOwner,
+    cameraController: LifecycleCameraController,
+    barcodeScanner: BarcodeScanner,
+    onBarcodeRawValue: (String) -> Unit,
+    onTorchStateChanged: (Boolean) -> Unit,
+    onFlashUnitAvailable: (Boolean) -> Unit,
+) {
+    val context = LocalContext.current
+    val mainExecutor = remember(context) { ContextCompat.getMainExecutor(context) }
+    val latestOnBarcode by rememberUpdatedState(onBarcodeRawValue)
+
+    DisposableEffect(lifecycleOwner, cameraController, barcodeScanner) {
+        val torchObserver =
+            Observer<Int> { state ->
+                onTorchStateChanged(state == TorchState.ON)
+            }
+        cameraController.torchState.observe(lifecycleOwner, torchObserver)
+        cameraController.initializationFuture.addListener(
+            {
+                onFlashUnitAvailable(cameraController.cameraInfo?.hasFlashUnit() == true)
+            },
+            mainExecutor,
+        )
+        cameraController.setImageAnalysisAnalyzer(
+            mainExecutor,
+            MlKitAnalyzer(
+                listOf(barcodeScanner),
+                ImageAnalysis.COORDINATE_SYSTEM_VIEW_REFERENCED,
+                mainExecutor,
+            ) { result ->
+                val raw =
+                    result
+                        ?.getValue(barcodeScanner)
+                        .orEmpty()
+                        .asSequence()
+                        .mapNotNull { barcode -> barcode.rawValue?.trim() }
+                        .firstOrNull { it.isNotEmpty() }
+                if (raw != null) {
+                    latestOnBarcode(raw)
+                }
+            },
+        )
+        cameraController.bindToLifecycle(lifecycleOwner)
+        onDispose {
+            cameraController.enableTorch(false)
+            cameraController.torchState.removeObserver(torchObserver)
+            cameraController.clearImageAnalysisAnalyzer()
+            cameraController.unbind()
+            barcodeScanner.close()
+        }
+    }
+}
+
+/** 相机控制器：仅图像分析用例，捏合缩放与点按对焦显式开启。 */
+@Composable
+private fun rememberScanCameraController(): LifecycleCameraController {
+    val context = LocalContext.current
+    return remember(context) {
+        LifecycleCameraController(context).apply {
+            setEnabledUseCases(LifecycleCameraController.IMAGE_ANALYSIS)
+            imageAnalysisBackpressureStrategy = ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST
+            isPinchToZoomEnabled = true
+            isTapToFocusEnabled = true
+        }
+    }
+}
+
+/** QR 专用解码器：启用全部潜在码（供 ZoomSuggestion 自动拉近）。 */
+@Composable
+private fun rememberScanBarcodeScanner(
+    cameraController: LifecycleCameraController,
+): BarcodeScanner =
+    remember(cameraController) {
+        val zoomCallback =
+            ZoomSuggestionOptions.ZoomCallback { zoomRatio ->
+                val maxZoom =
+                    cameraController.zoomState.value?.maxZoomRatio
+                        ?: FALLBACK_MAX_ZOOM_RATIO
+                cameraController.setZoomRatio(zoomRatio.coerceIn(1f, maxZoom))
+                true
+            }
+        BarcodeScanning.getClient(
+            BarcodeScannerOptions
+                .Builder()
+                .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+                .enableAllPotentialBarcodes()
+                .setZoomSuggestionOptions(
+                    ZoomSuggestionOptions
+                        .Builder(zoomCallback)
+                        .setMaxSupportedZoomRatio(FALLBACK_MAX_ZOOM_RATIO)
+                        .build(),
+                ).build(),
+        )
+    }
+
+/** [PreviewView] 绑定控制器：FILL_CENTER + COMPATIBLE（TextureView，官方建议用于叠层）。 */
+@Composable
+private fun ScanPreviewView(
+    cameraController: LifecycleCameraController,
+    modifier: Modifier = Modifier,
+) {
+    AndroidView(
+        modifier = modifier,
+        factory = { viewContext ->
+            PreviewView(viewContext).apply {
+                layoutParams =
+                    ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    )
+                scaleType = PreviewView.ScaleType.FILL_CENTER
+                implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                controller = cameraController
+            }
+        },
+        update = { previewView ->
+            previewView.scaleType = PreviewView.ScaleType.FILL_CENTER
+            previewView.implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+            previewView.controller = cameraController
+        },
+    )
+}
+
+/** 手电筒按钮：有闪光单元才渲染，官方 `enableTorch` 切换。 */
+@Composable
+private fun ScanTorchButton(
+    torchOn: Boolean,
+    onToggleTorch: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    IconButton(
+        onClick = onToggleTorch,
+        modifier = modifier,
+        colors =
+            IconButtonDefaults.iconButtonColors(
+                contentColor = Color.White,
+            ),
+    ) {
+        Icon(
+            painter =
+                painterResource(
+                    if (torchOn) {
+                        R.drawable.ic_device_torch_on
+                    } else {
+                        R.drawable.ic_device_torch_off
+                    },
+                ),
+            contentDescription =
+                if (torchOn) {
+                    PenguinLifeScanScreenCopy.TORCH_ON_CONTENT_DESCRIPTION
+                } else {
+                    PenguinLifeScanScreenCopy.TORCH_OFF_CONTENT_DESCRIPTION
+                },
+        )
+    }
+}
+
+private const val FALLBACK_MAX_ZOOM_RATIO = 10f

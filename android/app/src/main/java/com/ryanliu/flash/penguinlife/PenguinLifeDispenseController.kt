@@ -66,6 +66,20 @@ class PenguinLifeDispenseController
         /** 出水会话的 skuId（结算轮询用），准入成功即记录、结算完成移除。 */
         private val activeSkuIds = ConcurrentHashMap<String, String>()
 
+        /**
+         * 扫一扫槽位：最近一次扫码放行的设备（内存态，杀进程即清；重扫同一台由准入
+         * Resume 接管）。卡片第一格据此在「扫一扫 / 设备相位」间切换。
+         */
+        private val _scannedDevice = MutableStateFlow<PenguinLifeDevice?>(null)
+
+        /** 最近一次扫码放行的设备；未扫过为 null。 */
+        val scannedDevice: StateFlow<PenguinLifeDevice?> = _scannedDevice.asStateFlow()
+
+        /** 扫码页放行后登记设备；卡片第一格即切为该设备相位展示。 */
+        fun registerScannedDevice(device: PenguinLifeDevice) {
+            _scannedDevice.value = device
+        }
+
         private val _phases = MutableStateFlow<Map<String, PenguinLifeDevicePhase>>(emptyMap())
 
         /** 各设备相位（缺省 [PenguinLifeDevicePhase.Idle]）。 */

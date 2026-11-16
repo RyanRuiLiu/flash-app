@@ -60,6 +60,7 @@ internal object PenguinLifeApiConfig {
     const val PATH_GOODS_WATER_SYNC = "goods/water/sync"
     const val PATH_GOODS_WATER_UNLOCK = "goods/water/unlock"
     const val PATH_GOODS_END_WATER = "goods/endWater"
+    const val PATH_GOODS_SCAN_V2 = "goods/scan/v2"
     const val PATH_ORDER_AFTER_PAY_CREATING = "order/afterPay/creating"
     const val PATH_ORDER_SYNC = "order/sync"
     const val PATH_MACHINE_MSG_SYNC = "machine/msg/sync"

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Material Symbols「qr_code_scanner」24dp（Apache-2.0，material-design-icons 官方路径）。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M9.5,6.5v3h-3v-3h3M11,5H5v6h6V5zM9.5,14.5v3h3v-3h3M11,13H5v6h6v-6zM21,5v3h-3V5h3M20,5h-6v6h6V5zM14,13.5h1.5V15H15v-1.5H13.5V12H14V13.5zM15,16h1.5v1.5h1.5V15h-3v1.5zM13,12h1.5v1.5H13V12zM16,18h1.5v1.5H16V18zM18,16.5h1.5V18H18v-1.5zM19.5,18H21v1.5h-1.5V18zM19.5,15H21v1.5h-1.5V15zM16.5,15H18v1.5h-1.5V15z" />
+</vector>

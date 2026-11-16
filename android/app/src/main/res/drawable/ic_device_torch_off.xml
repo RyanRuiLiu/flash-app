@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Material Symbols「flash_off」24dp（Apache-2.0，material-design-icons 官方闪电路径 + 标准斜杠几何）。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M7,2v11h3v9l7,-12h-4l4,-8z" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M3.27,1.44L2,2.72l18.56,18.56L22,20.02L3.27,1.44z" />
+</vector>
