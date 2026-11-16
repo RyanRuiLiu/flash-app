@@ -145,6 +145,9 @@ internal class PenguinLifeWasherSessionCoordinator
                 current.session.skus.firstOrNull { item -> item.skuId == skuId }
                     ?: return
             // 选择变化即放弃未支付旧单（服务端自动过期，不会扣款）：确保按新选择重新建单。
+            current.session.createdOrder?.let { abandoned ->
+                Timber.w("洗衣机选择变更放弃已建订单: %s", abandoned.tradeNo)
+            }
             val session =
                 current.session.copy(
                     selectedSkuId = skuId,
@@ -201,6 +204,11 @@ internal class PenguinLifeWasherSessionCoordinator
 
         /** 确认下单；已有订单时转为继续支付，绝不重复建单。 */
         fun confirmAndPay(activity: Activity? = null) {
+            Timber.w(
+                "洗衣机确认下单入口: phase=%s paymentJobActive=%s",
+                mutableState.value::class.simpleName,
+                paymentJob?.isActive == true,
+            )
             if (paymentJob?.isActive == true) {
                 return
             }
@@ -406,7 +414,11 @@ internal class PenguinLifeWasherSessionCoordinator
                 } else {
                     null
                 }
-            return session.copy(createdOrder = created, washerOrder = washerOrder)
+            val withOrder = session.copy(createdOrder = created, washerOrder = washerOrder)
+            // 建单成功即登记截取单：支付/启动任一环节中断（离场、杀进程），主页卡仍可
+            // 凭池会话查询该单状态；未支付单由服务端自动过期，卡片刷新按终态剔除。
+            registerInterceptionOrder(withOrder)
+            return withOrder
         }
 
         private suspend fun prepayAndPay(
@@ -564,19 +576,18 @@ internal class PenguinLifeWasherSessionCoordinator
                     PenguinLifeWasherSessionCopy.START_FAILED,
                 )
             }
-            registerInterceptionOrder(session)
             loadDetail(session)
         }
 
-        /** 截取模式支付成功后登记订单，供主页卡凭池会话查询剩余时间。 */
+        /** 建单成功即登记截取单（orderId 为洗衣机子单），供主页卡凭池会话查询剩余时间。 */
         private suspend fun registerInterceptionOrder(session: PenguinLifeWasherSession) {
             val payToken =
                 session.payToken ?: return
-            val created =
-                session.createdOrder ?: return
+            val orderId =
+                session.detailOrderId ?: return
             interceptionStore.register(
                 PenguinLifeWasherInterceptionEntry(
-                    orderId = created.orderId ?: created.tradeNo,
+                    orderId = orderId,
                     goodsId = session.goodsId,
                     payToken = payToken,
                     createdAt = System.currentTimeMillis(),

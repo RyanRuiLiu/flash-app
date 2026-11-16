@@ -206,7 +206,7 @@ internal class PenguinLifeWasherCardViewModel
                                         if (order == null) {
                                             interceptionStore.remove(entry.orderId)
                                         }
-                                        order?.let { entry.orderId to it }
+                                        order?.let { entry.goodsId to it }
                                     },
                                     onFailure = { error ->
                                         Timber.w(error, "截取订单状态查询失败，移除登记")
