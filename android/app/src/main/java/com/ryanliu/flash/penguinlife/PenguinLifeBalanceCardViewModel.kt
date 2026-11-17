@@ -88,7 +88,9 @@ class PenguinLifeBalanceCardViewModel
                             },
                             onFailure = { error ->
                                 Timber.w(error, "余额刷新失败")
-                                _uiState.value = _uiState.value.copy(refreshFailed = true)
+                                // 失败清旧余额：卡片以「—」呈现，不保留过期数据。
+                                _uiState.value =
+                                    _uiState.value.copy(balance = null, refreshFailed = true)
                             },
                         )
                     _uiState.value =

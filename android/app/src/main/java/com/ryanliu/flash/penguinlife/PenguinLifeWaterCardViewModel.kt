@@ -169,6 +169,8 @@ class PenguinLifeWaterCardViewModel
                             },
                             onFailure = { error ->
                                 Timber.w(error, "喝水统计刷新失败")
+                                // 失败清旧快照：卡片以「—」呈现，不保留过期统计。
+                                waterRepository.resetOrdersSnapshot()
                                 refreshState.value =
                                     PenguinLifeWaterRefreshState(
                                         hasCompletedRefresh = true,

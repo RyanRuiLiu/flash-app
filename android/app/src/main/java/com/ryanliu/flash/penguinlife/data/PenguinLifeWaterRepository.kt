@@ -55,6 +55,11 @@ class PenguinLifeWaterRepository(
         ordersSnapshotState.value = null
     }
 
+    /** 重置订单快照（刷新失败时清旧数据，卡片以「—」呈现）。 */
+    fun resetOrdersSnapshot() {
+        ordersSnapshotState.value = null
+    }
+
     /**
      * 刷新近 7 天饮水订单明细。
      */
