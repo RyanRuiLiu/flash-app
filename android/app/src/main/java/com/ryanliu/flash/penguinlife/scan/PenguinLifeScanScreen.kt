@@ -29,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -57,11 +58,7 @@ internal fun PenguinLifeScanScreen(
     modifier: Modifier = Modifier,
     viewModel: PenguinLifeScanViewModel = hiltViewModel(),
 ) {
-    val permission =
-        rememberScanPermissionUi(
-            onPermissionResult = viewModel::onCameraPermissionResult,
-        )
-    val cameraPermission by viewModel.cameraPermission.collectAsStateWithLifecycle()
+    val permission = rememberScanPermissionUi()
     val liveTip by viewModel.liveTip.collectAsStateWithLifecycle()
     val pendingScanned by viewModel.pendingScanned.collectAsStateWithLifecycle()
     LaunchedEffect(pendingScanned) {
@@ -73,7 +70,7 @@ internal fun PenguinLifeScanScreen(
     }
     PenguinLifeScanScreenContent(
         onBack = onBack,
-        hasCameraPermission = cameraPermission,
+        hasCameraPermission = permission.granted.value,
         cameraPermissionNeedsSettings = permission.needsSettings.value,
         liveTipMessage = liveTip,
         onBarcodeRawValue = viewModel::onBarcodeRawValue,
@@ -83,42 +80,51 @@ internal fun PenguinLifeScanScreen(
     )
 }
 
-/** 相机权限引导态：ON_RESUME 刷新、进页自动申请一次、拒绝后转系统设置。 */
+/** 相机权限引导态：授权态组合期同步初始化（首帧即正确，无提示闪现）。 */
 internal class PenguinLifeScanPermissionUi(
+    val granted: State<Boolean>,
     val needsSettings: State<Boolean>,
     val requestPermission: () -> Unit,
     val openAppSettings: () -> Unit,
 )
 
 @Composable
-private fun rememberScanPermissionUi(
-    onPermissionResult: (Boolean) -> Unit,
-): PenguinLifeScanPermissionUi {
+private fun rememberScanPermissionUi(): PenguinLifeScanPermissionUi {
     val context = LocalContext.current
     val activity = LocalActivity.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    // 组合期同步首查：已授权时首帧即挂相机（杜绝「先见权限提示、后见画面」的闪现）。
+    val granted =
+        remember {
+            mutableStateOf(
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.CAMERA,
+                ) == PackageManager.PERMISSION_GRANTED,
+            )
+        }
     var needsSettings = rememberSaveable { mutableStateOf(false) }
     var hasAutoRequested by rememberSaveable { mutableStateOf(false) }
 
     fun refresh(): Boolean {
-        val granted =
+        val check =
             ContextCompat.checkSelfPermission(
                 context,
                 Manifest.permission.CAMERA,
             ) == PackageManager.PERMISSION_GRANTED
-        onPermissionResult(granted)
-        if (granted) {
+        granted.value = check
+        if (check) {
             needsSettings.value = false
         }
-        return granted
+        return check
     }
 
     val permissionLauncher =
         rememberLauncherForActivityResult(
             contract = ActivityResultContracts.RequestPermission(),
-        ) { granted ->
-            onPermissionResult(granted)
-            if (granted) {
+        ) { check ->
+            granted.value = check
+            if (check) {
                 needsSettings.value = false
             } else {
                 // 系统不再展示对话框时（多次拒绝 / 不再询问），只能去设置页。
@@ -142,13 +148,13 @@ private fun rememberScanPermissionUi(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     LaunchedEffect(Unit) {
-        val granted = refresh()
-        if (!granted && !needsSettings.value && !hasAutoRequested) {
+        if (!granted.value && !needsSettings.value && !hasAutoRequested) {
             hasAutoRequested = true
             permissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
     return PenguinLifeScanPermissionUi(
+        granted = granted,
         needsSettings = needsSettings,
         requestPermission = { permissionLauncher.launch(Manifest.permission.CAMERA) },
         openAppSettings = {

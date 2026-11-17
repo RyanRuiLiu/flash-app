@@ -6,6 +6,7 @@ import com.ryanliu.flash.penguinlife.PenguinLifeDispenseController
 import com.ryanliu.flash.penguinlife.data.PenguinLifeDevice
 import com.ryanliu.flash.penguinlife.data.PenguinLifeDevicePreferences
 import com.ryanliu.flash.penguinlife.data.PenguinLifeDeviceRepository
+import com.ryanliu.flash.penguinlife.data.PenguinLifeDevices
 import com.ryanliu.flash.penguinlife.data.UNSUPPORTED_DEVICE_TYPE
 import com.ryanliu.flash.penguinlife.data.penguinLifeUserMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -28,7 +29,6 @@ internal class PenguinLifeScanViewModel
         private val controller: PenguinLifeDispenseController,
         preferences: PenguinLifeDevicePreferences,
     ) : ViewModel() {
-        private val hasCameraPermission = MutableStateFlow(false)
         private val liveTipMessage = MutableStateFlow<String?>(null)
         private var liveTipClearJob: Job? = null
         private var lastAcceptedValue: String? = null
@@ -39,9 +39,6 @@ internal class PenguinLifeScanViewModel
 
         /** 成功放行事件（返回主页一次消费）。 */
         private val _pendingScanned = MutableStateFlow(false)
-
-        /** 相机权限态（取景区据此切换预览与授权引导）。 */
-        val cameraPermission: StateFlow<Boolean> = hasCameraPermission.asStateFlow()
 
         /** 取景区瞬时提示（2.5 秒自动消退）。 */
         val liveTip: StateFlow<String?> = liveTipMessage.asStateFlow()
@@ -56,10 +53,6 @@ internal class PenguinLifeScanViewModel
                 started = SharingStarted.Eagerly,
                 initialValue = false,
             )
-
-        fun onCameraPermissionResult(granted: Boolean) {
-            hasCameraPermission.value = granted
-        }
 
         /** 成功放行事件已消费（返回主页后复位）。 */
         fun onScannedConsumed() {
@@ -110,16 +103,23 @@ internal class PenguinLifeScanViewModel
                             showLiveTip(UNSUPPORTED_DEVICE_TYPE)
                             return@fold
                         }
+                        // 预设设备直接自动点击其原有格（扫一扫格保持入口位）；
+                        // 非预设机才登记槽位，第一格切换为该设备相位。
+                        val preset =
+                            PenguinLifeDevices.ALL.firstOrNull { it.goodsId == scanV2.goodsId }
                         val device =
-                            PenguinLifeDevice(
-                                goodsId = scanV2.goodsId,
-                                name =
-                                    scanV2.categoryName
-                                        ?.trim()
-                                        ?.takeIf { it.isNotEmpty() }
-                                        ?: DEVICE_NAME_FALLBACK,
-                            )
-                        controller.registerScannedDevice(device)
+                            preset
+                                ?: PenguinLifeDevice(
+                                    goodsId = scanV2.goodsId,
+                                    name =
+                                        scanV2.categoryName
+                                            ?.trim()
+                                            ?.takeIf { it.isNotEmpty() }
+                                            ?: DEVICE_NAME_FALLBACK,
+                                )
+                        if (preset == null) {
+                            controller.registerScannedDevice(device)
+                        }
                         controller.start(
                             device = device,
                             usePointsDiscount = usePointsDiscount.value,
