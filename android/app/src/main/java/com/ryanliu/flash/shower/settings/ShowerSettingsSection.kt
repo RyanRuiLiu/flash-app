@@ -1,6 +1,8 @@
 package com.ryanliu.flash.shower.settings
 
 import android.content.ClipData
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -24,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -169,7 +172,7 @@ private fun ShowerApiKeyField(
     )
 }
 
-/** 账密行组：长按拖拽排序编排（拖动行浮起跟手，跨过邻行中线即时换位）。 */
+/** 账密行组：长按拖拽排序编排（拖动行浮起跟手，换位时邻行平滑让位）。 */
 @Composable
 private fun ShowerPairRows(
     pairs: List<ShowerPairInput>,
@@ -181,28 +184,54 @@ private fun ShowerPairRows(
     var rowHeightPx by remember { mutableStateOf(0f) }
     val haptics = LocalHapticFeedback.current
     val currentPairs by rememberUpdatedState(pairs)
+
+    /** 换位让位动画：新槽位行从旧槽位位移弹回零（标准 spring）。 */
+    val displacement = remember { mutableStateMapOf<Int, Animatable<Float, AnimationVector1D>>() }
+    val scope = rememberCoroutineScope()
+
+    fun shiftNeighbors(
+        from: Int,
+        to: Int,
+    ) {
+        // 被让位行旧视觉位置 = 新槽位 ± 一行高：从该位移弹回零。
+        val step = if (from < to) rowHeightPx else -rowHeightPx
+        val range = if (from < to) (from + 1)..to else to until from
+        for (i in range) {
+            val anim = displacement.getOrPut(i) { Animatable(step) }
+            scope.launch {
+                anim.snapTo(step)
+                anim.animateTo(0f)
+                if (anim.value == 0f) {
+                    displacement.remove(i)
+                }
+            }
+        }
+    }
+
     pairs.forEachIndexed { index, pair ->
         ShowerPairRow(
             index = index,
             pair = pair,
             isDragging = draggingIndex == index,
             dragOffsetY = if (draggingIndex == index) dragOffsetY else 0f,
+            displacementY = displacement[index]?.value ?: 0f,
             onDragStart = {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 draggingIndex = index
                 dragOffsetY = 0f
             },
             onDrag = { dragAmount ->
-                val from = draggingIndex ?: return@ShowerPairRow
-                dragOffsetY += dragAmount
-                if (rowHeightPx <= 0f) {
+                val from = draggingIndex
+                if (from == null || rowHeightPx <= 0f) {
                     return@ShowerPairRow
                 }
-                // 拖动越过一个整行高度换位一次（邻行中线对齐），不提前触发。
+                dragOffsetY += dragAmount
+                // 拖过一整行高度换位一次；换位时邻行平滑让位。
                 val steps = (dragOffsetY / rowHeightPx).toInt()
                 if (steps != 0) {
                     val target = (from + steps).coerceIn(0, currentPairs.lastIndex)
                     if (target != from) {
+                        shiftNeighbors(from, target)
                         onReorder(from, target)
                         draggingIndex = target
                         dragOffsetY -= steps * rowHeightPx
@@ -226,6 +255,7 @@ private fun ShowerPairRow(
     pair: ShowerPairInput,
     isDragging: Boolean,
     dragOffsetY: Float,
+    displacementY: Float,
     onDragStart: () -> Unit,
     onDrag: (Float) -> Unit,
     onDragEnd: () -> Unit,
@@ -239,7 +269,12 @@ private fun ShowerPairRow(
                 .onSizeChanged { size -> onRowMeasured(size.height.toFloat()) }
                 .zIndex(if (isDragging) 1f else 0f)
                 .graphicsLayer {
-                    translationY = if (isDragging) dragOffsetY else 0f
+                    translationY =
+                        if (isDragging) {
+                            dragOffsetY
+                        } else {
+                            displacementY
+                        }
                     shadowElevation = if (isDragging) 8.dp.toPx() else 0f
                 }.background(
                     color =
