@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -27,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,7 +40,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -48,14 +49,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.ryanliu.flash.R
 import com.ryanliu.flash.ui.component.FlashToastEffect
 import com.ryanliu.flash.ui.theme.Tokens
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 /** 密码输入框相对学号输入框的宽度权重（6 位密码窄于 11 位学号）。 */
-private const val PASSWORD_FIELD_WEIGHT = 0.6f
+private const val PASSWORD_FIELD_WEIGHT = 0.8f
 
 /**
  * 浴室状态设置分区：API Key 登录（已登录一行 + 退出登录，输入内容保留）+ 账密组（可增删），
@@ -171,7 +171,7 @@ private fun ShowerApiKeyField(
     )
 }
 
-/** 账密行组：长按拖拽排序编排（拖动行浮起跟手，松手按落位重排）。 */
+/** 账密行组：长按拖拽排序编排（拖动行浮起跟手，跨过邻行中线即时换位）。 */
 @Composable
 private fun ShowerPairRows(
     pairs: List<ShowerPairInput>,
@@ -182,6 +182,7 @@ private fun ShowerPairRows(
     var dragOffsetY by remember { mutableStateOf(0f) }
     var rowHeightPx by remember { mutableStateOf(0f) }
     val haptics = LocalHapticFeedback.current
+    val currentPairs by rememberUpdatedState(pairs)
     pairs.forEachIndexed { index, pair ->
         ShowerPairRow(
             index = index,
@@ -194,16 +195,23 @@ private fun ShowerPairRows(
                 dragOffsetY = 0f
             },
             onDrag = { dragAmount ->
+                val from = draggingIndex ?: return@ShowerPairRow
                 dragOffsetY += dragAmount
+                if (rowHeightPx <= 0f) {
+                    return@ShowerPairRow
+                }
+                // 跨过邻行中线即时换位：松手时顺序已就位，无落位跳变。
+                val steps = (dragOffsetY / rowHeightPx).roundToInt()
+                if (steps != 0) {
+                    val target = (from + steps).coerceIn(0, currentPairs.lastIndex)
+                    if (target != from) {
+                        onReorder(from, target)
+                        draggingIndex = target
+                        dragOffsetY -= steps * rowHeightPx
+                    }
+                }
             },
             onDragEnd = {
-                val from = draggingIndex
-                if (from != null && rowHeightPx > 0f) {
-                    val target =
-                        (from + (dragOffsetY / rowHeightPx).roundToInt())
-                            .coerceIn(0, pairs.lastIndex)
-                    onReorder(from, target)
-                }
                 draggingIndex = null
                 dragOffsetY = 0f
             },
@@ -238,11 +246,10 @@ private fun ShowerPairRow(
                 }.background(
                     color =
                         if (isDragging) {
-                            MaterialTheme.colorScheme.surfaceContainerHighest
+                            MaterialTheme.colorScheme.surface
                         } else {
                             Color.Transparent
                         },
-                    shape = MaterialTheme.shapes.small,
                 ).padding(horizontal = Tokens.SpacingLarge, vertical = Tokens.SpacingXSmall),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Tokens.SpacingXSmall),
@@ -313,7 +320,7 @@ private fun ShowerPairDragHandle(
                 ).semantics { contentDescription = "长按拖动调整顺序" },
     ) {
         Icon(
-            painter = painterResource(R.drawable.ic_device_drag_handle),
+            imageVector = Icons.Filled.Menu,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
