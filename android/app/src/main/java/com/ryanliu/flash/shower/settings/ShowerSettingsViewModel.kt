@@ -61,6 +61,12 @@ sealed interface ShowerSettingsAction {
         val index: Int,
     ) : ShowerSettingsAction
 
+    /** 长按拖拽落位：把 from 行移动到 to 行（列表顺序即分配优先级）。 */
+    data class ReorderPair(
+        val from: Int,
+        val to: Int,
+    ) : ShowerSettingsAction
+
     data object SaveCredentials : ShowerSettingsAction
 
     data object Login : ShowerSettingsAction
@@ -143,6 +149,10 @@ class ShowerSettingsViewModel
                     draft.update { current ->
                         current.copy(pairInputs = current.pairInputs.removeAt(action.index))
                     }
+                }
+
+                is ShowerSettingsAction.ReorderPair -> {
+                    draft.update { current -> current.withMoved(action.from, action.to) }
                 }
 
                 ShowerSettingsAction.SaveCredentials -> {
@@ -272,6 +282,22 @@ private data class ShowerDraft(
                     }
                 },
         )
+
+    /** 行移动：from 移出到 to（越界或原位返回原值）。 */
+    fun withMoved(
+        from: Int,
+        to: Int,
+    ): ShowerDraft {
+        if (from !in pairInputs.indices || to !in pairInputs.indices || from == to) {
+            return this
+        }
+        return copy(
+            pairInputs =
+                pairInputs.toMutableList().apply {
+                    add(to, removeAt(from))
+                },
+        )
+    }
 
     companion object {
         fun from(credentials: ShowerCredentials): ShowerDraft =

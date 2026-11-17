@@ -2,6 +2,7 @@ package com.ryanliu.flash.shower.settings
 
 import android.content.ClipData
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,20 +23,31 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ryanliu.flash.ui.component.FlashToastEffect
 import com.ryanliu.flash.ui.theme.Tokens
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 /**
@@ -72,13 +84,14 @@ fun ShowerSettingsSection(
                 onAction = viewModel::onAction,
             )
         }
-        uiState.pairInputs.forEachIndexed { index, pair ->
-            ShowerPairRow(
-                index = index,
-                pair = pair,
-                onAction = viewModel::onAction,
-            )
-        }
+        // 长按拖拽排序：拖动行浮起跟手，松手按落位重排（列表顺序即分配优先级）。
+        ShowerPairRows(
+            pairs = uiState.pairInputs,
+            onReorder = { from, to ->
+                viewModel.onAction(ShowerSettingsAction.ReorderPair(from, to))
+            },
+            onAction = viewModel::onAction,
+        )
         ShowerPairActionsRow(
             uiState = uiState,
             onAction = viewModel::onAction,
@@ -151,17 +164,77 @@ private fun ShowerApiKeyField(
     )
 }
 
+/** 账密行组：长按拖拽排序编排（拖动行浮起跟手，松手按落位重排）。 */
+@Composable
+private fun ShowerPairRows(
+    pairs: List<ShowerPairInput>,
+    onReorder: (Int, Int) -> Unit,
+    onAction: (ShowerSettingsAction) -> Unit,
+) {
+    var draggingIndex by remember { mutableStateOf<Int?>(null) }
+    var dragOffsetY by remember { mutableStateOf(0f) }
+    var rowHeightPx by remember { mutableStateOf(0f) }
+    val haptics = LocalHapticFeedback.current
+    pairs.forEachIndexed { index, pair ->
+        ShowerPairRow(
+            index = index,
+            pair = pair,
+            isDragging = draggingIndex == index,
+            dragOffsetY = if (draggingIndex == index) dragOffsetY else 0f,
+            onDragStart = {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                draggingIndex = index
+                dragOffsetY = 0f
+            },
+            onDrag = { dragAmount ->
+                dragOffsetY += dragAmount
+            },
+            onDragEnd = {
+                val from = draggingIndex
+                if (from != null && rowHeightPx > 0f) {
+                    val target =
+                        (from + (dragOffsetY / rowHeightPx).roundToInt())
+                            .coerceIn(0, pairs.lastIndex)
+                    onReorder(from, target)
+                }
+                draggingIndex = null
+                dragOffsetY = 0f
+            },
+            onRowMeasured = { rowHeightPx = it },
+            onAction = onAction,
+        )
+    }
+}
+
+/** 账密行：学号 + 密码 + 删除；行内长按进入拖拽排序。 */
 @Composable
 private fun ShowerPairRow(
     index: Int,
     pair: ShowerPairInput,
+    isDragging: Boolean,
+    dragOffsetY: Float,
+    onDragStart: () -> Unit,
+    onDrag: (Float) -> Unit,
+    onDragEnd: () -> Unit,
+    onRowMeasured: (Float) -> Unit,
     onAction: (ShowerSettingsAction) -> Unit,
 ) {
     Row(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = Tokens.SpacingLarge, vertical = Tokens.SpacingXSmall),
+                .onSizeChanged { size -> onRowMeasured(size.height.toFloat()) }
+                .zIndex(if (isDragging) 1f else 0f)
+                .graphicsLayer {
+                    if (isDragging) {
+                        translationY = dragOffsetY
+                        shadowElevation = 8.dp.toPx()
+                    }
+                }.showerPairDragGesture(
+                    onDragStart = onDragStart,
+                    onDrag = onDrag,
+                    onDragEnd = onDragEnd,
+                ).padding(horizontal = Tokens.SpacingLarge, vertical = Tokens.SpacingXSmall),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Tokens.SpacingXSmall),
     ) {
@@ -230,3 +303,21 @@ private fun ShowerPairActionsRow(
         }
     }
 }
+
+/** 长按拖拽手势：androidx 官方 after-long-press 探测，拖动量以 Y 轴回调。 */
+private fun Modifier.showerPairDragGesture(
+    onDragStart: () -> Unit,
+    onDrag: (Float) -> Unit,
+    onDragEnd: () -> Unit,
+): Modifier =
+    pointerInput(Unit) {
+        detectDragGesturesAfterLongPress(
+            onDragStart = { onDragStart() },
+            onDrag = { change, dragAmount ->
+                change.consume()
+                onDrag(dragAmount.y)
+            },
+            onDragEnd = { onDragEnd() },
+            onDragCancel = { onDragEnd() },
+        )
+    }
