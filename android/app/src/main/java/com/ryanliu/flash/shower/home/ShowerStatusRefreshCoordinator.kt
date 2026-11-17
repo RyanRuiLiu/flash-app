@@ -80,10 +80,8 @@ class ShowerStatusRefreshCoordinator
                 val result = repository.awaitLiveBootstrap(snapshotWaiter)
                 result.exceptionOrNull()?.let { error ->
                     Timber.w(error, "浴室会话引导失败")
-                    repository.applyLiveRefreshOutcome(
-                        result = result,
-                        errorMessage = showerFailureMessage(error),
-                    )
+                    // 失败信息由状态槽承载（加载失败文案），不再走 Toast 通道。
+                    repository.applyLiveRefreshOutcome(result = result)
                 }
                 result
             } finally {

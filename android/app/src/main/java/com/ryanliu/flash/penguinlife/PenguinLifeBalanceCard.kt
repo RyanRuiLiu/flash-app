@@ -25,7 +25,6 @@ fun PenguinLifeBalanceCard(
     viewModel: PenguinLifeBalanceCardViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    FlashToastEffect(messages = viewModel.messages)
 
     FlashElevatedCard(modifier = modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(Tokens.SpacingLarge)) {

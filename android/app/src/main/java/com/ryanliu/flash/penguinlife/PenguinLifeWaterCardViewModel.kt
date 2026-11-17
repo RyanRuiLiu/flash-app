@@ -2,6 +2,7 @@ package com.ryanliu.flash.penguinlife
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ryanliu.flash.core.network.NetworkWatcher
 import com.ryanliu.flash.penguinlife.data.PenguinLifeDevice
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterFilterDevices
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterFilterStore
@@ -9,19 +10,15 @@ import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterHomeStats
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterRepository
 import com.ryanliu.flash.penguinlife.data.aggregateWaterStats
 import com.ryanliu.flash.penguinlife.data.nextWaterFilterGoodsId
-import com.ryanliu.flash.penguinlife.data.penguinLifeUserMessage
 import com.ryanliu.flash.penguinlife.session.PenguinLifeLocalSessionStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.io.IOException
 import javax.inject.Inject
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
@@ -48,7 +45,8 @@ data class PenguinLifeWaterCardUiState(
 )
 
 /**
- * 喝水记录卡：进入首页刷新一次（登录态）；筛选切换只在本地重算，不重新请求。
+ * 喝水记录卡：进入首页刷新一次（登录态）；筛选切换只在本地重算，不重新请求；
+ * 网络未就绪时静默等待后自动发起。
  */
 @HiltViewModel
 class PenguinLifeWaterCardViewModel
@@ -57,18 +55,11 @@ class PenguinLifeWaterCardViewModel
         private val waterRepository: PenguinLifeWaterRepository,
         private val localSessionStore: PenguinLifeLocalSessionStore,
         private val filterStore: PenguinLifeWaterFilterStore,
+        private val networkWatcher: NetworkWatcher,
     ) : ViewModel() {
         private val filterGoodsId = MutableStateFlow<String?>(null)
         private val refreshState = MutableStateFlow(PenguinLifeWaterRefreshState())
         private var refreshJob: Job? = null
-        private val _messages = MutableSharedFlow<String>(extraBufferCapacity = MESSAGE_BUFFER)
-
-        /** 一次性用户消息（Toast 通道，不回放）。 */
-        val messages: SharedFlow<String> = _messages.asSharedFlow()
-
-        private fun showMessage(message: String) {
-            _messages.tryEmit(message)
-        }
 
         /** 筛选循环设备清单（开发期配置；不含 28-2左）。 */
         private val filterDevices: List<PenguinLifeDevice> = PenguinLifeWaterFilterDevices.ALL
@@ -160,6 +151,8 @@ class PenguinLifeWaterCardViewModel
             }
             refreshJob =
                 viewModelScope.launch {
+                    // WiFi→蜂窝切换窗口期静默等待网络就绪，恢复后自动发起（无感补载）。
+                    networkWatcher.awaitValidated(NETWORK_GATE_TIMEOUT_MS)
                     refreshState.value = PenguinLifeWaterRefreshState(isLoading = true)
                     waterRepository
                         .refreshWaterOrders()
@@ -170,7 +163,6 @@ class PenguinLifeWaterCardViewModel
                             },
                             onFailure = { error ->
                                 Timber.w(error, "喝水统计刷新失败")
-                                showMessage(error.penguinLifeUserMessage())
                                 refreshState.value =
                                     PenguinLifeWaterRefreshState(
                                         hasCompletedRefresh = true,
@@ -188,6 +180,6 @@ class PenguinLifeWaterCardViewModel
                 ?: FILTER_ALL_LABEL
 
         private companion object {
-            const val MESSAGE_BUFFER = 8
+            const val NETWORK_GATE_TIMEOUT_MS = 15_000L
         }
     }

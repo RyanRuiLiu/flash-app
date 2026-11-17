@@ -23,7 +23,6 @@ import com.ryanliu.flash.penguinlife.data.formatWaterAmountYuan
 import com.ryanliu.flash.penguinlife.data.formatWaterVolumeLiter
 import com.ryanliu.flash.ui.component.FlashElevatedCard
 import com.ryanliu.flash.ui.component.FlashMetricColumn
-import com.ryanliu.flash.ui.component.FlashToastEffect
 import com.ryanliu.flash.ui.theme.Tokens
 
 private const val CYCLE_FILTER_CLICK_LABEL = "切换统计设备"
@@ -41,7 +40,6 @@ fun PenguinLifeWaterCard(
     viewModel: PenguinLifeWaterCardViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    FlashToastEffect(messages = viewModel.messages)
 
     FlashElevatedCard(modifier = modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(Tokens.SpacingLarge)) {

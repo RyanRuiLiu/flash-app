@@ -292,7 +292,6 @@ class ShowerLiveDataSource
                     Result.failure(
                         java.io.IOException(ShowerApiConfig.NETWORK_FAILURE_MESSAGE),
                     ),
-                errorMessage = null,
             )
         }
 
@@ -358,7 +357,6 @@ class ShowerLiveDataSource
                     failWaiters(timeout)
                     stateStore.applyLiveRefreshOutcome(
                         result = Result.failure(timeout),
-                        errorMessage = null,
                     )
                     clearHungSocketRef()
                     bumpBackoffAndScheduleSilentReconnect()
@@ -382,7 +380,6 @@ class ShowerLiveDataSource
             hasCompletedLiveRefresh = true
             stateStore.applyLiveRefreshOutcome(
                 result = Result.success(Unit),
-                errorMessage = null,
             )
             publishState(isSocketConnected = true)
             snapshotWaiters.getAndSet(null)?.complete(Result.success(Unit))

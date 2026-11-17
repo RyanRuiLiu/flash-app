@@ -1,7 +1,6 @@
 package com.ryanliu.flash.shower.data
 
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /** 命令成功且服务端未提供文案时的用户提示。 */
@@ -35,8 +34,6 @@ interface ShowerRepository {
     val liveRefreshFailed: StateFlow<Boolean>
 
     /** bootstrap 失败的一次性用户文案流（Toast 通道，不回放）。 */
-    val liveRefreshErrors: SharedFlow<String>
-
     suspend fun saveCredentials(credentials: ShowerCredentials)
 
     /** 喷头分配（HTTP 命令，账密随请求体）；成功携带归一后的服务端提示文案（空串表示无文案）。 */
@@ -74,8 +71,5 @@ interface ShowerRepository {
 
     fun setLiveRefreshInFlight(inFlight: Boolean)
 
-    fun applyLiveRefreshOutcome(
-        result: Result<Unit>,
-        errorMessage: String? = null,
-    )
+    fun applyLiveRefreshOutcome(result: Result<Unit>)
 }

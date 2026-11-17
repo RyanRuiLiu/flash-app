@@ -83,7 +83,6 @@ fun ShowerStatusCard(
         viewModel.refresh()
     }
 
-    FlashToastEffect(repository.liveRefreshErrors)
     FlashToastEffect(viewModel.messageBus.asFlow())
 
     FlashElevatedCard(modifier = modifier.fillMaxWidth()) {

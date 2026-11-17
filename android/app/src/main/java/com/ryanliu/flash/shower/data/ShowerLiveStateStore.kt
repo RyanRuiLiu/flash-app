@@ -2,9 +2,7 @@ package com.ryanliu.flash.shower.data
 
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -22,7 +20,6 @@ class ShowerLiveStateStore
         private val clockSkewSecondsState = MutableStateFlow(0.0)
         private val hasCompletedLiveRefreshState = MutableStateFlow(false)
         private val liveRefreshFailedState = MutableStateFlow(false)
-        private val liveRefreshErrorsFlow = MutableSharedFlow<String>(extraBufferCapacity = 1)
 
         val isSocketConnected: StateFlow<Boolean> = isSocketConnectedState.asStateFlow()
 
@@ -35,8 +32,6 @@ class ShowerLiveStateStore
         val hasCompletedLiveRefresh: StateFlow<Boolean> = hasCompletedLiveRefreshState.asStateFlow()
 
         val liveRefreshFailed: StateFlow<Boolean> = liveRefreshFailedState.asStateFlow()
-
-        val liveRefreshErrors: SharedFlow<String> = liveRefreshErrorsFlow
 
         /** WSS 传输状态整体发布（连接/在线/喷头/钟偏/首屏）。 */
         fun publishLiveState(
@@ -53,18 +48,8 @@ class ShowerLiveStateStore
             hasCompletedLiveRefreshState.value = hasCompletedLiveRefresh
         }
 
-        /** 引导刷新结果落地：成功清失败标志；失败置标志并发射一次性用户文案。 */
-        fun applyLiveRefreshOutcome(
-            result: Result<Unit>,
-            errorMessage: String?,
-        ) {
-            if (result.isSuccess) {
-                liveRefreshFailedState.value = false
-            } else {
-                liveRefreshFailedState.value = true
-                if (!errorMessage.isNullOrBlank()) {
-                    liveRefreshErrorsFlow.tryEmit(errorMessage.trim())
-                }
-            }
+        /** 引导刷新结果落地：失败置标志（由状态槽呈现），不再走 Toast 通道。 */
+        fun applyLiveRefreshOutcome(result: Result<Unit>) {
+            liveRefreshFailedState.value = result.isFailure
         }
     }

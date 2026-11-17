@@ -51,8 +51,6 @@ class ShowerRepositoryImpl
 
         override val liveRefreshFailed: StateFlow<Boolean> = liveStateStore.liveRefreshFailed
 
-        override val liveRefreshErrors: SharedFlow<String> = liveStateStore.liveRefreshErrors
-
         override val isLiveRefreshInFlight: StateFlow<Boolean> =
             isLiveRefreshInFlightState.asStateFlow()
 
@@ -129,11 +127,8 @@ class ShowerRepositoryImpl
             isLiveRefreshInFlightState.value = inFlight
         }
 
-        override fun applyLiveRefreshOutcome(
-            result: Result<Unit>,
-            errorMessage: String?,
-        ) {
-            liveStateStore.applyLiveRefreshOutcome(result = result, errorMessage = errorMessage)
+        override fun applyLiveRefreshOutcome(result: Result<Unit>) {
+            liveStateStore.applyLiveRefreshOutcome(result = result)
         }
 
         /** 命令结果只认 `status=ok`；失败抛出服务端终态文案供 Toast。 */

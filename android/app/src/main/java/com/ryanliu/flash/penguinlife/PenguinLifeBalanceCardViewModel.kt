@@ -2,18 +2,15 @@ package com.ryanliu.flash.penguinlife
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ryanliu.flash.core.network.NetworkWatcher
 import com.ryanliu.flash.penguinlife.data.PenguinLifeBalanceRepository
 import com.ryanliu.flash.penguinlife.data.PenguinLifeBalanceSnapshot
-import com.ryanliu.flash.penguinlife.data.penguinLifeUserMessage
 import com.ryanliu.flash.penguinlife.session.PenguinLifeLocalSessionStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import timber.log.Timber
@@ -28,7 +25,7 @@ data class PenguinLifeBalanceCardUiState(
 )
 
 /**
- * 账户余额卡片：进入首页刷新一次（登录态）；网络仅由该刷新触发。
+ * 账户余额卡片：进入首页刷新一次（登录态）；网络未就绪时静默等待后自动发起。
  */
 @HiltViewModel
 class PenguinLifeBalanceCardViewModel
@@ -36,19 +33,11 @@ class PenguinLifeBalanceCardViewModel
     constructor(
         private val balanceRepository: PenguinLifeBalanceRepository,
         private val localSessionStore: PenguinLifeLocalSessionStore,
+        private val networkWatcher: NetworkWatcher,
     ) : ViewModel() {
         private val _uiState = MutableStateFlow(PenguinLifeBalanceCardUiState())
         private var refreshJob: Job? = null
         val uiState: StateFlow<PenguinLifeBalanceCardUiState> = _uiState.asStateFlow()
-
-        private val _messages = MutableSharedFlow<String>(extraBufferCapacity = MESSAGE_BUFFER)
-
-        /** 一次性用户消息（Toast 通道，不回放）。 */
-        val messages: SharedFlow<String> = _messages.asSharedFlow()
-
-        private fun showMessage(message: String) {
-            _messages.tryEmit(message)
-        }
 
         init {
             viewModelScope.launch {
@@ -82,6 +71,8 @@ class PenguinLifeBalanceCardViewModel
             }
             refreshJob =
                 viewModelScope.launch {
+                    // WiFi→蜂窝切换窗口期静默等待网络就绪，恢复后自动发起（无感补载）。
+                    networkWatcher.awaitValidated(NETWORK_GATE_TIMEOUT_MS)
                     _uiState.value = _uiState.value.copy(isLoading = true, refreshFailed = false)
                     balanceRepository
                         .fetchBalance()
@@ -91,11 +82,7 @@ class PenguinLifeBalanceCardViewModel
                             },
                             onFailure = { error ->
                                 Timber.w(error, "余额刷新失败")
-                                showMessage(error.penguinLifeUserMessage())
-                                _uiState.value =
-                                    _uiState.value.copy(
-                                        refreshFailed = true,
-                                    )
+                                _uiState.value = _uiState.value.copy(refreshFailed = true)
                             },
                         )
                     _uiState.value =
@@ -104,6 +91,6 @@ class PenguinLifeBalanceCardViewModel
         }
 
         private companion object {
-            const val MESSAGE_BUFFER = 8
+            const val NETWORK_GATE_TIMEOUT_MS = 15_000L
         }
     }
