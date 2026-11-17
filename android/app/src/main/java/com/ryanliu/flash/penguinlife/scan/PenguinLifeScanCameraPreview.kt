@@ -9,11 +9,14 @@ import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,8 +46,10 @@ import com.ryanliu.flash.ui.theme.Tokens
  * - 捏合缩放 / 点按对焦：CameraController 默认能力（显式开启）。
  * - 手电筒：`enableTorch` + `torchState`（官方 API）。
  * - ML Kit ZoomSuggestion：辅助自动拉近，上限跟随相机 `maxZoomRatio`。
+ * - 首帧前取景区显示启动转圈（`previewStreamState` IDLE → STREAMING）。
  *
- * 仅在组合进入树时绑定；离开组合时解绑并关灯。
+ * 解码器与控制器跨页面保留（[PenguinLifeScanCameraHolder]）；相机硬件仅在
+ * 本页生命周期内绑定，离开即解绑并关灯（隐私不常驻）。
  */
 @Composable
 internal fun PenguinLifeScanCameraPreview(
@@ -53,6 +58,7 @@ internal fun PenguinLifeScanCameraPreview(
 ) {
     var torchOn by remember { mutableStateOf(false) }
     var hasFlashUnit by remember { mutableStateOf(false) }
+    var streaming by remember { mutableStateOf(false) }
     val cameraController = rememberScanCameraController()
     val barcodeScanner = rememberScanBarcodeScanner(cameraController)
 
@@ -68,8 +74,18 @@ internal fun PenguinLifeScanCameraPreview(
     Box(modifier = modifier) {
         ScanPreviewView(
             cameraController = cameraController,
+            onStreamStateChanged = { streaming = it },
             modifier = Modifier.fillMaxSize(),
         )
+        if (!streaming) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(Tokens.QuickCellIconSize),
+                    strokeWidth = Tokens.QuickCellProgressStroke,
+                    color = Color.White,
+                )
+            }
+        }
         if (hasFlashUnit) {
             ScanTorchButton(
                 torchOn = torchOn,
@@ -134,79 +150,66 @@ private fun PenguinLifeScanCameraBinding(
             cameraController.torchState.removeObserver(torchObserver)
             cameraController.clearImageAnalysisAnalyzer()
             cameraController.unbind()
-            barcodeScanner.close()
         }
     }
 }
 
-/** 相机控制器：仅图像分析用例，捏合缩放与点按对焦显式开启。 */
+/** 相机控制器（跨页保留）：仅图像分析用例，捏合缩放与点按对焦显式开启。 */
 @Composable
 private fun rememberScanCameraController(): LifecycleCameraController {
     val context = LocalContext.current
-    return remember(context) {
-        LifecycleCameraController(context).apply {
-            setEnabledUseCases(LifecycleCameraController.IMAGE_ANALYSIS)
-            imageAnalysisBackpressureStrategy = ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST
-            isPinchToZoomEnabled = true
-            isTapToFocusEnabled = true
-        }
-    }
+    return remember(context) { PenguinLifeScanCameraHolder.controller(context) }
 }
 
-/** QR 专用解码器：启用全部潜在码（供 ZoomSuggestion 自动拉近）。 */
+/** QR 解码器（跨页保留）。 */
 @Composable
 private fun rememberScanBarcodeScanner(
     cameraController: LifecycleCameraController,
 ): BarcodeScanner =
-    remember(cameraController) {
-        val zoomCallback =
-            ZoomSuggestionOptions.ZoomCallback { zoomRatio ->
-                val maxZoom =
-                    cameraController.zoomState.value?.maxZoomRatio
-                        ?: FALLBACK_MAX_ZOOM_RATIO
-                cameraController.setZoomRatio(zoomRatio.coerceIn(1f, maxZoom))
-                true
-            }
-        BarcodeScanning.getClient(
-            BarcodeScannerOptions
-                .Builder()
-                .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
-                .enableAllPotentialBarcodes()
-                .setZoomSuggestionOptions(
-                    ZoomSuggestionOptions
-                        .Builder(zoomCallback)
-                        .setMaxSupportedZoomRatio(FALLBACK_MAX_ZOOM_RATIO)
-                        .build(),
-                ).build(),
-        )
-    }
+    remember(cameraController) { PenguinLifeScanCameraHolder.scanner(cameraController) }
 
-/** [PreviewView] 绑定控制器：FILL_CENTER + COMPATIBLE（TextureView，官方建议用于叠层）。 */
+/** [PreviewView] 绑定控制器并观察首帧状态：FILL_CENTER + COMPATIBLE（TextureView，官方建议用于叠层）。 */
 @Composable
 private fun ScanPreviewView(
     cameraController: LifecycleCameraController,
+    onStreamStateChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val previewView = remember { mutableStateOf<PreviewView?>(null) }
     AndroidView(
         modifier = modifier,
         factory = { viewContext ->
-            PreviewView(viewContext).apply {
-                layoutParams =
-                    ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                    )
-                scaleType = PreviewView.ScaleType.FILL_CENTER
-                implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-                controller = cameraController
-            }
+            PreviewView(viewContext)
+                .apply {
+                    layoutParams =
+                        ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                        )
+                    scaleType = PreviewView.ScaleType.FILL_CENTER
+                    implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                    controller = cameraController
+                }.also { view -> previewView.value = view }
         },
-        update = { previewView ->
-            previewView.scaleType = PreviewView.ScaleType.FILL_CENTER
-            previewView.implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-            previewView.controller = cameraController
+        update = { view ->
+            view.scaleType = PreviewView.ScaleType.FILL_CENTER
+            view.implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+            view.controller = cameraController
         },
     )
+    previewView.value?.let { view ->
+        DisposableEffect(view) {
+            val observer =
+                Observer<PreviewView.StreamState> { state ->
+                    onStreamStateChanged(state == PreviewView.StreamState.STREAMING)
+                }
+            view.previewStreamState.observe(lifecycleOwner, observer)
+            onDispose {
+                view.previewStreamState.removeObserver(observer)
+            }
+        }
+    }
 }
 
 /** 手电筒按钮：有闪光单元才渲染，官方 `enableTorch` 切换。 */
@@ -242,5 +245,3 @@ private fun ScanTorchButton(
         )
     }
 }
-
-private const val FALLBACK_MAX_ZOOM_RATIO = 10f
