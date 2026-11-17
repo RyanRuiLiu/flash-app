@@ -1,6 +1,7 @@
 package com.ryanliu.flash.shower.settings
 
 import android.content.ClipData
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +30,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -36,6 +38,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -45,10 +48,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ryanliu.flash.R
 import com.ryanliu.flash.ui.component.FlashToastEffect
 import com.ryanliu.flash.ui.theme.Tokens
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
+
+/** 密码输入框相对学号输入框的宽度权重（6 位密码窄于 11 位学号）。 */
+private const val PASSWORD_FIELD_WEIGHT = 0.6f
 
 /**
  * 浴室状态设置分区：API Key 登录（已登录一行 + 退出登录，输入内容保留）+ 账密组（可增删），
@@ -206,7 +213,7 @@ private fun ShowerPairRows(
     }
 }
 
-/** 账密行：学号 + 密码 + 删除；行内长按进入拖拽排序。 */
+/** 账密行：拖拽把手 + 学号 + 密码 + 删除；长按左侧把手拖动排序。 */
 @Composable
 private fun ShowerPairRow(
     index: Int,
@@ -226,18 +233,25 @@ private fun ShowerPairRow(
                 .onSizeChanged { size -> onRowMeasured(size.height.toFloat()) }
                 .zIndex(if (isDragging) 1f else 0f)
                 .graphicsLayer {
-                    if (isDragging) {
-                        translationY = dragOffsetY
-                        shadowElevation = 8.dp.toPx()
-                    }
-                }.showerPairDragGesture(
-                    onDragStart = onDragStart,
-                    onDrag = onDrag,
-                    onDragEnd = onDragEnd,
+                    translationY = if (isDragging) dragOffsetY else 0f
+                    shadowElevation = if (isDragging) 8.dp.toPx() else 0f
+                }.background(
+                    color =
+                        if (isDragging) {
+                            MaterialTheme.colorScheme.surfaceContainerHighest
+                        } else {
+                            Color.Transparent
+                        },
+                    shape = MaterialTheme.shapes.small,
                 ).padding(horizontal = Tokens.SpacingLarge, vertical = Tokens.SpacingXSmall),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Tokens.SpacingXSmall),
     ) {
+        ShowerPairDragHandle(
+            onDragStart = onDragStart,
+            onDrag = onDrag,
+            onDragEnd = onDragEnd,
+        )
         OutlinedTextField(
             value = pair.studentId,
             onValueChange = { onAction(ShowerSettingsAction.StudentIdChange(index, it)) },
@@ -253,7 +267,7 @@ private fun ShowerPairRow(
         OutlinedTextField(
             value = pair.password,
             onValueChange = { onAction(ShowerSettingsAction.PasswordChange(index, it)) },
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(PASSWORD_FIELD_WEIGHT),
             label = { Text(text = "密码") },
             singleLine = true,
             keyboardOptions =
@@ -262,16 +276,47 @@ private fun ShowerPairRow(
                     imeAction = ImeAction.Done,
                 ),
         )
-        IconButton(
-            onClick = { onAction(ShowerSettingsAction.RemovePair(index)) },
-            modifier =
-                Modifier.semantics { contentDescription = "删除该账号" },
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Delete,
-                contentDescription = null,
-            )
-        }
+        ShowerPairRemoveButton(onClick = { onAction(ShowerSettingsAction.RemovePair(index)) })
+    }
+}
+
+/** 删除该账密行。 */
+@Composable
+private fun ShowerPairRemoveButton(onClick: () -> Unit) {
+    IconButton(
+        onClick = onClick,
+        modifier =
+            Modifier.semantics { contentDescription = "删除该账号" },
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Delete,
+            contentDescription = null,
+        )
+    }
+}
+
+/** 拖拽把手：长按把手进入拖拽排序。 */
+@Composable
+private fun ShowerPairDragHandle(
+    onDragStart: () -> Unit,
+    onDrag: (Float) -> Unit,
+    onDragEnd: () -> Unit,
+) {
+    IconButton(
+        onClick = {},
+        modifier =
+            Modifier
+                .showerPairDragGesture(
+                    onDragStart = onDragStart,
+                    onDrag = onDrag,
+                    onDragEnd = onDragEnd,
+                ).semantics { contentDescription = "长按拖动调整顺序" },
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_device_drag_handle),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
