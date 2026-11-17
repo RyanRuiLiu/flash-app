@@ -46,15 +46,15 @@ internal fun waterActionResultText(
     return when (action) {
         ShowerWaterAction.OPEN -> {
             if (low == STATUS_WAIT_RESET) {
-                "已授权出水；电磁阀按钮已开，需按两次电磁阀才出水"
+                "已授权出水，请先关闭电磁阀再重新打开出水"
             } else {
-                "已授权出水；现场按下电磁阀才出水"
+                "已授权出水，打开电磁阀即可出水"
             }
         }
 
         ShowerWaterAction.CLOSE -> {
             if (low == STATUS_BUTTON_ONLY) {
-                "已断水；电磁阀按钮仍开，现场再按一次才回到已关闭"
+                "已断水，电磁阀仍打开，再按一次即可关闭"
             } else {
                 "已断水"
             }

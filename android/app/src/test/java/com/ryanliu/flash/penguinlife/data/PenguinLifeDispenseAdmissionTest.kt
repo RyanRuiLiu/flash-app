@@ -73,7 +73,7 @@ internal class PenguinLifeDispenseAdmissionTest {
         val route = detail(deviceErrorCode = "4204").resolveGoodsRoute()
         assertEquals(
             PenguinLifeDeviceGoodsRoute.BlockedTip(
-                "设备离线，请检查设备是否通电（若刚通电需要等待约3分钟设备才可联网完成）",
+                "设备离线，请检查设备是否通电，通电后约3分钟完成联网",
             ),
             route,
         )

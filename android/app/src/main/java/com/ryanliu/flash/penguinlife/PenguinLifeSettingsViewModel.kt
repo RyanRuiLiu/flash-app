@@ -186,7 +186,7 @@ class PenguinLifeSettingsViewModel
                 }
                 showMessage(
                     if (releaseError != null) {
-                        releaseError.penguinLifeUserMessage() + "（已清除本地登录信息）"
+                        releaseError.penguinLifeUserMessage() + "，已清除本地登录信息"
                     } else {
                         "已退出登录"
                     },

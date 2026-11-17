@@ -30,7 +30,7 @@ internal enum class PenguinLifeDeviceErrorCodeClass(
     DISABLED(LABEL_DISABLED, "设备已停用，请联系商家处理"),
     OFFLINE(
         LABEL_OFFLINE,
-        "设备离线，请检查设备是否通电（若刚通电需要等待约3分钟设备才可联网完成）",
+        "设备离线，请检查设备是否通电，通电后约3分钟完成联网",
     ),
     FAULT_CONTACT(LABEL_FAULT, "设备故障，请联系商家处理"),
     FAULT(LABEL_FAULT, "设备故障，请更换设备使用"),
