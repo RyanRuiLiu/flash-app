@@ -105,6 +105,6 @@ fun FlashNavHost() {
     }
 }
 
-/** 详情页进场：自右滑入（200ms，项目旧版已验证参数）。 */
+/** 详情页进场：自右滑入。 */
 private fun detailEnter() =
     slideInHorizontally(animationSpec = tween(durationMillis = 200)) { fullWidth -> fullWidth }

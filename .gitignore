@@ -1,6 +1,2 @@
 # AI 工具会话数据（本地）
 .zcode/
-
-# 旧版仓库（过渡期参考；新版完成后整个删除，此行一并移除）
-/flash-android/
-_tmp_verify/
