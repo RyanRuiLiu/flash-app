@@ -27,7 +27,7 @@ internal class PenguinLifeWasherViewModel
         /**
          * 已在本页启动的 goodsId；null = 未启动。
          * 协调器是单例（活过页面），新 ViewModel 订阅首帧会拿到上页残留状态——
-         * 启动前一律以加载态呈现，杜绝旧内容闪现。
+         * 启动前一律以加载态呈现。
          */
         private val startedGoodsId = MutableStateFlow<String?>(null)
 

@@ -79,7 +79,6 @@ internal fun PenguinLifeScanCameraPreview(
         )
         if (!streaming) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                // Material 3 组件默认尺寸（40dp/4dp），不自创数值。
                 CircularProgressIndicator(color = Color.White)
             }
         }

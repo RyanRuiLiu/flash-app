@@ -315,7 +315,7 @@ internal class PenguinLifeWasherSessionCoordinator
                 return
             }
             priceJob?.cancel()
-            // 启动即置转圈：换 SKU/进页重测期间按钮可见加载态，净价不再无声跳变。
+            // 启动即置转圈：测价期间按钮可见加载态。
             publishPrice(session, priced = null, loading = true)
             priceJob =
                 scope.launch {

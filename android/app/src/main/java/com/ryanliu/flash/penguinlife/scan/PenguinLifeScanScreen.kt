@@ -80,7 +80,7 @@ internal fun PenguinLifeScanScreen(
     )
 }
 
-/** 相机权限引导态：授权态组合期同步初始化（首帧即正确，无提示闪现）。 */
+/** 相机权限引导态：授权态组合期同步初始化，首帧即正确。 */
 internal class PenguinLifeScanPermissionUi(
     val granted: State<Boolean>,
     val needsSettings: State<Boolean>,
@@ -93,7 +93,7 @@ private fun rememberScanPermissionUi(): PenguinLifeScanPermissionUi {
     val context = LocalContext.current
     val activity = LocalActivity.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    // 组合期同步首查：已授权时首帧即挂相机（杜绝「先见权限提示、后见画面」的闪现）。
+    // 组合期同步首查：授权态首帧即挂预览。
     val granted =
         remember {
             mutableStateOf(
