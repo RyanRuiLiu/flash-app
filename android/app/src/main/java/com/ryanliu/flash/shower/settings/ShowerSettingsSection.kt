@@ -53,6 +53,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ryanliu.flash.ui.component.FlashToastEffect
 import com.ryanliu.flash.ui.theme.Tokens
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 /** 密码输入框相对学号输入框的宽度权重（6 位密码窄于 11 位学号）。 */
@@ -226,8 +227,8 @@ private fun ShowerPairRows(
                     return@ShowerPairRow
                 }
                 dragOffsetY += dragAmount
-                // 拖过一整行高度换位一次；换位时邻行平滑让位。
-                val steps = (dragOffsetY / rowHeightPx).toInt()
+                // 拖过半行即换位；换位时邻行平滑让位。
+                val steps = (dragOffsetY / rowHeightPx).roundToInt()
                 if (steps != 0) {
                     val target = (from + steps).coerceIn(0, currentPairs.lastIndex)
                     if (target != from) {
