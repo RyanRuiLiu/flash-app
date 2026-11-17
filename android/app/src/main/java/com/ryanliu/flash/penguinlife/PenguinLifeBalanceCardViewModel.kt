@@ -79,8 +79,6 @@ class PenguinLifeBalanceCardViewModel
             }
             refreshJob =
                 viewModelScope.launch {
-                    // 切换窗口期挂起等待网络验证恢复（绑定本卡生命周期）。
-                    networkWatcher.awaitValidated()
                     _uiState.value = _uiState.value.copy(isLoading = true, refreshFailed = false)
                     balanceRepository
                         .fetchBalance()

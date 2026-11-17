@@ -126,8 +126,6 @@ internal class PenguinLifeWasherCardViewModel
             }
             refreshJob =
                 viewModelScope.launch {
-                    // 切换窗口期挂起等待网络验证恢复（绑定本卡生命周期）。
-                    networkWatcher.awaitValidated()
                     val goodsIds = devices.map { device -> device.goodsId }.toSet()
                     coroutineScope {
                         val orders =

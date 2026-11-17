@@ -159,8 +159,6 @@ class PenguinLifeWaterCardViewModel
             }
             refreshJob =
                 viewModelScope.launch {
-                    // 切换窗口期挂起等待网络验证恢复（绑定本卡生命周期）。
-                    networkWatcher.awaitValidated()
                     refreshState.value = PenguinLifeWaterRefreshState(isLoading = true)
                     waterRepository
                         .refreshWaterOrders()
