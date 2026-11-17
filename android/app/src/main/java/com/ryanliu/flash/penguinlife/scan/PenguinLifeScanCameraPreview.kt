@@ -79,11 +79,8 @@ internal fun PenguinLifeScanCameraPreview(
         )
         if (!streaming) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(Tokens.QuickCellIconSize),
-                    strokeWidth = Tokens.QuickCellProgressStroke,
-                    color = Color.White,
-                )
+                // Material 3 组件默认尺寸（40dp/4dp），不自创数值。
+                CircularProgressIndicator(color = Color.White)
             }
         }
         if (hasFlashUnit) {
