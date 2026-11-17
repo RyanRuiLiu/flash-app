@@ -2,6 +2,8 @@ package com.ryanliu.flash.penguinlife.di
 
 import android.content.Context
 import android.os.Build
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.ryanliu.flash.BuildConfig
 import com.ryanliu.flash.core.security.FlashKeystoreSecretCipher
@@ -15,6 +17,13 @@ import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterDetailCache
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterFilterStore
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterRepository
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterSyncRepository
+import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherInterceptionStore
+import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherLastSkuStore
+import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherLastSkuStoreImpl
+import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherOrderRepository
+import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherOrderRepositoryImpl
+import com.ryanliu.flash.penguinlife.payment.PenguinLifeAlipayGateway
+import com.ryanliu.flash.penguinlife.payment.PenguinLifeWasherPaymentGateway
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiConfig
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiService
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeAuthInterceptor
@@ -165,7 +174,7 @@ internal object PenguinLifeDataModule {
     @PenguinLifeDataStore
     fun provideDataStore(
         @ApplicationContext context: Context,
-    ): androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences> =
+    ): DataStore<Preferences> =
         androidx.datastore.preferences.core.PreferenceDataStoreFactory.create(
             produceFile = { context.preferencesDataStoreFile(DATASTORE_FILE_NAME) },
         )
@@ -173,8 +182,7 @@ internal object PenguinLifeDataModule {
     @Provides
     @Singleton
     fun provideLocalSessionStore(
-        @PenguinLifeDataStore dataStore:
-            androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>,
+        @PenguinLifeDataStore dataStore: DataStore<Preferences>,
         sessionHolder: PenguinLifeSessionHolder,
         @PenguinLifeSecretCipher secretCipher: FlashSecretCipher,
         @PenguinLifeCoroutineScope scope: CoroutineScope,
@@ -277,20 +285,16 @@ internal object PenguinLifeDataModule {
     @Provides
     @Singleton
     fun provideWasherLastSkuStore(
-        @PenguinLifeDataStore dataStore:
-            androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>,
-    ): com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherLastSkuStore =
-        com.ryanliu.flash.penguinlife.data.washer
-            .PenguinLifeWasherLastSkuStoreImpl(dataStore)
+        @PenguinLifeDataStore dataStore: DataStore<Preferences>,
+    ): PenguinLifeWasherLastSkuStore = PenguinLifeWasherLastSkuStoreImpl(dataStore)
 
     @Provides
     @Singleton
     fun provideWasherInterceptionStore(
-        @PenguinLifeDataStore dataStore:
-            androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>,
+        @PenguinLifeDataStore dataStore: DataStore<Preferences>,
         @PenguinLifeSecretCipher secretCipher: FlashSecretCipher,
-    ): com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherInterceptionStore =
-        com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherInterceptionStore(
+    ): PenguinLifeWasherInterceptionStore =
+        PenguinLifeWasherInterceptionStore(
             dataStore = dataStore,
             secretCipher = secretCipher,
         )
@@ -299,15 +303,13 @@ internal object PenguinLifeDataModule {
     @Singleton
     fun provideWasherOrderRepository(
         remote: PenguinLifeRemoteDataSource,
-    ): com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherOrderRepository =
-        com.ryanliu.flash.penguinlife.data.washer
-            .PenguinLifeWasherOrderRepositoryImpl(remote)
+    ): PenguinLifeWasherOrderRepository = PenguinLifeWasherOrderRepositoryImpl(remote)
 
     @Provides
     @Singleton
     fun provideWasherPaymentGateway(
-        alipayGateway: com.ryanliu.flash.penguinlife.payment.PenguinLifeAlipayGateway,
-    ): com.ryanliu.flash.penguinlife.payment.PenguinLifeWasherPaymentGateway = alipayGateway
+        alipayGateway: PenguinLifeAlipayGateway,
+    ): PenguinLifeWasherPaymentGateway = alipayGateway
 
     private const val DATASTORE_FILE_NAME = "penguin_life"
     private const val KEY_ALIAS_PENGUIN_LIFE = "penguin_life_session"

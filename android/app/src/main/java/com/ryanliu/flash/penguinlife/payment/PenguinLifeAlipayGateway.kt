@@ -57,16 +57,6 @@ private fun parseAlipayStatus(
         else -> PenguinLifeWasherPaymentResult.Failed(memo?.takeIf { it.isNotBlank() })
     }
 
-private fun extractField(
-    raw: String?,
-    field: String,
-): String? =
-    raw
-        ?.takeIf { text -> text.isNotBlank() }
-        ?.let { text -> Regex("""$field=\{([^}]*)\}""").find(text) }
-        ?.groupValues
-        ?.getOrNull(1)
-
 private const val FIELD_RESULT_STATUS = "resultStatus"
 private const val FIELD_MEMO = "memo"
 private const val STATUS_SUCCESS = "9000"
