@@ -284,7 +284,7 @@ private fun PenguinLifeScanOverlay(
 
 /** 扫码页固定文案。 */
 internal object PenguinLifeScanScreenCopy {
-    const val SCAN_GUIDE = "将设备二维码放入框内"
+    const val SCAN_GUIDE = "对准设备二维码"
     const val CAMERA_PERMISSION_HINT = "需要相机权限才能扫码，点按此处授权"
     const val CAMERA_PERMISSION_SETTINGS_HINT = "相机权限已关闭，点按前往系统设置开启"
     const val UNSUPPORTED_QR = "暂不支持此二维码类型"
