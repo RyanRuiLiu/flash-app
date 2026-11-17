@@ -2,6 +2,8 @@ package com.ryanliu.flash.navigation
 
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.Lifecycle
 import androidx.navigation.NavHostController
@@ -55,7 +57,8 @@ private fun NavHostController.performIfResumed(action: NavHostController.() -> U
 }
 
 /**
- * 应用导航宿主：首页与设置页两个目的地，顶级页面间瞬时切换（零转场动画）。
+ * 应用导航宿主：顶级页面间瞬时切换；详情页（洗衣机/扫一扫）自右滑入覆盖首页，
+ * 返回方向出屏页瞬时卸载（防转场期二次弹栈）。
  */
 @Composable
 fun FlashNavHost() {
@@ -82,12 +85,16 @@ fun FlashNavHost() {
                 onNavigateBack = { navController.performIfResumed { popBackStack() } },
             )
         }
-        composable<Scan> {
+        composable<Scan>(
+            enterTransition = { detailEnter() },
+        ) {
             PenguinLifeScanScreen(
                 onBack = { navController.performIfResumed { popBackStack() } },
             )
         }
-        composable<Washer> { entry ->
+        composable<Washer>(
+            enterTransition = { detailEnter() },
+        ) { entry ->
             val route = entry.toRoute<Washer>()
             PenguinLifeWasherScreen(
                 goodsId = route.goodsId,
@@ -97,3 +104,7 @@ fun FlashNavHost() {
         }
     }
 }
+
+/** 详情页进场：自右滑入（200ms，项目旧版已验证参数）。 */
+private fun detailEnter() =
+    slideInHorizontally(animationSpec = tween(durationMillis = 200)) { fullWidth -> fullWidth }
