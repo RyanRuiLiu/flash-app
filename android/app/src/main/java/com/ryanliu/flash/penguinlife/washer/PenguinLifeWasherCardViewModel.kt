@@ -2,6 +2,7 @@ package com.ryanliu.flash.penguinlife.washer
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ryanliu.flash.core.network.NetworkWatcher
 import com.ryanliu.flash.penguinlife.data.PenguinLifeDeviceRepository
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWasherStatusEntry
 import com.ryanliu.flash.penguinlife.data.penguinLifeBusinessMessageOrNull
@@ -50,6 +51,7 @@ internal class PenguinLifeWasherCardViewModel
         private val orderRepository: PenguinLifeWasherOrderRepository,
         private val sessionStore: PenguinLifeLocalSessionStore,
         private val interceptionStore: PenguinLifeWasherInterceptionStore,
+        private val networkWatcher: NetworkWatcher,
     ) : ViewModel() {
         /** 设备清单（开发期配置）。 */
         val devices: List<PenguinLifeWasherPreset> = PenguinLifeWasherDevices.ALL
@@ -72,6 +74,14 @@ internal class PenguinLifeWasherCardViewModel
 
         init {
             refreshOnEntry()
+            viewModelScope.launch {
+                // 网络验证恢复跃迁：切换窗口期失败的卡由此自动补载。
+                networkWatcher.isNetworkValidated.collect { validated ->
+                    if (validated) {
+                        refreshOnEntry()
+                    }
+                }
+            }
             viewModelScope.launch {
                 // 未登录 → 登录跃迁时再刷一次，补齐运行中订单；登出清运行单内存，
                 // 设备短状态保留展示。
@@ -116,6 +126,8 @@ internal class PenguinLifeWasherCardViewModel
             }
             refreshJob =
                 viewModelScope.launch {
+                    // 切换窗口期挂起等待网络验证恢复（绑定本卡生命周期）。
+                    networkWatcher.awaitValidated()
                     val goodsIds = devices.map { device -> device.goodsId }.toSet()
                     coroutineScope {
                         val orders =

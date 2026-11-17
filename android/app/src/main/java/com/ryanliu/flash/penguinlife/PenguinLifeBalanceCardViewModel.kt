@@ -41,6 +41,14 @@ class PenguinLifeBalanceCardViewModel
 
         init {
             viewModelScope.launch {
+                // 网络验证恢复跃迁：门等待超时后的兜底重试点（失败态由此自动补载）。
+                networkWatcher.isNetworkValidated.collect { validated ->
+                    if (validated) {
+                        refreshOnEntry()
+                    }
+                }
+            }
+            viewModelScope.launch {
                 localSessionStore.session.collect { session ->
                     val wasLoggedIn = _uiState.value.isLoggedIn
                     _uiState.value = _uiState.value.copy(isLoggedIn = session.isLoggedIn)
@@ -71,8 +79,8 @@ class PenguinLifeBalanceCardViewModel
             }
             refreshJob =
                 viewModelScope.launch {
-                    // WiFi→蜂窝切换窗口期静默等待网络就绪，恢复后自动发起（无感补载）。
-                    networkWatcher.awaitValidated(NETWORK_GATE_TIMEOUT_MS)
+                    // 切换窗口期挂起等待网络验证恢复（绑定本卡生命周期）。
+                    networkWatcher.awaitValidated()
                     _uiState.value = _uiState.value.copy(isLoading = true, refreshFailed = false)
                     balanceRepository
                         .fetchBalance()
@@ -88,9 +96,5 @@ class PenguinLifeBalanceCardViewModel
                     _uiState.value =
                         _uiState.value.copy(isLoading = false, hasCompletedRefresh = true)
                 }
-        }
-
-        private companion object {
-            const val NETWORK_GATE_TIMEOUT_MS = 15_000L
         }
     }

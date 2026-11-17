@@ -15,7 +15,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * 全局网络可用性事件源：默认网络「失去互联网 → 重新可用」跃迁时发射（含重放 1）。
@@ -73,18 +72,10 @@ class NetworkWatcher
             )
         }
 
-        /**
-         * 挂起等待默认网络通过互联网验证；超时返回当前态（false）。
-         * 已验证时立即返回 true。
-         */
-        suspend fun awaitValidated(timeoutMillis: Long): Boolean =
-            if (networkValidatedState.value) {
-                true
-            } else {
-                withTimeoutOrNull(timeoutMillis) {
-                    networkValidatedState.first { it }
-                } ?: networkValidatedState.value
-            }
+        /** 挂起等待默认网络通过互联网验证（绑定调用方作用域）；已验证时立即返回。 */
+        suspend fun awaitValidated() {
+            networkValidatedState.first { it }
+        }
 
         private fun markUnavailable() {
             hasNetworkLost.set(true)

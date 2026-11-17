@@ -111,6 +111,14 @@ class PenguinLifeWaterCardViewModel
                     }
             }
             viewModelScope.launch {
+                // 网络验证恢复跃迁：门等待超时后的兜底重试点（失败态由此自动补载）。
+                networkWatcher.isNetworkValidated.collect { validated ->
+                    if (validated) {
+                        refreshOnEntry()
+                    }
+                }
+            }
+            viewModelScope.launch {
                 // 首条发射即视为跃迁：冷启动已登录时触发首刷。
                 var loggedIn = false
                 localSessionStore.session.collect { session ->
@@ -151,8 +159,8 @@ class PenguinLifeWaterCardViewModel
             }
             refreshJob =
                 viewModelScope.launch {
-                    // WiFi→蜂窝切换窗口期静默等待网络就绪，恢复后自动发起（无感补载）。
-                    networkWatcher.awaitValidated(NETWORK_GATE_TIMEOUT_MS)
+                    // 切换窗口期挂起等待网络验证恢复（绑定本卡生命周期）。
+                    networkWatcher.awaitValidated()
                     refreshState.value = PenguinLifeWaterRefreshState(isLoading = true)
                     waterRepository
                         .refreshWaterOrders()
@@ -178,8 +186,4 @@ class PenguinLifeWaterCardViewModel
                 .firstOrNull { device -> device.goodsId == filterGoodsId }
                 ?.name
                 ?: FILTER_ALL_LABEL
-
-        private companion object {
-            const val NETWORK_GATE_TIMEOUT_MS = 15_000L
-        }
     }
