@@ -113,7 +113,7 @@ class PenguinLifeWasherCardStateTest {
     }
 
     @Test
-    fun missingEntry_showsFailure() {
+    fun missingEntry_showsDashPlaceholder() {
         val state =
             penguinLifeWasherCardState(
                 entry = null,
@@ -122,7 +122,7 @@ class PenguinLifeWasherCardStateTest {
                 nowEpochMs = 0L,
             )
 
-        assertEquals("加载失败", state.valueText)
+        assertEquals("—", state.valueText)
         assertEquals(PenguinLifeWasherCardAction.None, state.action)
     }
 

@@ -18,7 +18,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.ryanliu.flash.penguinlife.data.LABEL_LOAD_FAILURE
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterDayStats
 import com.ryanliu.flash.penguinlife.data.formatWaterAmountYuan
 import com.ryanliu.flash.penguinlife.data.formatWaterVolumeLiter
@@ -46,15 +45,6 @@ fun PenguinLifeWaterCard(
 
     FlashElevatedCard(modifier = modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(Tokens.SpacingLarge)) {
-            if (!uiState.isLoggedIn) {
-                PenguinLifeStateMetric()
-                return@Column
-            }
-            // 刷新失败且有上次数据：保留旧值（失败经 Toast 提示，网络恢复自动刷新）。
-            if (uiState.refreshFailed && uiState.stats == null) {
-                PenguinLifeStateMetric(value = LABEL_LOAD_FAILURE)
-                return@Column
-            }
             WaterStatsGrid(
                 uiState = uiState,
                 modifier =
@@ -72,7 +62,9 @@ private fun WaterStatsGrid(
     uiState: PenguinLifeWaterCardUiState,
     modifier: Modifier = Modifier,
 ) {
-    val showValueLoading = uiState.isLoading || !uiState.hasCompletedRefresh
+    // 未登录或未完成首刷：数值槽恒为「—」，不做特殊占位（卡片高度稳定）。
+    val showValueLoading =
+        uiState.isLoggedIn && (uiState.isLoading || !uiState.hasCompletedRefresh)
     val stats = uiState.stats
     Column(modifier = modifier.fillMaxWidth()) {
         WaterGridHeaderRow(filterLabel = uiState.filterLabel)

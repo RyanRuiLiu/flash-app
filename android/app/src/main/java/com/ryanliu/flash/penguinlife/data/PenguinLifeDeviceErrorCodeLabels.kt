@@ -11,9 +11,6 @@ internal const val LABEL_OFFLINE = "离线"
 internal const val LABEL_FAULT = "故障"
 internal const val LABEL_ABNORMAL = "异常"
 
-/** 主页加载失败短文案（余额/喝水卡占位与洗衣机卡失败列共用）。 */
-internal const val LABEL_LOAD_FAILURE = "加载失败"
-
 /**
  * 设备错误码语义分类唯一码表：主页短标签与开阀拦截长文案都从分类派生，
  * 强制两处口径一致（历史上两表各自维护且已分歧）。
