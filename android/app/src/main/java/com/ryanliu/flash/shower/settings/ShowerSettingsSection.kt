@@ -16,7 +16,6 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -51,7 +50,6 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ryanliu.flash.ui.component.FlashToastEffect
 import com.ryanliu.flash.ui.theme.Tokens
-import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 /** 密码输入框相对学号输入框的宽度权重（6 位密码窄于 11 位学号）。 */
@@ -200,8 +198,8 @@ private fun ShowerPairRows(
                 if (rowHeightPx <= 0f) {
                     return@ShowerPairRow
                 }
-                // 跨过邻行中线即时换位：松手时顺序已就位，无落位跳变。
-                val steps = (dragOffsetY / rowHeightPx).roundToInt()
+                // 拖动越过一个整行高度换位一次（邻行中线对齐），不提前触发。
+                val steps = (dragOffsetY / rowHeightPx).toInt()
                 if (steps != 0) {
                     val target = (from + steps).coerceIn(0, currentPairs.lastIndex)
                     if (target != from) {
@@ -290,16 +288,12 @@ private fun ShowerPairRow(
 /** 删除该账密行。 */
 @Composable
 private fun ShowerPairRemoveButton(onClick: () -> Unit) {
-    IconButton(
-        onClick = onClick,
-        modifier =
-            Modifier.semantics { contentDescription = "删除该账号" },
-    ) {
-        Icon(
-            imageVector = Icons.Filled.Delete,
-            contentDescription = null,
-        )
-    }
+    Icon(
+        imageVector = Icons.Filled.Delete,
+        contentDescription = "删除该账号",
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.clickable(onClick = onClick),
+    )
 }
 
 /** 拖拽把手：长按把手进入拖拽排序。 */
@@ -309,22 +303,17 @@ private fun ShowerPairDragHandle(
     onDrag: (Float) -> Unit,
     onDragEnd: () -> Unit,
 ) {
-    IconButton(
-        onClick = {},
+    Icon(
+        imageVector = Icons.Filled.Menu,
+        contentDescription = "长按拖动调整顺序",
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier =
-            Modifier
-                .showerPairDragGesture(
-                    onDragStart = onDragStart,
-                    onDrag = onDrag,
-                    onDragEnd = onDragEnd,
-                ).semantics { contentDescription = "长按拖动调整顺序" },
-    ) {
-        Icon(
-            imageVector = Icons.Filled.Menu,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
+            Modifier.showerPairDragGesture(
+                onDragStart = onDragStart,
+                onDrag = onDrag,
+                onDragEnd = onDragEnd,
+            ),
+    )
 }
 
 /** 添加账号与保存在同一行：等宽双按钮。 */
