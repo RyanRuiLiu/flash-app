@@ -78,7 +78,7 @@ internal object ShowerDoorRingMotion {
         tween(durationMillis = CONTENT_MOTION_MILLIS, easing = FastOutSlowInEasing)
 }
 
-/** 喷头进度环：38dp 进度可视 + 环外描边宿主（红=我们的会话；蓝=水控授权）+ M3 圆形 ripple。 */
+/** 喷头进度环：38dp 进度可视 + 环外描边宿主（红=我们的会话；紫=水控授权）+ M3 圆形 ripple。 */
 @Composable
 internal fun ShowerDoorProgressRing(
     doorNo: Int,
@@ -315,7 +315,7 @@ private fun showerDoorRingPaintColor(
         alpha = (stateColor.alpha * layerAlpha.coerceIn(0f, 1f)).coerceIn(0f, 1f),
     )
 
-/** 环外描边：红（我们的会话）与蓝（水控授权）互斥，由调用方保证不同时出现。 */
+/** 环外描边：红（我们的会话）与紫（水控授权）互斥，由调用方保证不同时出现。 */
 private fun DrawScope.drawOuterStroke(
     center: Offset,
     radius: Float,

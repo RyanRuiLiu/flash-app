@@ -27,7 +27,7 @@ import okhttp3.WebSocketListener
  *
  * - setPolicyShouldConnect：总开关 ∧ 可见 status 卡（由 Coordinator 写入）。
  * - setAppForeground：ProcessLifecycle；后台断线但冻结上一帧 Grid。
- * - 意外断线：liveRefreshFailed → UI「—」，指数退避静默重连。
+ * - 意外断线：liveRefreshFailed → 状态槽「加载失败」，指数退避静默重连。
  * - 连接建立后补取全量：/stream 仅推送增量，握手完成后不发初始状态，须待设备上报才有帧。
  */
 @Singleton

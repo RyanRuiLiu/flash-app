@@ -165,7 +165,7 @@ internal object PenguinLifeDataModule {
             SupervisorJob() +
                 Dispatchers.Default +
                 CoroutineExceptionHandler { _, error ->
-                    Timber.e(error, "企鹅生活应用级协程未捕获异常")
+                    Timber.e(error, "胖乖生活应用级协程未捕获异常")
                 },
         )
 

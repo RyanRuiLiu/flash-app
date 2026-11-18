@@ -33,7 +33,7 @@ interface ShowerRepository {
     /** 最近一次 bootstrap 刷新是否失败。 */
     val liveRefreshFailed: StateFlow<Boolean>
 
-    /** bootstrap 失败的一次性用户文案流（Toast 通道，不回放）。 */
+    /** 保存浴室凭据（apikey 与账密组），写入即持久化生效。 */
     suspend fun saveCredentials(credentials: ShowerCredentials)
 
     /** 喷头分配（HTTP 命令，账密随请求体）；成功携带归一后的服务端提示文案（空串表示无文案）。 */
