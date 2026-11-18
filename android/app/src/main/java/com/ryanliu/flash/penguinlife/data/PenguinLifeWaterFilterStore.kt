@@ -4,6 +4,8 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import java.io.IOException
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -17,9 +19,9 @@ class PenguinLifeWaterFilterStore(
     val filterGoodsId: Flow<String?> =
         dataStore.data.map { preferences -> preferences[key]?.takeIf { it.isNotBlank() } }
 
-    /** 记录筛选；null 清除记录回到「全部」。落盘失败静默（内存态仍有效）。 */
+    /** 记录筛选；null 清除记录回到「全部」。落盘失败静默（内存态仍有效）；取消异常向上传播。 */
     suspend fun setFilterGoodsId(goodsId: String?) {
-        runCatching {
+        try {
             dataStore.edit { preferences ->
                 if (goodsId == null) {
                     preferences.remove(key)
@@ -27,6 +29,10 @@ class PenguinLifeWaterFilterStore(
                     preferences[key] = goodsId
                 }
             }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: IOException) {
+            // 落盘失败静默：内存态仍有效。
         }
     }
 }
