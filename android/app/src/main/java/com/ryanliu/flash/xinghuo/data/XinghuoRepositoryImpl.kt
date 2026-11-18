@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
+/** 星火助手仓库实现：本地登录信息 SSOT 与远端登录、会话续期。 */
 @Singleton
 class XinghuoRepositoryImpl
     @Inject
