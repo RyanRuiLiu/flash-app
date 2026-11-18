@@ -195,14 +195,18 @@ class PenguinLifeWaterRepository(
             runCatching {
                 val envelope = result.getOrThrow()
                 envelope.requireSuccess()
-                val detail =
-                    envelope.data as? JsonObject
-                        ?: throw PenguinLifeError.Business(envelope.code, envelope.msg.orEmpty())
-                detailCache.put(orderId, detail)
-                return detail
-            }.onFailure { error ->
-                lastError = error
-            }
+                envelope.data as? JsonObject
+                    ?: throw PenguinLifeError.Business(envelope.code, envelope.msg.orEmpty())
+            }.fold(
+                // 缓存写入是挂起点，移出 runCatching：其捕获会吞掉取消异常。
+                onSuccess = { detail ->
+                    detailCache.put(orderId, detail)
+                    return detail
+                },
+                onFailure = { error ->
+                    lastError = error
+                },
+            )
         }
         throw lastError
     }
