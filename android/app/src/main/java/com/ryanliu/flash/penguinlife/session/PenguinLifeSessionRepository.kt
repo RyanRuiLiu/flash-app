@@ -66,7 +66,7 @@ class PenguinLifeSessionRepository(
                 val token = decodeToken(envelope)
                 if (token.isBlank()) {
                     // code=0 但服务端未发放 token（如 forcedBind 场景）。
-                    throw PenguinLifeError.Business(envelope.code, "登录失败：服务端未返回 Token")
+                    throw PenguinLifeError.Business(envelope.code, "登录失败，服务端未返回 Token")
                 }
                 localStore.saveSession(PenguinLifeSession(token = token, phone = phone))
             }

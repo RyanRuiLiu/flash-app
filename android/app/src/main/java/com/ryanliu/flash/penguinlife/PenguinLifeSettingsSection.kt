@@ -364,8 +364,8 @@ private fun LogoutConfirmSheet(
             )
             Text(
                 text =
-                    "注销服务端会话并清除本地：本机登录信息将被清除，服务端 Token 一并失效。" +
-                        "仅清除本地登录信息：仅移除本机保存的登录信息，服务端 Token 仍可能有效。",
+                    "注销服务端会话并清除本地，本机登录信息清除，服务端 Token 一并失效\n" +
+                        "仅清除本地登录信息，服务端 Token 仍可能有效",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(bottom = Tokens.SpacingXLarge),
