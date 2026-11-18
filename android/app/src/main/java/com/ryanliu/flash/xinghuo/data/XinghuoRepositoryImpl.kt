@@ -6,8 +6,11 @@ import com.ryanliu.flash.xinghuo.data.source.local.XinghuoLocalDataSource
 import com.ryanliu.flash.xinghuo.remote.XinghuoApiConfig
 import com.ryanliu.flash.xinghuo.remote.XinghuoEnvelope
 import com.ryanliu.flash.xinghuo.remote.XinghuoRemoteDataSource
+import java.io.IOException
+import java.security.GeneralSecurityException
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -41,11 +44,26 @@ class XinghuoRepositoryImpl
                     if (token.isBlank()) {
                         throw IllegalStateException(LOGIN_NO_TOKEN_MESSAGE)
                     }
-                    local.saveLogin(
-                        XinghuoSession(token = token, account = trimmedAccount),
-                        password,
-                    )
-                }
+                    token
+                }.fold(
+                    // 持久化是挂起点，移出 mapCatching：其捕获会吞掉取消异常。
+                    onSuccess = { token ->
+                        try {
+                            local.saveLogin(
+                                XinghuoSession(token = token, account = trimmedAccount),
+                                password,
+                            )
+                            Result.success(Unit)
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: IOException) {
+                            Result.failure(error)
+                        } catch (error: GeneralSecurityException) {
+                            Result.failure(error)
+                        }
+                    },
+                    onFailure = { Result.failure(it) },
+                )
         }
 
         override suspend fun logout() {

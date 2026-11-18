@@ -6,6 +6,9 @@ import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiConfig
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiEnvelope
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeError
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeRemoteDataSource
+import java.io.IOException
+import java.security.GeneralSecurityException
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -68,8 +71,28 @@ class PenguinLifeSessionRepository(
                     // code=0 但服务端未发放 token（如 forcedBind 场景）。
                     throw PenguinLifeError.Business(envelope.code, "登录失败，服务端未返回 Token")
                 }
-                localStore.saveSession(PenguinLifeSession(token = token, phone = phone))
-            }
+                token
+            }.fold(
+                // 持久化是挂起点，移出 mapCatching：其捕获会吞掉取消异常。
+                onSuccess = { token -> persistSession(token = token, phone = phone) },
+                onFailure = { Result.failure(it) },
+            )
+
+    /** 持久化登录会话；取消异常向上传播，落盘与加解密失败按登录失败处理。 */
+    private suspend fun persistSession(
+        token: String,
+        phone: String,
+    ): Result<Unit> =
+        try {
+            localStore.saveSession(PenguinLifeSession(token = token, phone = phone))
+            Result.success(Unit)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: IOException) {
+            Result.failure(error)
+        } catch (error: GeneralSecurityException) {
+            Result.failure(error)
+        }
 
     /**
      * 会话探测：未登录返回 [PenguinLifeSessionProbeResult.IDLE]；
@@ -135,9 +158,12 @@ class PenguinLifeSessionRepository(
                 fields = mapOf(PenguinLifeApiConfig.FIELD_TOKEN to token),
             ).mapCatching { envelope ->
                 envelope.requireSuccess()
-                val phone = decodePhone(envelope)
-                localStore.saveSession(PenguinLifeSession(token = token, phone = phone))
-            }
+                decodePhone(envelope)
+            }.fold(
+                // 持久化是挂起点，移出 mapCatching：其捕获会吞掉取消异常。
+                onSuccess = { phone -> persistSession(token = token, phone = phone) },
+                onFailure = { Result.failure(it) },
+            )
 
     private fun decodePhone(envelope: PenguinLifeApiEnvelope): String =
         (envelope.data as? JsonObject)?.get("phone").asStringOrNull() ?: ""
