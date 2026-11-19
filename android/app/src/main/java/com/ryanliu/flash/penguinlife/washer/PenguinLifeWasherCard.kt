@@ -77,7 +77,7 @@ internal fun PenguinLifeWasherCard(
                     .padding(Tokens.SpacingLarge),
             verticalAlignment = Alignment.Top,
         ) {
-            viewModel.devices.forEach { device ->
+            uiState.devices.forEach { device ->
                 val state =
                     penguinLifeWasherCardState(
                         entry = uiState.entries[device.goodsId],

@@ -8,7 +8,9 @@ import com.ryanliu.flash.penguinlife.data.PenguinLifeDevicePreferences
 import com.ryanliu.flash.penguinlife.data.PenguinLifeDeviceRepository
 import com.ryanliu.flash.penguinlife.data.PenguinLifeDevices
 import com.ryanliu.flash.penguinlife.data.UNSUPPORTED_DEVICE_TYPE
+import com.ryanliu.flash.penguinlife.data.WASHER_CATEGORY_CODE
 import com.ryanliu.flash.penguinlife.data.penguinLifeUserMessage
+import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherDevices
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Job
@@ -37,14 +39,14 @@ internal class PenguinLifeScanViewModel
         /** 识别在途守卫：识别期间帧回调直接忽略（单槽语义，防速扫双开阀）。 */
         private var resolveInFlight = false
 
-        /** 成功放行事件（返回主页一次消费）。 */
-        private val _pendingScanned = MutableStateFlow(false)
+        /** 成功放行结果（导航一次消费）。 */
+        private val _pendingOutcome = MutableStateFlow<PenguinLifeScanOutcome?>(null)
 
         /** 取景区瞬时提示（2.5 秒自动消退）。 */
         val liveTip: StateFlow<String?> = liveTipMessage.asStateFlow()
 
-        /** 成功放行事件；主页导航消费后复位。 */
-        val pendingScanned: StateFlow<Boolean> = _pendingScanned.asStateFlow()
+        /** 成功放行结果；页面导航消费后复位。 */
+        val pendingOutcome: StateFlow<PenguinLifeScanOutcome?> = _pendingOutcome.asStateFlow()
 
         /** 使用积分抵扣开关（写入入口在设置页）。 */
         val usePointsDiscount: StateFlow<Boolean> =
@@ -54,9 +56,9 @@ internal class PenguinLifeScanViewModel
                 initialValue = false,
             )
 
-        /** 成功放行事件已消费（返回主页后复位）。 */
+        /** 成功放行结果已消费（导航后复位）。 */
         fun onScannedConsumed() {
-            _pendingScanned.value = false
+            _pendingOutcome.value = null
         }
 
         /** 逐帧二维码回调：解析 → 去重 → 识别 → 饮水机直接开阀并返回主页。 */
@@ -99,35 +101,63 @@ internal class PenguinLifeScanViewModel
                         showLiveTip(error.penguinLifeUserMessage())
                     },
                     onSuccess = { scanV2 ->
-                        if (!scanV2.isWaterDispenser) {
-                            showLiveTip(UNSUPPORTED_DEVICE_TYPE)
-                            return@fold
-                        }
-                        // 预设设备直接自动点击其原有格（扫一扫格保持入口位）；
-                        // 非预设机才登记槽位，第一格切换为该设备相位。
-                        val preset =
-                            PenguinLifeDevices.ALL.firstOrNull { it.goodsId == scanV2.goodsId }
-                        val device =
-                            preset
-                                ?: PenguinLifeDevice(
-                                    goodsId = scanV2.goodsId,
-                                    name =
-                                        scanV2.categoryName
-                                            ?.trim()
-                                            ?.takeIf { it.isNotEmpty() }
-                                            ?: DEVICE_NAME_FALLBACK,
+                        when {
+                            scanV2.isWaterDispenser -> {
+                                // 预设设备直接自动点击其原有格（扫一扫格保持入口位）；
+                                // 非预设机才登记槽位，第一格切换为该设备相位。
+                                val preset =
+                                    PenguinLifeDevices.ALL.firstOrNull {
+                                        it.goodsId == scanV2.goodsId
+                                    }
+                                val device =
+                                    preset
+                                        ?: PenguinLifeDevice(
+                                            goodsId = scanV2.goodsId,
+                                            name =
+                                                scanV2.categoryName
+                                                    ?.trim()
+                                                    ?.takeIf { it.isNotEmpty() }
+                                                    ?: DEVICE_NAME_FALLBACK,
+                                        )
+                                if (preset == null) {
+                                    controller.registerScannedDevice(device)
+                                }
+                                controller.start(
+                                    device = device,
+                                    usePointsDiscount = usePointsDiscount.value,
                                 )
-                        if (preset == null) {
-                            controller.registerScannedDevice(device)
+                                _pendingOutcome.value = PenguinLifeScanOutcome.NavigateHome
+                            }
+
+                            scanV2.categoryCode == WASHER_CATEGORY_CODE -> {
+                                // 洗衣机等价于点击卡片：进选程序页正常下单，支付成功后
+                                // 由详情页登记常驻主页卡（见 WasherViewModel）。
+                                val preset =
+                                    PenguinLifeWasherDevices.ALL.firstOrNull {
+                                        it.goodsId == scanV2.goodsId
+                                    }
+                                _pendingOutcome.value =
+                                    PenguinLifeScanOutcome.OpenWasher(
+                                        goodsId = scanV2.goodsId,
+                                        deviceName =
+                                            preset?.name ?: washerDisplayName(scanV2.categoryName),
+                                    )
+                            }
+
+                            else -> {
+                                showLiveTip(UNSUPPORTED_DEVICE_TYPE)
+                            }
                         }
-                        controller.start(
-                            device = device,
-                            usePointsDiscount = usePointsDiscount.value,
-                        )
-                        _pendingScanned.value = true
                     },
                 )
         }
+
+        /** 洗衣机展示名：预设用预设名，非预设用品类名。 */
+        private fun washerDisplayName(categoryName: String?): String =
+            categoryName
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?: WASHER_NAME_FALLBACK
 
         private fun showLiveTip(message: String) {
             liveTipMessage.value = message
@@ -143,7 +173,20 @@ internal class PenguinLifeScanViewModel
 
         private companion object {
             const val DEVICE_NAME_FALLBACK = "饮水机"
+            const val WASHER_NAME_FALLBACK = "洗衣机"
             const val DEDUP_WINDOW_MS = 2_000L
             const val LIVE_TIP_VISIBLE_MS = 2_500L
         }
     }
+
+/** 扫码放行结果；由页面导航一次消费。 */
+internal sealed interface PenguinLifeScanOutcome {
+    /** 饮水机已放行开阀：返回主页。 */
+    data object NavigateHome : PenguinLifeScanOutcome
+
+    /** 洗衣机：进选程序页下单。 */
+    data class OpenWasher(
+        val goodsId: String,
+        val deviceName: String,
+    ) : PenguinLifeScanOutcome
+}

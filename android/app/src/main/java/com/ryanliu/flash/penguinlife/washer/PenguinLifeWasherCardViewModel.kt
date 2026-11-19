@@ -10,8 +10,11 @@ import com.ryanliu.flash.penguinlife.data.toWasherStatusEntry
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherDevices
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherInterceptionStore
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherOrderRepository
+import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherOrderStatus
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherPreset
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherRunningOrder
+import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherScannedEntry
+import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherScannedStore
 import com.ryanliu.flash.penguinlife.data.washer.toWasherRunningOrder
 import com.ryanliu.flash.penguinlife.data.washer.withFaultText
 import com.ryanliu.flash.penguinlife.data.washer.withServerCompleteTime
@@ -38,11 +41,13 @@ import timber.log.Timber
 internal data class PenguinLifeWasherCardUiState(
     val isLoading: Boolean = true,
     val isLoggedIn: Boolean = false,
+    /** 格子清单：预设机在前，扫码添加的动态机在后。 */
+    val devices: List<PenguinLifeWasherPreset> = emptyList(),
     val entries: Map<String, PenguinLifeWasherStatusEntry?> = emptyMap(),
     val runningOrders: Map<String, PenguinLifeWasherRunningOrder> = emptyMap(),
 )
 
-/** 首页洗衣机卡状态源：设备短状态 + 当前用户运行中订单。 */
+/** 首页洗衣机卡状态源：预设机与扫码添加的动态机 + 设备短状态 + 当前用户运行中订单。 */
 @HiltViewModel
 internal class PenguinLifeWasherCardViewModel
     @Inject
@@ -51,10 +56,11 @@ internal class PenguinLifeWasherCardViewModel
         private val orderRepository: PenguinLifeWasherOrderRepository,
         private val sessionStore: PenguinLifeLocalSessionStore,
         private val interceptionStore: PenguinLifeWasherInterceptionStore,
+        private val scannedStore: PenguinLifeWasherScannedStore,
         private val networkWatcher: NetworkWatcher,
     ) : ViewModel() {
-        /** 设备清单（开发期配置）。 */
-        val devices: List<PenguinLifeWasherPreset> = PenguinLifeWasherDevices.ALL
+        /** 预设设备清单（开发期配置）。 */
+        private val presetDevices: List<PenguinLifeWasherPreset> = PenguinLifeWasherDevices.ALL
 
         private val entries =
             MutableStateFlow<Map<String, PenguinLifeWasherStatusEntry?>>(emptyMap())
@@ -106,17 +112,24 @@ internal class PenguinLifeWasherCardViewModel
                 runningOrders,
                 isLoading,
                 sessionStore.session,
-            ) { entryMap, orders, loading, session ->
+                scannedStore.entries,
+            ) { entryMap, orders, loading, session, scanned ->
                 PenguinLifeWasherCardUiState(
                     isLoading = loading,
                     isLoggedIn = session.isLoggedIn,
+                    devices =
+                        presetDevices +
+                            scanned.map { item ->
+                                PenguinLifeWasherPreset(goodsId = item.goodsId, name = item.name)
+                            },
                     entries = entryMap,
                     runningOrders = orders,
                 )
             }.stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.Eagerly,
-                initialValue = PenguinLifeWasherCardUiState(),
+                initialValue =
+                    PenguinLifeWasherCardUiState(devices = presetDevices),
             )
 
         /** 回前台 / 下拉刷新；进行中时跳过本次触发。订单与设备状态全部并发。 */
@@ -126,7 +139,12 @@ internal class PenguinLifeWasherCardViewModel
             }
             refreshJob =
                 viewModelScope.launch {
-                    val goodsIds = devices.map { device -> device.goodsId }.toSet()
+                    val scanned = scannedStore.entries.first()
+                    val goodsIds =
+                        (
+                            presetDevices.map { preset -> preset.goodsId } +
+                                scanned.map { entry -> entry.goodsId }
+                        ).toSet()
                     coroutineScope {
                         val orders =
                             async {
@@ -134,11 +152,16 @@ internal class PenguinLifeWasherCardViewModel
                                     refreshRunningOrders(goodsIds)
                                 } else {
                                     runningOrders.value = emptyMap()
+                                    false
                                 }
                             }
                         val entries = async { refreshDeviceEntries(goodsIds) }
-                        orders.await()
+                        // 订单清单成功（本人会话有效）才做扫码登记剔除，防会话失效误删。
+                        val listSucceeded = orders.await()
                         entries.await()
+                        if (listSucceeded) {
+                            pruneScannedDevices(scanned)
+                        }
                     }
                 }
         }
@@ -164,7 +187,8 @@ internal class PenguinLifeWasherCardViewModel
             isLoading.value = false
         }
 
-        private suspend fun refreshRunningOrders(goodsIds: Set<String>) {
+        /** 返回 order/list 是否成功（本人会话有效证明，供剔除步骤防误删）。 */
+        private suspend fun refreshRunningOrders(goodsIds: Set<String>): Boolean {
             val result =
                 orderRepository.fetchWasherStatusOrders(
                     pageSize = PAGE_SIZE,
@@ -194,6 +218,33 @@ internal class PenguinLifeWasherCardViewModel
             val intercepted = refreshInterceptionOrders(goodsIds)
             // 同设备并存时截取单优先（物理上同一台机器不会同时运行两单）。
             runningOrders.value = own + intercepted
+            return result.isSuccess
+        }
+
+        /** 扫码登记剔除：无运行单且订单已终结（完成/失效/判非）即移除，传输失败保留待重试。 */
+        private suspend fun pruneScannedDevices(scanned: List<PenguinLifeWasherScannedEntry>) {
+            scanned.forEach { entry ->
+                if (entry.goodsId in runningOrders.value) {
+                    return@forEach
+                }
+                orderRepository
+                    .fetchOrderDetail(entry.orderId, payToken = entry.payToken)
+                    .fold(
+                        onSuccess = { detail ->
+                            if (detail.orderStatus != PenguinLifeWasherOrderStatus.RUNNING) {
+                                scannedStore.remove(entry.goodsId)
+                            }
+                        },
+                        onFailure = { error ->
+                            // 服务端明确判非（订单不存在等）才移除；传输失败保留待下次。
+                            if (error.penguinLifeBusinessMessageOrNull() != null) {
+                                scannedStore.remove(entry.goodsId)
+                            } else {
+                                Timber.w(error, "扫码洗衣机订单查询失败，保留登记待重试")
+                            }
+                        },
+                    )
+            }
         }
 
         /** 截取单：逐笔凭登记的池会话查询运行态与故障；已完成/已失效/token 失效即移除登记。 */

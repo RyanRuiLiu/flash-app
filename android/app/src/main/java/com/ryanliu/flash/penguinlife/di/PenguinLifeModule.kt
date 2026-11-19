@@ -22,6 +22,7 @@ import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherLastSkuStore
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherLastSkuStoreImpl
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherOrderRepository
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherOrderRepositoryImpl
+import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherScannedStore
 import com.ryanliu.flash.penguinlife.payment.PenguinLifeAlipayGateway
 import com.ryanliu.flash.penguinlife.payment.PenguinLifeWasherPaymentGateway
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiConfig
@@ -295,6 +296,17 @@ internal object PenguinLifeDataModule {
         @PenguinLifeSecretCipher secretCipher: FlashSecretCipher,
     ): PenguinLifeWasherInterceptionStore =
         PenguinLifeWasherInterceptionStore(
+            dataStore = dataStore,
+            secretCipher = secretCipher,
+        )
+
+    @Provides
+    @Singleton
+    fun provideWasherScannedStore(
+        @PenguinLifeDataStore dataStore: DataStore<Preferences>,
+        @PenguinLifeSecretCipher secretCipher: FlashSecretCipher,
+    ): PenguinLifeWasherScannedStore =
+        PenguinLifeWasherScannedStore(
             dataStore = dataStore,
             secretCipher = secretCipher,
         )

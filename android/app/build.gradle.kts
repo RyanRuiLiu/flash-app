@@ -68,6 +68,10 @@ android {
 
     lint {
         warningsAsErrors = true
+        // GradleDependency 是「上游有新版本可选」的提示而非代码缺陷：其结果随上游发版
+        // 日期波动（warningsAsErrors 下无新版即绿、发新版即红）。依赖升级作为独立任务
+        // 核实后再做，不作为提交门禁。
+        disable += "GradleDependency"
     }
 }
 

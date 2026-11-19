@@ -2,7 +2,11 @@ package com.ryanliu.flash.penguinlife.washer
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherDevices
+import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherScannedEntry
+import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherScannedStore
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherSessionCoordinator
+import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherSessionState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -16,6 +20,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 /** 洗衣机选程序 ViewModel；协调器管状态，页面只做映射与动作转发。 */
 @HiltViewModel
@@ -23,6 +28,7 @@ internal class PenguinLifeWasherViewModel
     @Inject
     constructor(
         private val coordinator: PenguinLifeWasherSessionCoordinator,
+        private val scannedStore: PenguinLifeWasherScannedStore,
     ) : ViewModel() {
         /**
          * 已在本页启动的 goodsId；null = 未启动。
@@ -48,6 +54,33 @@ internal class PenguinLifeWasherViewModel
                 .onEach { feedback ->
                     feedback?.let { message -> _messages.tryEmit(message) }
                 }.launchIn(viewModelScope)
+            viewModelScope.launch {
+                // 支付成功即登记扫码洗衣机（Running = 已支付且设备已启动）：
+                // 预设机主页卡常驻不登记；登记携带订单引用供卡片判终结，同机重洗更新。
+                coordinator.state.collect { state ->
+                    if (state !is PenguinLifeWasherSessionState.Running) {
+                        return@collect
+                    }
+                    val session = state.session
+                    if (PenguinLifeWasherDevices.ALL.any { preset ->
+                            preset.goodsId ==
+                                session.goodsId
+                        }
+                    ) {
+                        return@collect
+                    }
+                    val orderId = session.detailOrderId ?: return@collect
+                    scannedStore.register(
+                        PenguinLifeWasherScannedEntry(
+                            goodsId = session.goodsId,
+                            name = session.deviceName,
+                            orderId = orderId,
+                            payToken = session.payToken,
+                            createdAt = System.currentTimeMillis(),
+                        ),
+                    )
+                }
+            }
         }
 
         /** 页面状态。 */

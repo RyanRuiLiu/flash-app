@@ -90,6 +90,9 @@ fun FlashNavHost() {
         ) {
             PenguinLifeScanScreen(
                 onBack = { navController.performIfResumed { popBackStack() } },
+                onOpenWasher = { goodsId, deviceName ->
+                    navController.performIfResumed { navigate(Washer(goodsId, deviceName)) }
+                },
             )
         }
         composable<Washer>(

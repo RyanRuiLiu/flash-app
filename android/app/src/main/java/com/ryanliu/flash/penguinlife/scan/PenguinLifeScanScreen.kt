@@ -50,22 +50,33 @@ import com.ryanliu.flash.ui.theme.Tokens
 
 private const val PAGE_TITLE = "扫一扫"
 
-/** 扫码页：相机取景 + 权限引导 + 识别放行（饮水机直接开阀并返回主页）。 */
+/** 扫码页：相机取景 + 权限引导 + 识别放行（饮水机开阀回主页，洗衣机进选程序页）。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PenguinLifeScanScreen(
     onBack: () -> Unit,
+    onOpenWasher: (goodsId: String, deviceName: String) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: PenguinLifeScanViewModel = hiltViewModel(),
 ) {
     val permission = rememberScanPermissionUi()
     val liveTip by viewModel.liveTip.collectAsStateWithLifecycle()
-    val pendingScanned by viewModel.pendingScanned.collectAsStateWithLifecycle()
-    LaunchedEffect(pendingScanned) {
-        if (pendingScanned) {
-            // 先复位再返回：旋转重建组合时事件不会重放，杜绝二次弹栈。
-            viewModel.onScannedConsumed()
-            onBack()
+    val pendingOutcome by viewModel.pendingOutcome.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingOutcome) {
+        val outcome = pendingOutcome ?: return@LaunchedEffect
+        // 先复位再导航：旋转重建组合时事件不会重放，杜绝二次弹栈与二次导航。
+        viewModel.onScannedConsumed()
+        when (outcome) {
+            PenguinLifeScanOutcome.NavigateHome -> {
+                onBack()
+            }
+
+            is PenguinLifeScanOutcome.OpenWasher -> {
+                onOpenWasher(
+                    outcome.goodsId,
+                    outcome.deviceName,
+                )
+            }
         }
     }
     PenguinLifeScanScreenContent(
