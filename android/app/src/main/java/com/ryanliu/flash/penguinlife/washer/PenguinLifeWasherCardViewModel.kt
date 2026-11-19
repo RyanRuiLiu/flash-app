@@ -221,7 +221,7 @@ internal class PenguinLifeWasherCardViewModel
             return result.isSuccess
         }
 
-        /** 扫码登记剔除：无运行单且订单已终结（完成/失效/判非）即移除，传输失败保留待重试。 */
+        /** 扫码登记剔除：无运行单且订单已终结（完成/失效/判非）即移除，状态未知与传输失败保留待重试。 */
         private suspend fun pruneScannedDevices(scanned: List<PenguinLifeWasherScannedEntry>) {
             scanned.forEach { entry ->
                 if (entry.goodsId in runningOrders.value) {
@@ -231,7 +231,9 @@ internal class PenguinLifeWasherCardViewModel
                     .fetchOrderDetail(entry.orderId, payToken = entry.payToken)
                     .fold(
                         onSuccess = { detail ->
-                            if (detail.orderStatus != PenguinLifeWasherOrderStatus.RUNNING) {
+                            // 订单状态未知（响应缺字段）不算终结，防误删。
+                            val status = detail.orderStatus
+                            if (status != null && status != PenguinLifeWasherOrderStatus.RUNNING) {
                                 scannedStore.remove(entry.goodsId)
                             }
                         },
