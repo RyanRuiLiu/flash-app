@@ -61,7 +61,7 @@ internal class PenguinLifeScanViewModel
             _pendingOutcome.value = null
         }
 
-        /** 逐帧二维码回调：解析 → 去重 → 识别 → 饮水机直接开阀并返回主页。 */
+        /** 逐帧二维码回调：解析 → 去重 → 识别 → 按品类放行（饮水机开阀回主页，洗衣机进选程序页）。 */
         fun onBarcodeRawValue(rawValue: String) {
             val payload = PenguinLifeScanQrParser.parse(rawValue)
             if (payload == null) {
