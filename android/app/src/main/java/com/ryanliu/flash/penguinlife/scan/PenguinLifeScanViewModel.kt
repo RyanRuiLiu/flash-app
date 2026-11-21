@@ -39,6 +39,9 @@ internal class PenguinLifeScanViewModel
         /** 识别在途守卫：识别期间帧回调直接忽略（单槽语义，防速扫双开阀）。 */
         private var resolveInFlight = false
 
+        /** 已导航放行的码值：消费后同码不再自动放行（返回扫码页时相机仍对准旧码不重进）。 */
+        private var navigatedPayloadValue: String? = null
+
         /** 成功放行结果（导航一次消费）。 */
         private val _pendingOutcome = MutableStateFlow<PenguinLifeScanOutcome?>(null)
 
@@ -56,8 +59,9 @@ internal class PenguinLifeScanViewModel
                 initialValue = false,
             )
 
-        /** 成功放行结果已消费（导航后复位）。 */
+        /** 成功放行结果已消费（导航后复位，并记住码值防同码自动重放）。 */
         fun onScannedConsumed() {
+            navigatedPayloadValue = lastAcceptedValue
             _pendingOutcome.value = null
         }
 
@@ -69,10 +73,14 @@ internal class PenguinLifeScanViewModel
                 return
             }
             val now = System.currentTimeMillis()
-            val recentDuplicate =
-                payload.value == lastAcceptedValue &&
-                    now - lastAcceptedAtMs < DEDUP_WINDOW_MS
-            if (recentDuplicate || resolveInFlight) {
+            val skip =
+                payload.value == navigatedPayloadValue ||
+                    (
+                        payload.value == lastAcceptedValue &&
+                            now - lastAcceptedAtMs < DEDUP_WINDOW_MS
+                    ) ||
+                    resolveInFlight
+            if (skip) {
                 return
             }
             lastAcceptedValue = payload.value
