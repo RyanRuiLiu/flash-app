@@ -125,7 +125,8 @@ internal class PenguinLifeWasherOrderRepositoryImpl
             remote
                 .isCheckLocation(
                     mapOf(
-                        PenguinLifeApiConfig.FIELD_CATEGORY_CODE to CATEGORY_CODE_WASHER,
+                        PenguinLifeApiConfig.FIELD_CATEGORY_CODE to
+                            PenguinLifeApiConfig.CATEGORY_CODE_WASHER,
                         PenguinLifeApiConfig.FIELD_IMEI_LOWER to imei,
                         PenguinLifeApiConfig.FIELD_ORG_ID to orgId,
                     ),
@@ -322,7 +323,6 @@ internal class PenguinLifeWasherOrderRepositoryImpl
                 .getOrNull()
 
         private companion object {
-            const val CATEGORY_CODE_WASHER = "00"
             const val ORDER_LIST_PAGE = "1"
             const val ORDER_STATUS_PAID_QUERY = "500"
             const val BALANCE_PAY_FAILED_ORDER_ID = "-1"

@@ -116,4 +116,7 @@ internal object PenguinLifeApiConfig {
 
     /** 饮水机设备类型编码；开阀 orderRiskSign 的默认 categoryCode。 */
     const val CATEGORY_CODE_WATER_DISPENSER = "04"
+
+    /** 洗衣机设备类型编码。 */
+    const val CATEGORY_CODE_WASHER = "00"
 }

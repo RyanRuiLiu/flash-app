@@ -1,9 +1,10 @@
 package com.ryanliu.flash.penguinlife.data
 
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherDevice
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiConfig
 
 /** 洗衣机品类码（`goods/normal/details` 的 `categoryCode`）。 */
-internal const val WASHER_CATEGORY_CODE = "00"
+internal val WASHER_CATEGORY_CODE = PenguinLifeApiConfig.CATEGORY_CODE_WASHER
 
 /**
  * 设备状态卡条目：同一次 `goods/normal/details` 的展示短文案 + 深链字段。
