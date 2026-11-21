@@ -14,20 +14,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import timber.log.Timber
 
-/** 会话探测结果。 */
-enum class PenguinLifeSessionProbeResult {
-    /** 未登录，未发起探测。 */
-    IDLE,
-
-    /** 会话有效，或网络失败静默保留本地会话。 */
-    VALID,
-
-    /** token 已失效，本地会话已清。 */
-    INVALID,
-}
-
 /**
- * 会话业务规则：登录（短信验证码）、探测、登出、token 导入。
+ * 会话业务规则：登录（短信验证码）、登出、token 导入。
  */
 class PenguinLifeSessionRepository(
     private val remote: PenguinLifeRemoteDataSource,
@@ -95,34 +83,6 @@ class PenguinLifeSessionRepository(
         }
 
     /**
-     * 会话探测：未登录返回 [PenguinLifeSessionProbeResult.IDLE]；
-     * token 失效清本地会话返回 [PenguinLifeSessionProbeResult.INVALID]；
-     * 网络等失败静默保留本地会话返回 [PenguinLifeSessionProbeResult.VALID]。
-     */
-    suspend fun probeSession(): PenguinLifeSessionProbeResult {
-        if (!sessionHolder.session.isLoggedIn) {
-            return PenguinLifeSessionProbeResult.IDLE
-        }
-        val tokenAtStart = sessionHolder.session.token
-        return remote
-            .userInfo(fields = emptyMap())
-            .fold(
-                onSuccess = { envelope ->
-                    runCatching { envelope.requireSuccess() }
-                        .fold(
-                            onSuccess = { PenguinLifeSessionProbeResult.VALID },
-                            onFailure = { error ->
-                                handleProbeError(error, tokenAtStart)
-                            },
-                        )
-                },
-                onFailure = { error ->
-                    handleProbeError(error, tokenAtStart)
-                },
-            )
-    }
-
-    /**
      * 仅清除本地登录信息；服务端 token 不注销，仍可经 Token 导入复用。
      */
     suspend fun clearLocalSession() {
@@ -182,18 +142,6 @@ class PenguinLifeSessionRepository(
 
     private fun decodePhone(envelope: PenguinLifeApiEnvelope): String =
         (envelope.data as? JsonObject)?.get("phone").asStringOrNull() ?: ""
-
-    private suspend fun handleProbeError(
-        error: Throwable,
-        tokenAtStart: String,
-    ): PenguinLifeSessionProbeResult =
-        if (error is PenguinLifeError.NotLoggedIn && sessionHolder.session.token == tokenAtStart) {
-            localStore.clearSession()
-            PenguinLifeSessionProbeResult.INVALID
-        } else {
-            Timber.w(error, "会话探测失败，保留本地会话")
-            PenguinLifeSessionProbeResult.VALID
-        }
 
     private fun decodeToken(envelope: PenguinLifeApiEnvelope): String =
         (envelope.data as? JsonObject)?.get("token").asStringOrNull() ?: ""

@@ -91,39 +91,6 @@ internal class PenguinLifeSessionRepositoryTest {
         }
 
     @Test
-    fun probeSession_withoutLocalToken_returnsIdle() =
-        runTest {
-            assertEquals(PenguinLifeSessionProbeResult.IDLE, repository.probeSession())
-        }
-
-    @Test
-    fun probeSession_notLoggedIn_clearsSessionAndReturnsInvalid() =
-        runTest {
-            sessionHolder.set(PenguinLifeSession(token = "expired"))
-            server.enqueue(MockResponse().setBody("""{"code":2,"msg":"请登录"}"""))
-            assertEquals(PenguinLifeSessionProbeResult.INVALID, repository.probeSession())
-            assertEquals(PenguinLifeSession(), sessionHolder.session)
-        }
-
-    @Test
-    fun probeSession_networkError_keepsLocalSession() =
-        runTest {
-            sessionHolder.set(PenguinLifeSession(token = "tk-1"))
-            server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
-            assertEquals(PenguinLifeSessionProbeResult.VALID, repository.probeSession())
-            assertEquals("tk-1", sessionHolder.session.token)
-        }
-
-    @Test
-    fun probeSession_valid_returnsValidWithoutClearing() =
-        runTest {
-            sessionHolder.set(PenguinLifeSession(token = "tk-1"))
-            server.enqueue(MockResponse().setBody("""{"code":0,"msg":"成功","data":{},"t":1}"""))
-            assertEquals(PenguinLifeSessionProbeResult.VALID, repository.probeSession())
-            assertEquals("tk-1", sessionHolder.session.token)
-        }
-
-    @Test
     fun logout_clearsSessionLocally() =
         runTest {
             localStore.saveSession(PenguinLifeSession(token = "tk-1", phone = PHONE))
