@@ -7,6 +7,7 @@ import com.ryanliu.flash.penguinlife.data.penguinLifeBusinessMessageOrNull
 import com.ryanliu.flash.penguinlife.di.PenguinLifeCoroutineScope
 import com.ryanliu.flash.penguinlife.payment.PenguinLifeWasherPaymentGateway
 import com.ryanliu.flash.penguinlife.payment.PenguinLifeWasherPaymentResult
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeError
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
@@ -388,37 +389,43 @@ internal class PenguinLifeWasherSessionCoordinator
             return base.copy(payToken = token)
         }
 
-        /** preview 缺失时测算：自动选优 +（截取模式）显式重选，实付与最优净价一致。 */
+        /**
+         * preview 缺失时测算：自动选优 +（截取模式）显式重选，实付与最优净价一致。
+         * 截取会话登录态被拒（token 过期）时作废 token 重领一次后重测，避免停留页面
+         * 期间会话过期后陷入「价格获取失败」循环。
+         */
         private suspend fun ensurePreview(
             session: PenguinLifeWasherSession,
         ): PenguinLifeWasherSession {
             if (session.preview != null) {
                 return session
             }
-            val autoPreview =
-                orderRepository
-                    .preview(
-                        itemsJson = buildWasherItemsJson(session),
-                        forbiddenPromotionsJson =
-                            buildWasherForbiddenPromotions(session.device.orgId),
-                        payToken = session.payToken,
-                    ).getOrElse { error ->
+            val (effective, autoPreview) =
+                runCatching {
+                    session to previewOnce(session, payToken = session.payToken)
+                }.getOrElse { error ->
+                    if (session.payToken == null ||
+                        error !is PenguinLifeError.NotLoggedIn
+                    ) {
                         throw PricingFailure(
                             pricingStepMessage(error, PenguinLifeWasherSessionCopy.PREVIEW_FAILED),
                         )
                     }
+                    val reissued = ensureToken(session.copy(payToken = null))
+                    reissued to previewOnce(reissued, payToken = reissued.payToken)
+                }
             // 截取模式二次测算：显式选中优惠项（券 + 积分）；原生模式自动选优即净价。
             val preview =
-                if (session.payToken != null) {
+                if (effective.payToken != null) {
                     orderRepository
                         .preview(
-                            itemsJson = buildWasherItemsJson(session),
+                            itemsJson = buildWasherItemsJson(effective),
                             promotionsJson =
                                 buildWasherReselectedPromotionsJson(autoPreview.promotionsJson),
                             isAutoSelectPromotion = PROMOTION_SELECTION_MANUAL,
                             forbiddenPromotionsJson =
-                                buildWasherForbiddenPromotions(session.device.orgId),
-                            payToken = session.payToken,
+                                buildWasherForbiddenPromotions(effective.device.orgId),
+                            payToken = effective.payToken,
                         ).getOrElse { error ->
                             throw PricingFailure(
                                 pricingStepMessage(
@@ -430,8 +437,21 @@ internal class PenguinLifeWasherSessionCoordinator
                 } else {
                     autoPreview
                 }
-            return session.copy(preview = preview)
+            return effective.copy(preview = preview)
         }
+
+        /** 单次 preview 请求（自动选优）；原始错误向外传播（重领判定按错误类型）。 */
+        private suspend fun previewOnce(
+            session: PenguinLifeWasherSession,
+            payToken: String?,
+        ): PenguinLifeWasherPreview =
+            orderRepository
+                .preview(
+                    itemsJson = buildWasherItemsJson(session),
+                    forbiddenPromotionsJson =
+                        buildWasherForbiddenPromotions(session.device.orgId),
+                    payToken = payToken,
+                ).getOrThrow()
 
         /** 渠道与支付方式缺失时解析并缓存。 */
         private suspend fun ensurePayMethod(
