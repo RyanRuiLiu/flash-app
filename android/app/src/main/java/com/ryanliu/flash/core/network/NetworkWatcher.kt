@@ -25,6 +25,8 @@ import kotlinx.coroutines.flow.asStateFlow
  *
  * 任一维度经历「不可用 → 可用」跃迁即发射；replay 1 补救无订阅期间错过的
  * 恢复事件（App 已关闭时发生的恢复，下次打开首页补刷一次）。
+ * 发射依赖系统契约：onAvailable 之后必然回调 onCapabilitiesChanged，恢复判定
+ * 全在能力位回调内完成（onAvailable 仅刷新系统内部状态，无需覆写）。
  * 消费方各自合并抖动：刷新入口已有进行中守卫，不做防抖。
  */
 @Singleton
