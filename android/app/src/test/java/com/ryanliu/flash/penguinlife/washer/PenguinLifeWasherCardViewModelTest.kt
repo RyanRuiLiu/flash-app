@@ -1,0 +1,186 @@
+package com.ryanliu.flash.penguinlife.washer
+
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.test.core.app.ApplicationProvider
+import com.ryanliu.flash.core.network.NetworkWatcher
+import com.ryanliu.flash.core.security.PassThroughCipher
+import com.ryanliu.flash.penguinlife.core.PenguinLifeSession
+import com.ryanliu.flash.penguinlife.core.PenguinLifeSessionHolder
+import com.ryanliu.flash.penguinlife.data.washer.FakeCatalog
+import com.ryanliu.flash.penguinlife.data.washer.FakeDeviceRepository
+import com.ryanliu.flash.penguinlife.data.washer.FakeOrderRepository
+import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherInterceptionStore
+import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherScannedEntry
+import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherScannedStore
+import com.ryanliu.flash.penguinlife.session.PenguinLifeLocalSessionStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * 主页洗衣机卡回归测试：动态格子聚合、订单终结剔除、状态未知与传输失败保留、
+ * 会话失效不执行剔除（防误删门）。
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+internal class PenguinLifeWasherCardViewModelTest {
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    private val testDispatcher = StandardTestDispatcher()
+    private lateinit var scannedStore: PenguinLifeWasherScannedStore
+    private lateinit var orderRepository: FakeOrderRepository
+    private lateinit var sessionStore: PenguinLifeLocalSessionStore
+    private lateinit var viewModel: PenguinLifeWasherCardViewModel
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(testDispatcher)
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val dataStore =
+            PreferenceDataStoreFactory.create(
+                scope = kotlinx.coroutines.CoroutineScope(testDispatcher),
+                produceFile = { tempFolder.newFile("card_session.preferences_pb") },
+            )
+        sessionStore =
+            PenguinLifeLocalSessionStore(
+                dataStore = dataStore,
+                sessionHolder = PenguinLifeSessionHolder().apply { markHydrated() },
+                secretCipher = PassThroughCipher(),
+            )
+        scannedStore =
+            PenguinLifeWasherScannedStore(
+                dataStore =
+                    PreferenceDataStoreFactory.create(
+                        scope = kotlinx.coroutines.CoroutineScope(testDispatcher),
+                        produceFile = { tempFolder.newFile("card_scanned.preferences_pb") },
+                    ),
+                secretCipher = PassThroughCipher(),
+            )
+        val interceptionStore =
+            PenguinLifeWasherInterceptionStore(
+                dataStore =
+                    PreferenceDataStoreFactory.create(
+                        scope = kotlinx.coroutines.CoroutineScope(testDispatcher),
+                        produceFile = { tempFolder.newFile("card_interception.preferences_pb") },
+                    ),
+                secretCipher = PassThroughCipher(),
+            )
+        orderRepository = FakeOrderRepository()
+        viewModel =
+            PenguinLifeWasherCardViewModel(
+                deviceRepository = FakeDeviceRepository(),
+                orderRepository = orderRepository,
+                sessionStore = sessionStore,
+                interceptionStore = interceptionStore,
+                scannedStore = scannedStore,
+                networkWatcher = NetworkWatcher(context),
+            )
+        // 未登录的空会话即当前态；避免构造期刷新与用例刷新相互排队。
+        runTest { advanceUntilIdle() }
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    private suspend fun registerScanned(orderId: String = "order-scan") {
+        scannedStore.register(
+            PenguinLifeWasherScannedEntry(
+                goodsId = SCANNED_GOODS_ID,
+                name = "洗衣机",
+                orderId = orderId,
+                payToken = null,
+                createdAt = 1L,
+            ),
+        )
+    }
+
+    private fun kotlinx.coroutines.test.TestScope.advanceAndAssertCard(vararg goodsIds: String) {
+        advanceUntilIdle()
+        val state = viewModel.cardState.value
+        assertEquals(goodsIds.toList(), state.devices.map { it.goodsId })
+    }
+
+    @Test
+    fun refresh_mergesPresetAndScannedDevices() =
+        runTest {
+            registerScanned()
+            viewModel.refreshOnEntry()
+            advanceAndAssertCard(
+                "1101169505",
+                "1101169506",
+                "1101169507",
+                SCANNED_GOODS_ID,
+            )
+            assertEquals(4, viewModel.cardState.value.entries.size)
+        }
+
+    @Test
+    fun prune_finishedOrderRemovesScanned() =
+        runTest {
+            sessionStore.saveSession(PenguinLifeSession(token = "tk", phone = "138"))
+            advanceUntilIdle()
+            registerScanned()
+            orderRepository.orderDetailStatus = 3
+            viewModel.refreshOnEntry()
+            advanceUntilIdle()
+            assertTrue(scannedStore.entries.first().isEmpty())
+        }
+
+    @Test
+    fun prune_unknownStatusKeepsScanned() =
+        runTest {
+            sessionStore.saveSession(PenguinLifeSession(token = "tk", phone = "138"))
+            registerScanned()
+            orderRepository.orderDetailStatus = null
+            viewModel.refreshOnEntry()
+            advanceUntilIdle()
+            assertEquals(1, scannedStore.entries.first().size)
+        }
+
+    @Test
+    fun prune_transportFailureKeepsScanned() =
+        runTest {
+            sessionStore.saveSession(PenguinLifeSession(token = "tk", phone = "138"))
+            registerScanned()
+            orderRepository.failDetail = true
+            viewModel.refreshOnEntry()
+            advanceUntilIdle()
+            assertEquals(1, scannedStore.entries.first().size)
+        }
+
+    @Test
+    fun prune_skippedWhenOrderListFails() =
+        runTest {
+            sessionStore.saveSession(PenguinLifeSession(token = "tk", phone = "138"))
+            advanceUntilIdle()
+            registerScanned()
+            orderRepository.failStatusOrders = true
+            viewModel.refreshOnEntry()
+            advanceUntilIdle()
+            // order/list 失败（本人会话不可信）：剔除步骤不执行，登记保留。
+            assertEquals(1, scannedStore.entries.first().size)
+        }
+
+    private companion object {
+        const val SCANNED_GOODS_ID = "1101177777"
+    }
+}
