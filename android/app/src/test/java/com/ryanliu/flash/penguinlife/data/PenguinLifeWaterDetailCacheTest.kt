@@ -106,6 +106,7 @@ internal class PenguinLifeWaterDetailCacheTest {
         }
 
     private companion object {
-        const val CAPACITY = 64
+        // 引用生产常量：容量调整时测试自动跟随，淘汰断言不静默失效。
+        const val CAPACITY = PenguinLifeWaterDetailCache.CAPACITY
     }
 }

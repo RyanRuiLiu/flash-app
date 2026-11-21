@@ -96,7 +96,7 @@ class PenguinLifeWaterDetailCache(
         }
     }
 
-    private companion object {
+    internal companion object {
         const val CAPACITY = 64
     }
 }
