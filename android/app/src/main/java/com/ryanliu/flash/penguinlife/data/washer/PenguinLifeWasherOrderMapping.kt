@@ -98,7 +98,7 @@ internal fun PenguinLifeWasherHealthDto.toHealth(): PenguinLifeWasherHealth =
     )
 
 /** skuInfo 可能是内联对象或 JSON 字符串，统一提取 markMinutes。 */
-private fun kotlinx.serialization.json.JsonElement?.markMinutesFromSkuInfo(): Int? =
+internal fun kotlinx.serialization.json.JsonElement?.markMinutesFromSkuInfo(): Int? =
     when (this) {
         is kotlinx.serialization.json.JsonObject -> {
             (this["markMinutes"] as? kotlinx.serialization.json.JsonPrimitive)
