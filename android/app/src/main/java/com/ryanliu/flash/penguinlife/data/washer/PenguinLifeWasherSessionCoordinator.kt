@@ -50,7 +50,7 @@ internal class PenguinLifeWasherSessionCoordinator
         private val paymentGateway: PenguinLifeWasherPaymentGateway,
         private val lastSkuStore: PenguinLifeWasherLastSkuStore,
         private val payTokenProvider: WasherPayTokenProvider,
-        private val interceptionStore: PenguinLifeWasherInterceptionStore,
+        internal val interceptionStore: PenguinLifeWasherInterceptionStore,
     ) {
         private val mutableState =
             MutableStateFlow<PenguinLifeWasherSessionState>(

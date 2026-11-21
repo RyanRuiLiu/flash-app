@@ -14,6 +14,8 @@ import com.ryanliu.flash.penguinlife.remote.PenguinLifeError
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -25,7 +27,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 /**
- * 洗衣机测价链回归测试：截取会话登录态被拒时作废 token 重领一次后重测（死循环防线）。
+ * 洗衣机测价/支付链回归测试：截取会话 401 重领重测贯穿、0 元单余额分流、确认下单全链到运行态。
  */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 internal class PenguinLifeWasherSessionCoordinatorTest {
@@ -79,6 +81,7 @@ internal class PenguinLifeWasherSessionCoordinatorTest {
     private class FakeOrderRepository : PenguinLifeWasherOrderRepository {
         var previewCalls = 0
         var firstPreviewFails = true
+        var realPrice = "3.00"
         val previewTokens = mutableListOf<String?>()
 
         override suspend fun preview(
@@ -98,7 +101,7 @@ internal class PenguinLifeWasherSessionCoordinatorTest {
                         tradeType = 1,
                         originPrice = null,
                         discountPrice = null,
-                        realPrice = "3.00",
+                        realPrice = realPrice,
                         items = emptyList(),
                         promotionsJson = null,
                     ),
@@ -113,24 +116,13 @@ internal class PenguinLifeWasherSessionCoordinatorTest {
             orgId: String,
             combineOrderStatus: Boolean,
             payToken: String?,
-        ): Result<List<PenguinLifeWasherPayChannel>> =
-            Result.success(
-                listOf(
-                    PenguinLifeWasherPayChannel(
-                        method = 13,
-                        methodName = "支付宝",
-                        defaultFlag = true,
-                        useStatus = true,
-                        sort = 1,
-                    ),
-                ),
-            )
+        ): Result<List<PenguinLifeWasherPayChannel>> = Result.success(allChannels())
 
         override suspend fun fetchAgainPayChannels(
             orderNo: String,
             shopId: String,
             payToken: String?,
-        ): Result<List<PenguinLifeWasherPayChannel>> = Result.success(emptyList())
+        ): Result<List<PenguinLifeWasherPayChannel>> = Result.success(allChannels())
 
         override suspend fun checkDevice(goodsId: String): Result<PenguinLifeWasherHealth> =
             Result.success(PenguinLifeWasherHealth(msgId = null, health = true, faultDesc = null))
@@ -233,10 +225,15 @@ internal class PenguinLifeWasherSessionCoordinatorTest {
     }
 
     private class FakePaymentGateway : PenguinLifeWasherPaymentGateway {
+        var payCalls = 0
+
         override suspend fun pay(
             activity: android.app.Activity?,
             orderInfo: String,
-        ): PenguinLifeWasherPaymentResult = PenguinLifeWasherPaymentResult.Success
+        ): PenguinLifeWasherPaymentResult {
+            payCalls += 1
+            return PenguinLifeWasherPaymentResult.Success
+        }
     }
 
     private class FakeLastSkuStore : PenguinLifeWasherLastSkuStore {
@@ -269,23 +266,29 @@ internal class PenguinLifeWasherSessionCoordinatorTest {
     private fun TestScope.buildCoordinator(
         provider: FakePayTokenProvider,
         orderRepository: FakeOrderRepository,
+        gateway: FakePaymentGateway = FakePaymentGateway(),
     ): PenguinLifeWasherSessionCoordinator =
         PenguinLifeWasherSessionCoordinator(
             scope = CoroutineScope(coroutineContext),
             deviceRepository = FakeDeviceRepository(),
             orderRepository = orderRepository,
-            paymentGateway = FakePaymentGateway(),
+            paymentGateway = gateway,
             lastSkuStore = FakeLastSkuStore(),
             payTokenProvider = provider,
-            interceptionStore =
-                PenguinLifeWasherInterceptionStore(
-                    dataStore =
-                        PreferenceDataStoreFactory.create(
-                            produceFile = { tempFolder.newFile("coord_test.preferences_pb") },
-                        ),
-                    secretCipher = PassThroughCipher(),
-                ),
+            interceptionStore = buildInterceptionStore(),
         )
+
+    private fun buildInterceptionStore(): PenguinLifeWasherInterceptionStore =
+        PenguinLifeWasherInterceptionStore(
+            dataStore =
+                PreferenceDataStoreFactory.create(
+                    produceFile = { tempFolder.newFile("coord_test.preferences_pb") },
+                ),
+            secretCipher = PassThroughCipher(),
+        )
+
+    private suspend fun PenguinLifeWasherSessionCoordinator.interceptionOrderIds(): List<String> =
+        interceptionStore.entries.first().map { entry -> entry.orderId }
 
     @Test
     fun interception_previewRejected_reissuesTokenAndReprices() =
@@ -297,7 +300,7 @@ internal class PenguinLifeWasherSessionCoordinatorTest {
             advanceUntilIdle()
 
             val state = coordinator.state.value as PenguinLifeWasherSessionState.SelectingSku
-            // 首测 401 后重领 token-2 再测成功：token/价格均按新会话贯穿。
+            // 首测 401 后重领 token-2：重测与二次重选（显式优惠）均用新 token。
             assertEquals(2, provider.acquisitions)
             assertEquals(
                 listOf<String?>("token-1", "token-2", "token-2"),
@@ -323,6 +326,76 @@ internal class PenguinLifeWasherSessionCoordinatorTest {
             assertNull(state.session.payToken)
             assertEquals("3.00", state.session.preview?.realPrice)
         }
+
+    @Test
+    fun confirm_zeroPriceRoutesBalanceWithoutGateway() =
+        runTest {
+            val provider = FakePayTokenProvider().apply { enabled = false }
+            val orderRepository =
+                FakeOrderRepository().apply {
+                    firstPreviewFails = false
+                    realPrice = "0.00"
+                }
+            val gateway = FakePaymentGateway()
+            val coordinator = buildCoordinator(provider, orderRepository, gateway)
+            coordinator.start(GOODS_ID, imei = "", deviceName = "4号-左")
+            advanceUntilIdle()
+            coordinator.confirmAndPay(activity = null)
+            advanceUntilIdle()
+
+            val state = coordinator.state.value as PenguinLifeWasherSessionState.Running
+            // 0 元单走余额支付：不拉起第三方支付。
+            assertEquals(0, gateway.payCalls)
+            assertEquals("order-1", state.session.detailOrderId)
+        }
+
+    @Test
+    fun confirm_fullChainReachesRunningAndRegisters() {
+        // 全链含真实 DataStore 落盘：用真实时间轮询（虚拟时间与 DataStore 的 IO 调度不兼容）。
+        kotlinx.coroutines.runBlocking {
+            val provider = FakePayTokenProvider()
+            val orderRepository = FakeOrderRepository()
+            val gateway = FakePaymentGateway()
+            val coordinator =
+                PenguinLifeWasherSessionCoordinator(
+                    scope = CoroutineScope(kotlinx.coroutines.Dispatchers.IO),
+                    deviceRepository = FakeDeviceRepository(),
+                    orderRepository = orderRepository,
+                    paymentGateway = gateway,
+                    lastSkuStore = FakeLastSkuStore(),
+                    payTokenProvider = provider,
+                    interceptionStore = buildInterceptionStore(),
+                )
+            coordinator.start(GOODS_ID, imei = "", deviceName = "4号-左")
+            kotlinx.coroutines.runBlocking { kotlinx.coroutines.delay(500) }
+            // 测价就绪后确认下单：全链走真实 DataStore 登记与支付分流。
+            coordinator.confirmAndPay(activity = null)
+            var lastState: PenguinLifeWasherSessionState? = null
+            try {
+                kotlinx.coroutines.withTimeout(20_000) {
+                    while (coordinator.state.value !is PenguinLifeWasherSessionState.Running) {
+                        lastState = coordinator.state.value
+                        kotlinx.coroutines.delay(50)
+                    }
+                }
+            } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                val selecting = lastState as? PenguinLifeWasherSessionState.SelectingSku
+                org.junit.Assert.fail(
+                    "停在 ${lastState?.let { it::class.simpleName }} " +
+                        "err=${selecting?.errorMessage} " +
+                        "previewCalls=${orderRepository.previewCalls} " +
+                        "acquisitions=${provider.acquisitions} " +
+                        "payToken=${selecting?.session?.payToken} " +
+                        "priceLoading=${selecting?.priceLoading} ($e)",
+                )
+            }
+            val state = coordinator.state.value as PenguinLifeWasherSessionState.Running
+            assertEquals("order-1", state.session.detailOrderId)
+            assertEquals(1, gateway.payCalls)
+            // 建单成功即登记截取单（建单时点），支付链完成不影响登记。
+            assertEquals(listOf("order-1"), coordinator.interceptionOrderIds())
+        }
+    }
 
     private companion object {
         const val GOODS_ID = "1101169505"
@@ -358,6 +431,24 @@ internal class PenguinLifeWasherSessionCoordinatorTest {
                 scanAvailable = true,
                 stockState = null,
                 extAttrJson = null,
+            )
+
+        fun allChannels(): List<PenguinLifeWasherPayChannel> =
+            listOf(
+                PenguinLifeWasherPayChannel(
+                    method = 2,
+                    methodName = "余额",
+                    defaultFlag = false,
+                    useStatus = true,
+                    sort = 2,
+                ),
+                PenguinLifeWasherPayChannel(
+                    method = 13,
+                    methodName = "支付宝",
+                    defaultFlag = true,
+                    useStatus = true,
+                    sort = 1,
+                ),
             )
     }
 }
