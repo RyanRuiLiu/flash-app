@@ -7,6 +7,8 @@ import com.ryanliu.flash.core.security.FlashSecretCipher
 import com.ryanliu.flash.xinghuo.core.XinghuoSession
 import com.ryanliu.flash.xinghuo.core.XinghuoSessionHolder
 import com.ryanliu.flash.xinghuo.data.XinghuoSettingsState
+import java.io.IOException
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -69,16 +71,23 @@ class XinghuoLocalDataSource(
         saveLogin(XinghuoSession(), password = "")
     }
 
-    /** 已存登录凭据（解密后）；未配置或损坏返回 null，供会话失效自动重登。 */
+    /** 已存登录凭据（解密后）；未配置/损坏/读取失败返回 null，供会话失效自动重登。 */
     suspend fun storedCredentials(): Pair<String, String>? =
-        dataStore.data.first().let { stored ->
-            val account = decodeField(stored[XinghuoPreferenceKeys.ACCOUNT])
-            val password = decodeField(stored[XinghuoPreferenceKeys.PASSWORD])
-            if (account.isNullOrBlank() || password.isNullOrBlank()) {
-                null
-            } else {
-                account to password
+        try {
+            dataStore.data.first().let { stored ->
+                val account = decodeField(stored[XinghuoPreferenceKeys.ACCOUNT])
+                val password = decodeField(stored[XinghuoPreferenceKeys.PASSWORD])
+                if (account.isNullOrBlank() || password.isNullOrBlank()) {
+                    null
+                } else {
+                    account to password
+                }
             }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: IOException) {
+            Timber.w(error, "星火助手凭据读取失败，按未配置继续")
+            null
         }
 
     private fun publish(
