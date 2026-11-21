@@ -483,7 +483,7 @@ internal class PenguinLifeWasherSessionCoordinator
             val needsLocation =
                 orderRepository
                     .checkLocation(session.imei, session.device.orgId.orEmpty())
-                    .orAbort(session, PenguinLifeWasherSessionCopy.LOCATION_REQUIRED)
+                    .orAbort(session, PenguinLifeWasherSessionCopy.LOCATION_CHECK_FAILED)
             if (needsLocation) {
                 abort(session, PenguinLifeWasherSessionCopy.LOCATION_REQUIRED)
             }

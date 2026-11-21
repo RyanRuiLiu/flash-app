@@ -125,6 +125,7 @@ object PenguinLifeWasherSessionCopy {
     const val NO_ALIPAY = "当前设备不支持支付宝支付"
     const val HEALTH_FAILED = "设备当前不可用"
     const val HEALTH_TIMEOUT = "设备状态检查超时，请重试"
+    const val LOCATION_CHECK_FAILED = "定位检查失败，请重试"
     const val LOCATION_REQUIRED = "该设备需要位置信息，暂不支持"
     const val CREATE_FAILED = "创建订单失败，请重试"
     const val COMBINE_DETAIL_FAILED = "订单信息解析失败，请重试"
