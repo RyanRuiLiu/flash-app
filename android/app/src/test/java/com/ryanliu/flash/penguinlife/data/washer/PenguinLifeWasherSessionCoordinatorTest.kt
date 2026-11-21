@@ -397,6 +397,26 @@ internal class PenguinLifeWasherSessionCoordinatorTest {
         }
     }
 
+    @Test
+    fun interceptionToggleAfterStart_rebuildsSessionOnConfirm() =
+        runTest {
+            val provider = FakePayTokenProvider()
+            val orderRepository = FakeOrderRepository().apply { firstPreviewFails = false }
+            val coordinator = buildCoordinator(provider, orderRepository)
+            coordinator.start(GOODS_ID, imei = "", deviceName = "4号-左")
+            advanceUntilIdle()
+            // 页面停留期间关闭截取开关后确认：旧 token/价格/未支付单全部作废，
+            // 按原生模式全新贯穿（不再领取池 token）。
+            provider.enabled = false
+            coordinator.confirmAndPay(activity = null)
+            advanceUntilIdle()
+
+            val state = coordinator.state.value as PenguinLifeWasherSessionState.Running
+            assertNull(state.session.payToken)
+            assertEquals(1, provider.acquisitions)
+            assertEquals("3.00", state.session.preview?.realPrice)
+        }
+
     private companion object {
         const val GOODS_ID = "1101169505"
 
