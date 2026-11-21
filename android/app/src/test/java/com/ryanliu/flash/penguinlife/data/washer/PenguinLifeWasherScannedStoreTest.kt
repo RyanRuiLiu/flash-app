@@ -68,6 +68,18 @@ internal class PenguinLifeWasherScannedStoreTest {
         }
 
     @Test
+    fun register_sameGoodsKeepsPosition() =
+        runTest {
+            val store = buildStore()
+            val b = ENTRY.copy(goodsId = "1101178888", orderId = "order-b")
+            store.register(ENTRY)
+            store.register(b)
+            // 同机重洗原位更新：登记顺序不变，卡片格子位置不跳动。
+            store.register(ENTRY.copy(orderId = "order-new"))
+            assertEquals(listOf("order-new", "order-b"), store.entries.first().map { it.orderId })
+        }
+
+    @Test
     fun register_multipleEntries_bothSurvive() =
         runTest {
             val store = buildStore()

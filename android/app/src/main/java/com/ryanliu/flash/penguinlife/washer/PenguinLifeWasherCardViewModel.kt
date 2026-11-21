@@ -221,7 +221,10 @@ internal class PenguinLifeWasherCardViewModel
             return result.isSuccess
         }
 
-        /** 扫码登记剔除：无运行单且订单已终结（完成/失效/判非）即移除，状态未知与传输失败保留待重试。 */
+        /**
+         * 扫码登记剔除：无运行单且订单已终结（完成/失效/判非）即移除，
+         * 状态未知与传输失败保留待重试。
+         */
         private suspend fun pruneScannedDevices(scanned: List<PenguinLifeWasherScannedEntry>) {
             scanned.forEach { entry ->
                 if (entry.goodsId in runningOrders.value) {
@@ -234,18 +237,30 @@ internal class PenguinLifeWasherCardViewModel
                             // 订单状态未知（响应缺字段）不算终结，防误删。
                             val status = detail.orderStatus
                             if (status != null && status != PenguinLifeWasherOrderStatus.RUNNING) {
-                                scannedStore.remove(entry.goodsId)
+                                removeIfUnchanged(entry)
                             }
                         },
                         onFailure = { error ->
                             // 服务端明确判非（订单不存在等）才移除；传输失败保留待下次。
                             if (error.penguinLifeBusinessMessageOrNull() != null) {
-                                scannedStore.remove(entry.goodsId)
+                                removeIfUnchanged(entry)
                             } else {
                                 Timber.w(error, "扫码洗衣机订单查询失败，保留登记待重试")
                             }
                         },
                     )
+            }
+        }
+
+        /**
+         * 快照订单仍是当前登记才移除：同机重洗已更新订单引用（新单在跑）时跳过，
+         * 防剔除与登记并发下新登记被旧单判定误删。
+         */
+        private suspend fun removeIfUnchanged(entry: PenguinLifeWasherScannedEntry) {
+            val current =
+                scannedStore.entries.first().firstOrNull { item -> item.goodsId == entry.goodsId }
+            if (current?.orderId == entry.orderId) {
+                scannedStore.remove(entry.goodsId)
             }
         }
 

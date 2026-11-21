@@ -39,7 +39,7 @@ class PenguinLifeWasherScannedStore
         private val dataStore: DataStore<Preferences>,
         private val secretCipher: FlashSecretCipher,
     ) {
-        /** 当前登记（添加时间升序）。 */
+        /** 当前登记（首次添加顺序；同机重洗原位更新，格子位置不变）。 */
         val entries: Flow<List<PenguinLifeWasherScannedEntry>> =
             dataStore.data
                 .map { stored -> decode(stored) }
@@ -52,11 +52,18 @@ class PenguinLifeWasherScannedStore
                     }
                 }
 
-        /** 登记一台扫码洗衣机（同 goodsId 更新名称与订单引用，支持同机重洗）。 */
+        /** 登记一台扫码洗衣机（同 goodsId 原位更新名称与订单引用，支持同机重洗）。 */
         suspend fun register(entry: PenguinLifeWasherScannedEntry) {
             dataStore.edit { stored ->
-                val current = decode(stored).filterNot { item -> item.goodsId == entry.goodsId }
-                stored[KEY] = encode(current + entry)
+                val current = decode(stored)
+                val existingIndex = current.indexOfFirst { item -> item.goodsId == entry.goodsId }
+                val next =
+                    if (existingIndex >= 0) {
+                        current.toMutableList().also { list -> list[existingIndex] = entry }
+                    } else {
+                        current + entry
+                    }
+                stored[KEY] = encode(next)
             }
         }
 
