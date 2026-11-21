@@ -46,15 +46,16 @@ class PenguinLifeWaterDetailCache(
         }
     }
 
-    /** 解析磁盘快照并逐条恢复；整体损坏与单条损坏均忽略。 */
-    private suspend fun restore(raw: String) {
+    /** 解析磁盘快照并仅填充内存（数据本就在磁盘，无需写回）；整体损坏与单条损坏均忽略。 */
+    private fun restore(raw: String) {
         runCatching {
             val persisted =
                 Json.decodeFromString(MapSerializer(String.serializer(), String.serializer()), raw)
             persisted.forEach { (orderId, json) ->
                 runCatching {
-                    put(orderId, Json.parseToJsonElement(json) as JsonObject)
-                }
+                    val detail = Json.parseToJsonElement(json) as? JsonObject ?: return@runCatching
+                    synchronized(cache) { cache[orderId] = detail }
+                }.onFailure { error -> Timber.w(error, "饮水详情缓存单条恢复失败，忽略") }
             }
         }.onFailure { error -> Timber.w(error, "饮水详情缓存恢复失败，忽略") }
     }
