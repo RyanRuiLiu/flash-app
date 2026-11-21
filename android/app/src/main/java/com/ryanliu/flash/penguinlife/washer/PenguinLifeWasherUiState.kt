@@ -137,6 +137,10 @@ internal fun PenguinLifeWasherSessionState.toWasherUiState(): PenguinLifeWasherU
                 priceLoading = priceLoading,
                 errorMessage = errorMessage,
                 canSubmit = session.selectedSkuId != null,
+                announcement =
+                    session.device.announcementContent
+                        .orEmpty()
+                        .trim(),
             )
         }
 

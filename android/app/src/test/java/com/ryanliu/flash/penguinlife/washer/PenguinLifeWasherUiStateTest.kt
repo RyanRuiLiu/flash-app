@@ -18,7 +18,8 @@ internal class PenguinLifeWasherUiStateTest {
             goodsId = FakeCatalog.GOODS_ID,
             deviceName = FakeCatalog.fakeDevice().name.orEmpty(),
             imei = FakeCatalog.fakeDevice().imei.orEmpty(),
-            device = FakeCatalog.fakeDevice(),
+            device =
+                FakeCatalog.fakeDevice().copy(announcementContent = "维护中"),
             skus = emptyList(),
             attachItems = emptyList(),
             preview =
@@ -42,6 +43,8 @@ internal class PenguinLifeWasherUiStateTest {
         assertEquals("确认下单 · ¥3.00", action.label)
         assertTrue(action.enabled)
         assertEquals(PenguinLifeWasherAction.Confirm, action.action)
+        // 公告随 details 贯穿映射，供设备区展示。
+        assertEquals("维护中", uiState.announcement)
     }
 
     @Test
