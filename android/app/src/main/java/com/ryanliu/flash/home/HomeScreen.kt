@@ -38,6 +38,7 @@ import com.ryanliu.flash.penguinlife.PenguinLifeBalanceCardViewModel
 import com.ryanliu.flash.penguinlife.PenguinLifeDeviceControlCard
 import com.ryanliu.flash.penguinlife.PenguinLifeWaterCard
 import com.ryanliu.flash.penguinlife.PenguinLifeWaterCardViewModel
+import com.ryanliu.flash.penguinlife.washer.PenguinLifeWasherCard
 import com.ryanliu.flash.penguinlife.washer.PenguinLifeWasherCardViewModel
 import com.ryanliu.flash.shower.home.ShowerStatusCard
 import com.ryanliu.flash.shower.home.ShowerStatusCardViewModel
@@ -120,7 +121,7 @@ private fun HomePullToRefreshContent(
             item { PenguinLifeBalanceCard() }
             item { PenguinLifeWaterCard() }
             item {
-                com.ryanliu.flash.penguinlife.washer.PenguinLifeWasherCard(
+                PenguinLifeWasherCard(
                     onOpenDevice = onOpenWasher,
                 )
             }
