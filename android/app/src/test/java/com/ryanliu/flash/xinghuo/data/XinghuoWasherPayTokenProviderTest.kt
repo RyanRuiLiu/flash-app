@@ -135,6 +135,20 @@ internal class XinghuoWasherPayTokenProviderTest {
         }
 
     @Test
+    fun acquire_blankSessionToken_failsWithRetryMessage() =
+        runTest {
+            enqueueJson(machineListNqtJson)
+            enqueueJson(selectJsonWithBlankToken)
+
+            val result = acquire(goodsId = GOODS_ID_5, imei = IMEI_5)
+
+            assertTrue(result.isFailure)
+            assertEquals("获取洗衣会话失败，请重试", result.exceptionOrNull()?.message)
+            // 清单+选择 2 次请求，不重试。
+            assertEquals(2, server.requestCount)
+        }
+
+    @Test
     fun acquire_transportFailure_mapsNetworkMessage() =
         runTest {
             server.enqueue(
@@ -191,6 +205,12 @@ internal class XinghuoWasherPayTokenProviderTest {
             {"id":418,"machine_id":"$GOODS_ID_7","shop_id":"$ORG_ID",
             "code_type":"","code_value":"$GOODS_ID_7"}
         ]}}
+        """
+
+    private val selectJsonWithBlankToken =
+        """
+        {"code":0,"msg":"ok","data":{"machine_id":"$GOODS_ID_5","shop_id":"$ORG_ID",
+        "token":"","qr_upload_id":0}}
         """
 
     private val bindJson =
