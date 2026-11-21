@@ -36,8 +36,8 @@ data class PenguinLifeWasherSession(
         get() = penguinLifeWasherEstimatedPrice(selectedSku, selectedAttachItems)
 
     /** 支付/支付状态查询使用的订单号：组合单用 combineNo。 */
-    val paymentOrderNo: String?
-        get() = createdOrder?.combineNo ?: createdOrder?.tradeNo
+    val paymentOrderNo: String
+        get() = createdOrder?.combineNo ?: createdOrder?.tradeNo.orEmpty()
 
     /** 启动确认使用的订单号：组合单用洗衣机子订单。 */
     val startOrderNo: String?

@@ -363,6 +363,7 @@ internal class PenguinLifeWasherSessionCoordinator
         /**
          * 会话模式与开关一致（token 有无 == 开关态）时按补缺失返回；不一致整组作废——
          * 页面停留期间切换开关后，token=账号=价格必须贯穿（确认一次点击自愈，换模式重取）。
+         * 未支付旧单随作废（服务端自动过期）：否则按新模式重取 token 后仍对旧池单续付，跨账号必然被拒。
          */
         private suspend fun ensureToken(
             session: PenguinLifeWasherSession,
@@ -372,7 +373,13 @@ internal class PenguinLifeWasherSessionCoordinator
                 if ((session.payToken != null) == enabled) {
                     session
                 } else {
-                    session.copy(payToken = null, preview = null, payMethod = null)
+                    session.copy(
+                        payToken = null,
+                        preview = null,
+                        payMethod = null,
+                        createdOrder = null,
+                        washerOrder = null,
+                    )
                 }
             if (base.payToken != null || !enabled) {
                 return base
@@ -602,12 +609,7 @@ internal class PenguinLifeWasherSessionCoordinator
             session: PenguinLifeWasherSession,
             activity: Activity?,
         ) {
-            val orderNo =
-                session.paymentOrderNo
-                    ?: abort(
-                        session,
-                        PenguinLifeWasherSessionCopy.PREPAY_FAILED,
-                    )
+            val orderNo = session.paymentOrderNo
             val payMethod =
                 session.payMethod
                     ?: abort(
@@ -650,57 +652,78 @@ internal class PenguinLifeWasherSessionCoordinator
             session: PenguinLifeWasherSession,
             activity: Activity?,
         ) {
-            val orderNo = session.paymentOrderNo ?: return
-            mutableState.value = PenguinLifeWasherSessionState.CheckingDevice(session)
-            // 截取会话登录态被拒（token 过期）：作废 token 重领一次后重查渠道，避免续付死循环。
-            var effectiveToken = session.payToken
+            // 会话模式与开关一致性对齐：切换后旧单作废（服务端自动过期），按新模式全新下单。
+            val aligned =
+                try {
+                    ensureToken(session)
+                } catch (error: PricingFailure) {
+                    abort(session, error.userMessage)
+                }
+            if (aligned.createdOrder == null) {
+                pay(aligned, activity)
+                return
+            }
+            mutableState.value = PenguinLifeWasherSessionState.CheckingDevice(aligned)
+            val (effective, channels) = retryChannels(aligned) ?: return
+            val payMethod =
+                resolveWasherPayMethod(effective.payPrice, channels)
+                    ?: abort(
+                        effective,
+                        PenguinLifeWasherSessionCopy.NO_ALIPAY,
+                    )
+            val payable = effective.copy(payMethod = payMethod)
+            checkHealth(payable)
+            prepayAndPay(payable, activity)
+        }
+
+        /**
+         * 续付渠道查询；截取会话登录态被拒（token 过期）时作废 token 重领一次后重查。
+         * 重领后按新 token 复查已支付（旧 token 下状态不可信）：已支付直接启动并返回 null。
+         */
+        private suspend fun retryChannels(
+            aligned: PenguinLifeWasherSession,
+        ): Pair<PenguinLifeWasherSession, List<PenguinLifeWasherPayChannel>>? {
+            val orderNo = aligned.paymentOrderNo
+            var effectiveToken = aligned.payToken
             val channels =
                 orderRepository
                     .fetchAgainPayChannels(
                         orderNo,
-                        shopId = session.device.shopId.orEmpty(),
-                        payToken = session.payToken,
+                        shopId = aligned.device.shopId.orEmpty(),
+                        payToken = aligned.payToken,
                     ).getOrElse { error ->
-                        if (session.payToken == null ||
+                        if (aligned.payToken == null ||
                             error !is PenguinLifeError.NotLoggedIn
                         ) {
                             abort(
-                                session,
+                                aligned,
                                 error.penguinLifeBusinessMessageOrNull()?.takeIf { it.isNotBlank() }
                                     ?: PenguinLifeWasherSessionCopy.PAY_FAILED,
                             )
                         }
                         val reissued =
                             try {
-                                ensureToken(session.copy(payToken = null))
+                                ensureToken(aligned.copy(payToken = null))
                             } catch (error: PricingFailure) {
                                 // 重领失败转 abort 语义：PricingFailure 逃逸 launchPayment 会卡死状态机。
-                                abort(session, error.userMessage)
+                                abort(aligned, error.userMessage)
                             }
                         effectiveToken = reissued.payToken
                         orderRepository
                             .fetchAgainPayChannels(
                                 orderNo,
-                                shopId = session.device.shopId.orEmpty(),
+                                shopId = aligned.device.shopId.orEmpty(),
                                 payToken = effectiveToken,
                             ).orAbort(
-                                session,
+                                aligned,
                                 PenguinLifeWasherSessionCopy.PAY_FAILED,
                             )
                     }
             // 订单已支付（确认超时/启动失败后的续付；token 重领后旧状态查询不可信）：直接启动防重复扣款。
-            if (resumeIfRepaid(orderNo, session, effectiveToken)) {
-                return
+            if (resumeIfRepaid(orderNo, aligned, effectiveToken)) {
+                return null
             }
-            val payMethod =
-                resolveWasherPayMethod(session.payPrice, channels)
-                    ?: abort(
-                        session,
-                        PenguinLifeWasherSessionCopy.NO_ALIPAY,
-                    )
-            val payable = session.copy(payMethod = payMethod, payToken = effectiveToken)
-            checkHealth(payable)
-            prepayAndPay(payable, activity)
+            return aligned.copy(payToken = effectiveToken) to channels
         }
 
         /** 续付前按当前 token 复查支付状态；已支付直接启动设备并返回 true。 */
@@ -753,12 +776,7 @@ internal class PenguinLifeWasherSessionCoordinator
         }
 
         private suspend fun pollPaymentStatus(session: PenguinLifeWasherSession) {
-            val orderNo =
-                session.paymentOrderNo
-                    ?: abort(
-                        session,
-                        PenguinLifeWasherSessionCopy.PAY_FAILED,
-                    )
+            val orderNo = session.paymentOrderNo
             val payType =
                 session.payMethod
                     ?.payType
