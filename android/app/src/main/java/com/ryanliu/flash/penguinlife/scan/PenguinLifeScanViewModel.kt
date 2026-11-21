@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -29,7 +30,7 @@ internal class PenguinLifeScanViewModel
     constructor(
         private val deviceRepository: PenguinLifeDeviceRepository,
         private val controller: PenguinLifeDispenseController,
-        preferences: PenguinLifeDevicePreferences,
+        private val preferences: PenguinLifeDevicePreferences,
     ) : ViewModel() {
         private val liveTipMessage = MutableStateFlow<String?>(null)
         private var liveTipClearJob: Job? = null
@@ -51,13 +52,16 @@ internal class PenguinLifeScanViewModel
         /** 成功放行结果；页面导航消费后复位。 */
         val pendingOutcome: StateFlow<PenguinLifeScanOutcome?> = _pendingOutcome.asStateFlow()
 
-        /** 使用积分抵扣开关（写入入口在设置页）。 */
+        /** 使用积分抵扣开关（写入入口在设置页）；开阀瞬间直读当前值，无 stateIn 初值窗口。 */
         val usePointsDiscount: StateFlow<Boolean> =
             preferences.usePointsDiscount.stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.Eagerly,
                 initialValue = false,
             )
+
+        private suspend fun currentUsePointsDiscount(): Boolean =
+            preferences.usePointsDiscount.first()
 
         /** 成功放行结果已消费（导航后复位，并记住码值防同码自动重放）。 */
         fun onScannedConsumed() {
@@ -132,7 +136,7 @@ internal class PenguinLifeScanViewModel
                                 }
                                 controller.start(
                                     device = device,
-                                    usePointsDiscount = usePointsDiscount.value,
+                                    usePointsDiscount = currentUsePointsDiscount(),
                                 )
                                 _pendingOutcome.value = PenguinLifeScanOutcome.NavigateHome
                             }
