@@ -99,6 +99,24 @@ class PenguinLifeWasherCardStateTest {
     }
 
     @Test
+    fun runningFault_takesPrecedenceOverCountdown() {
+        val now = 1_700_000_000_000L
+        val state =
+            penguinLifeWasherCardState(
+                entry = idleEntry(),
+                runningOrder =
+                    runningOrder(completeTimeEpochMs = now + 12 * 60_000L)
+                        .copy(faultText = "门锁异常"),
+                isLoggedIn = true,
+                nowEpochMs = now,
+            )
+
+        // 故障优先：有剩余时间也不显示倒计时。
+        assertEquals("门锁异常", state.valueText)
+        assertEquals(PenguinLifeWasherCardAction.None, state.action)
+    }
+
+    @Test
     fun nonWasherEntry_showsLabelWithoutClick() {
         val state =
             penguinLifeWasherCardState(
