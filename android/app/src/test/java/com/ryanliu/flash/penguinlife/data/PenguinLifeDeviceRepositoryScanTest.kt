@@ -30,7 +30,7 @@ internal class PenguinLifeDeviceRepositoryScanTest {
     fun setUp() {
         server = MockWebServer()
         server.start()
-        repository = PenguinLifeDeviceRepository(remote = buildRemote())
+        repository = PenguinLifeDeviceRepositoryImpl(remote = buildRemote())
     }
 
     @After

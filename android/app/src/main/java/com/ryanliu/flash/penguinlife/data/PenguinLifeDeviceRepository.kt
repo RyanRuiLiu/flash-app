@@ -20,12 +20,60 @@ import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherAttachItemDto
 import com.ryanliu.flash.penguinlife.remote.decodeData
 import kotlinx.serialization.builtins.ListSerializer
 
-/** 设备域仓库：details / skus / 店铺轮廓 / 准入检查 / 后付渠道 / 洗衣机加载。 */
-class PenguinLifeDeviceRepository(
-    private val remote: PenguinLifeRemoteDataSource,
-) {
+/** 设备域仓库契约：details / skus / 店铺轮廓 / 准入检查 / 后付渠道 / 洗衣机加载。公开因被公开的编排器（DispenseController）与协调器共同依赖。 */
+interface PenguinLifeDeviceRepository {
     /** details 快照（个人流程不需要单飞去重：仅卡片管线顺序调用）。 */
-    suspend fun fetchGoodsDetail(goodsId: String): Result<PenguinLifeGoodsDetailSnapshot> =
+    suspend fun fetchGoodsDetail(goodsId: String): Result<PenguinLifeGoodsDetailSnapshot>
+
+    /** 扫码识别设备（`goods/scan/v2`）：请求键为二维码参数名（NQT/IMEI/SN）。 */
+    suspend fun fetchScanV2(
+        idTypeKey: String,
+        idValue: String,
+    ): Result<PenguinLifeScanV2Result>
+
+    /** 洗衣机设备快照（`goods/normal/details`，categoryCode=00）。 */
+    suspend fun fetchWasherDevice(goodsId: String): Result<PenguinLifeWasherDevice>
+
+    /** 洗衣机 SKU 列表；列表为空按停用处理。 */
+    suspend fun fetchWasherSkus(goodsId: String): Result<List<PenguinLifeWasherSku>>
+
+    /** 附加商品列表（`goods/attachList/v3`）。 */
+    suspend fun fetchWasherAttachItems(goodsId: String): Result<List<PenguinLifeWasherAttachItem>>
+
+    /** 饮水 SKU 选型（`feature` 含「饮水」优先）；列表为空按停用处理。 */
+    suspend fun fetchWaterSku(goodsId: String): Result<PenguinLifeGoodsSkuSnapshot>
+
+    /** 店铺轮廓：开阀 risk 头的经纬度。 */
+    suspend fun fetchShopOutline(
+        orgId: Long,
+        goodsId: String,
+    ): Result<PenguinLifeShopOutlineSnapshot>
+
+    /** 用户风控检查：data 布尔，true 表示风险用户。 */
+    suspend fun checkUserIsRisk(): Result<Boolean>
+
+    /** 下单定位检查：data 布尔，true 表示需要定位校验。 */
+    suspend fun isCheckLocation(
+        imei: String,
+        orgId: Long,
+    ): Result<Boolean>
+
+    /** 后付渠道确认（列表空 / 缺 method 仍视为成功）。 */
+    suspend fun fetchAfterPayChannels(
+        imei: String,
+        orgId: Long,
+    ): Result<Unit>
+
+    /** 添加后付渠道（method 固定走设备后付）。 */
+    suspend fun addAfterPayChannel(method: Int): Result<Unit>
+}
+
+/** 设备域仓库实现。 */
+internal class PenguinLifeDeviceRepositoryImpl(
+    private val remote: PenguinLifeRemoteDataSource,
+) : PenguinLifeDeviceRepository {
+    /** details 快照（个人流程不需要单飞去重：仅卡片管线顺序调用）。 */
+    override suspend fun fetchGoodsDetail(goodsId: String): Result<PenguinLifeGoodsDetailSnapshot> =
         remote
             .goodsNormalDetails(mapOf(PenguinLifeApiConfig.FIELD_GOODS_ID to goodsId))
             .mapCatching { envelope ->
@@ -34,7 +82,7 @@ class PenguinLifeDeviceRepository(
             }
 
     /** 扫码识别设备（`goods/scan/v2`）：请求键为二维码参数名（NQT/IMEI/SN）。 */
-    suspend fun fetchScanV2(
+    override suspend fun fetchScanV2(
         idTypeKey: String,
         idValue: String,
     ): Result<PenguinLifeScanV2Result> =
@@ -46,7 +94,7 @@ class PenguinLifeDeviceRepository(
             }
 
     /** 洗衣机设备快照（`goods/normal/details`，categoryCode=00）。 */
-    suspend fun fetchWasherDevice(goodsId: String): Result<PenguinLifeWasherDevice> =
+    override suspend fun fetchWasherDevice(goodsId: String): Result<PenguinLifeWasherDevice> =
         remote
             .goodsNormalDetails(mapOf(PenguinLifeApiConfig.FIELD_GOODS_ID to goodsId))
             .mapCatching { envelope ->
@@ -55,7 +103,7 @@ class PenguinLifeDeviceRepository(
             }
 
     /** 洗衣机 SKU 列表；列表为空按停用处理。 */
-    suspend fun fetchWasherSkus(goodsId: String): Result<List<PenguinLifeWasherSku>> =
+    override suspend fun fetchWasherSkus(goodsId: String): Result<List<PenguinLifeWasherSku>> =
         remote
             .goodsNormalSkus(mapOf(PenguinLifeApiConfig.FIELD_GOODS_ID to goodsId))
             .mapCatching { envelope ->
@@ -75,7 +123,9 @@ class PenguinLifeDeviceRepository(
             }
 
     /** 附加商品列表（`goods/attachList/v3`）。 */
-    suspend fun fetchWasherAttachItems(goodsId: String): Result<List<PenguinLifeWasherAttachItem>> =
+    override suspend fun fetchWasherAttachItems(
+        goodsId: String,
+    ): Result<List<PenguinLifeWasherAttachItem>> =
         remote
             .goodsAttachListV3(mapOf(PenguinLifeApiConfig.FIELD_GOODS_ID to goodsId))
             .mapCatching { envelope ->
@@ -88,7 +138,7 @@ class PenguinLifeDeviceRepository(
             }
 
     /** 饮水 SKU 选型（`feature` 含「饮水」优先）；列表为空按停用处理。 */
-    suspend fun fetchWaterSku(goodsId: String): Result<PenguinLifeGoodsSkuSnapshot> =
+    override suspend fun fetchWaterSku(goodsId: String): Result<PenguinLifeGoodsSkuSnapshot> =
         remote
             .goodsNormalSkus(mapOf(PenguinLifeApiConfig.FIELD_GOODS_ID to goodsId))
             .mapCatching { envelope ->
@@ -108,7 +158,7 @@ class PenguinLifeDeviceRepository(
             }
 
     /** 店铺轮廓：开阀 risk 头的经纬度。 */
-    suspend fun fetchShopOutline(
+    override suspend fun fetchShopOutline(
         orgId: Long,
         goodsId: String,
     ): Result<PenguinLifeShopOutlineSnapshot> =
@@ -124,14 +174,14 @@ class PenguinLifeDeviceRepository(
             }
 
     /** 用户风控检查：data 布尔，true 表示风险用户。 */
-    suspend fun checkUserIsRisk(): Result<Boolean> =
+    override suspend fun checkUserIsRisk(): Result<Boolean> =
         remote.checkUserIsRisk(emptyMap()).mapCatching { envelope ->
             envelope.requireSuccess()
             envelope.decodeBooleanData() ?: false
         }
 
     /** 下单定位检查：data 布尔，true 表示需要定位校验。 */
-    suspend fun isCheckLocation(
+    override suspend fun isCheckLocation(
         imei: String,
         orgId: Long,
     ): Result<Boolean> =
@@ -149,7 +199,7 @@ class PenguinLifeDeviceRepository(
             }
 
     /** 后付渠道确认（列表空 / 缺 method 仍视为成功）。 */
-    suspend fun fetchAfterPayChannels(
+    override suspend fun fetchAfterPayChannels(
         imei: String,
         orgId: Long,
     ): Result<Unit> =
@@ -167,7 +217,7 @@ class PenguinLifeDeviceRepository(
             }
 
     /** 添加后付渠道（method 固定走设备后付）。 */
-    suspend fun addAfterPayChannel(method: Int): Result<Unit> =
+    override suspend fun addAfterPayChannel(method: Int): Result<Unit> =
         remote
             .addUserAfterPayChannel(
                 mapOf(PenguinLifeApiConfig.FIELD_METHOD to method.toString()),

@@ -13,6 +13,7 @@ import com.ryanliu.flash.penguinlife.core.PenguinLifeSessionHolder
 import com.ryanliu.flash.penguinlife.data.PenguinLifeBalanceRepository
 import com.ryanliu.flash.penguinlife.data.PenguinLifeDevicePreferences
 import com.ryanliu.flash.penguinlife.data.PenguinLifeDeviceRepository
+import com.ryanliu.flash.penguinlife.data.PenguinLifeDeviceRepositoryImpl
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterDetailCache
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterFilterStore
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterRepository
@@ -255,7 +256,7 @@ internal object PenguinLifeDataModule {
     @Provides
     @Singleton
     fun provideDeviceRepository(remote: PenguinLifeRemoteDataSource): PenguinLifeDeviceRepository =
-        PenguinLifeDeviceRepository(remote)
+        PenguinLifeDeviceRepositoryImpl(remote)
 
     @Provides
     @Singleton
