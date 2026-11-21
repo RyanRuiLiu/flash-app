@@ -1,7 +1,6 @@
 package com.ryanliu.flash.shower.data
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
-import com.ryanliu.flash.core.security.FlashSecretCipher
 import com.ryanliu.flash.shower.data.source.local.ShowerLocalDataSource
 import com.ryanliu.flash.shower.data.source.remote.ShowerLiveDataSource
 import com.ryanliu.flash.shower.data.source.remote.ShowerRemoteDataSource
@@ -134,11 +133,8 @@ internal class ShowerRepositoryParsingTest {
                 ),
             credentialsHolder = ShowerCredentialsHolder(),
             secretCipher =
-                object : FlashSecretCipher {
-                    override fun encrypt(plaintext: String) = "enc:$plaintext"
-
-                    override fun decrypt(ciphertext: String) = ciphertext.removePrefix("enc:")
-                },
+                com.ryanliu.flash.core.security
+                    .PassThroughCipher(),
         )
 
     private fun buildRemote(): ShowerRemoteDataSource =

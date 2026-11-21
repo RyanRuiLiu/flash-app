@@ -50,7 +50,9 @@ internal class XinghuoRepositoryTest {
                     XinghuoLocalDataSource(
                         dataStore = buildDataStore(),
                         sessionHolder = sessionHolder,
-                        secretCipher = FakeXinghuoSecretCipher(),
+                        secretCipher =
+                            com.ryanliu.flash.core.security
+                                .PassThroughCipher(),
                     ),
                 remote = buildRemote(),
                 sessionHolder = sessionHolder,
@@ -118,11 +120,4 @@ internal class XinghuoRepositoryTest {
                 tempFolder.newFile("xinghuo_test.preferences_pb")
             },
         )
-}
-
-/** 测试假加解密器：直通不做变换。 */
-private class FakeXinghuoSecretCipher : FlashSecretCipher {
-    override fun encrypt(plaintext: String): String = "enc:$plaintext"
-
-    override fun decrypt(ciphertext: String): String = ciphertext.removePrefix("enc:")
 }

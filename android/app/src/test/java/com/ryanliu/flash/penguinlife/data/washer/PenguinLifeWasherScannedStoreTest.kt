@@ -27,7 +27,9 @@ internal class PenguinLifeWasherScannedStoreTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
 
-    private val cipher = FakeScannedCipher()
+    private val cipher =
+        com.ryanliu.flash.core.security
+            .PassThroughCipher()
 
     private fun buildStore() =
         PenguinLifeWasherScannedStore(
@@ -112,11 +114,4 @@ internal class PenguinLifeWasherScannedStoreTest {
                 createdAt = 1_797_540_000_000L,
             )
     }
-}
-
-/** 测试假加解密器：直通不做变换。 */
-private class FakeScannedCipher : FlashSecretCipher {
-    override fun encrypt(plaintext: String): String = "enc:$plaintext"
-
-    override fun decrypt(ciphertext: String): String = ciphertext.removePrefix("enc:")
 }
