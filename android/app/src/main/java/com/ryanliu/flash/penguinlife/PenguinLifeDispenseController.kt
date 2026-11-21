@@ -165,6 +165,13 @@ class PenguinLifeDispenseController
                 },
                 onSuccess = { facts ->
                     activeSkuIds[goodsId] = facts.skuId
+                    // 非预设饮水机格子名以 details 官方名刷新（扫码时只有品类名，多台无法区分）。
+                    _scannedDevice.update { scanned ->
+                        scanned
+                            ?.takeIf { item -> item.goodsId == goodsId }
+                            ?.takeIf { facts.displayName.isNotBlank() }
+                            ?.copy(name = facts.displayName)
+                    }
                     val unlockIds: UnlockIds =
                         if (facts.admissionMode == PenguinLifeWaterAdmissionMode.Resume) {
                             UnlockIds(orderNo = "", msgId = "")
