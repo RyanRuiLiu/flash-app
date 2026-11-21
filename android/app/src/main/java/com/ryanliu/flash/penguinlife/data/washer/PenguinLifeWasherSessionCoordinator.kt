@@ -623,23 +623,43 @@ internal class PenguinLifeWasherSessionCoordinator
                 return
             }
             mutableState.value = PenguinLifeWasherSessionState.CheckingDevice(session)
+            // 截取会话登录态被拒（token 过期）：作废 token 重领一次后重查渠道，避免续付死循环。
+            var effectiveToken = session.payToken
             val channels =
                 orderRepository
                     .fetchAgainPayChannels(
                         orderNo,
                         shopId = session.device.shopId.orEmpty(),
                         payToken = session.payToken,
-                    ).orAbort(
-                        session,
-                        PenguinLifeWasherSessionCopy.PAY_FAILED,
-                    )
+                    ).getOrElse { error ->
+                        if (session.payToken == null ||
+                            error !is PenguinLifeError.NotLoggedIn
+                        ) {
+                            abort(
+                                session,
+                                error.penguinLifeBusinessMessageOrNull()?.takeIf { it.isNotBlank() }
+                                    ?: PenguinLifeWasherSessionCopy.PAY_FAILED,
+                            )
+                        }
+                        val reissued = ensureToken(session.copy(payToken = null))
+                        effectiveToken = reissued.payToken
+                        orderRepository
+                            .fetchAgainPayChannels(
+                                orderNo,
+                                shopId = session.device.shopId.orEmpty(),
+                                payToken = effectiveToken,
+                            ).orAbort(
+                                session,
+                                PenguinLifeWasherSessionCopy.PAY_FAILED,
+                            )
+                    }
             val payMethod =
                 resolveWasherPayMethod(session.payPrice, channels)
                     ?: abort(
                         session,
                         PenguinLifeWasherSessionCopy.NO_ALIPAY,
                     )
-            val payable = session.copy(payMethod = payMethod)
+            val payable = session.copy(payMethod = payMethod, payToken = effectiveToken)
             checkHealth(payable)
             prepayAndPay(payable, activity)
         }
