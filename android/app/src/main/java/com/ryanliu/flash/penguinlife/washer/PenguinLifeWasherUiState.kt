@@ -52,6 +52,8 @@ internal data class PenguinLifeWasherUiState(
     val errorMessage: String? = null,
     val busyLabel: String? = null,
     val canSubmit: Boolean = false,
+    /** 设备维护公告（服务端下发，空串不展示）。 */
+    val announcement: String = "",
 )
 
 /** 底部主按钮的文案/可用态/动作/加载态。 */

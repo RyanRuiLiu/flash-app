@@ -265,12 +265,21 @@ private fun WasherDeviceSection(uiState: PenguinLifeWasherUiState) {
                 Text(text = uiState.deviceName.ifBlank { "洗衣机" })
             },
             supportingContent = {
-                val statusLabel = penguinLifeDeviceStatusLabel(uiState.device?.deviceErrorCode)
-                Text(
-                    text = statusLabel,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = deviceStatusColor(statusLabel),
-                )
+                Column {
+                    val statusLabel = penguinLifeDeviceStatusLabel(uiState.device?.deviceErrorCode)
+                    Text(
+                        text = statusLabel,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = deviceStatusColor(statusLabel),
+                    )
+                    if (uiState.announcement.isNotBlank()) {
+                        Text(
+                            text = uiState.announcement,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             },
         )
     }
