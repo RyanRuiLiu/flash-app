@@ -56,7 +56,10 @@ internal class FakeOrderRepository : PenguinLifeWasherOrderRepository {
     var previewCalls = 0
     var firstPreviewFails = true
     var realPrice = "3.00"
-    var orderDetailStatus = 2
+    var orderDetailStatus: Int? = 2
+    var failDetail = false
+    var failStatusOrders = false
+    var orderDetailCalls = 0
     val previewTokens = mutableListOf<String?>()
 
     override suspend fun preview(
@@ -163,8 +166,12 @@ internal class FakeOrderRepository : PenguinLifeWasherOrderRepository {
     override suspend fun fetchOrderDetail(
         orderId: String,
         payToken: String?,
-    ): Result<PenguinLifeWasherOrderSnapshot> =
-        Result.success(
+    ): Result<PenguinLifeWasherOrderSnapshot> {
+        orderDetailCalls += 1
+        if (failDetail) {
+            return Result.failure(java.io.IOException("断"))
+        }
+        return Result.success(
             PenguinLifeWasherOrderSnapshot(
                 orderNo = orderId,
                 orderId = orderId,
@@ -177,6 +184,7 @@ internal class FakeOrderRepository : PenguinLifeWasherOrderRepository {
                 itemCategories = emptyList(),
             ),
         )
+    }
 
     override suspend fun fetchWasherStatusOrders(
         pageSize: String,
