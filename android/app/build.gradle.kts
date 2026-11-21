@@ -114,7 +114,6 @@ dependencies {
     testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
-    testImplementation(libs.turbine)
 }
 
 // detekt：默认规则之上叠加 detekt.yml（Composable 命名豁免，见 detekt.yml 注释）
