@@ -1,3 +1,5 @@
+@file:Suppress("TooManyFunctions")
+
 package com.ryanliu.flash.penguinlife.data.washer
 
 import android.app.Activity
@@ -10,6 +12,7 @@ import com.ryanliu.flash.penguinlife.payment.PenguinLifeWasherPaymentResult
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeError
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -400,45 +403,69 @@ internal class PenguinLifeWasherSessionCoordinator
             if (session.preview != null) {
                 return session
             }
-            val (effective, autoPreview) =
-                runCatching {
-                    session to previewOnce(session, payToken = session.payToken)
-                }.getOrElse { error ->
-                    if (session.payToken == null ||
-                        error !is PenguinLifeError.NotLoggedIn
-                    ) {
+            val (effective, autoPreview) = autoPreviewWithReissue(session)
+            val preview = reselectIfInterception(effective, autoPreview)
+            return effective.copy(preview = preview)
+        }
+
+        /** 首测；截取会话登录态被拒时作废 token 重领一次后重测，失败统一转 PricingFailure。 */
+        private suspend fun autoPreviewWithReissue(
+            session: PenguinLifeWasherSession,
+        ): Pair<PenguinLifeWasherSession, PenguinLifeWasherPreview> =
+            runCatching {
+                session to previewOnce(session, payToken = session.payToken)
+            }.getOrElse { error ->
+                if (session.payToken == null ||
+                    error !is PenguinLifeError.NotLoggedIn
+                ) {
+                    throw PricingFailure(
+                        pricingStepMessage(error, PenguinLifeWasherSessionCopy.PREVIEW_FAILED),
+                    )
+                }
+                reissueAndPreview(session)
+            }
+
+        /** 重领截取会话并重测；失败统一转 PricingFailure（原始错误穿透上层捕获会卡死状态机）。 */
+        private suspend fun reissueAndPreview(
+            session: PenguinLifeWasherSession,
+        ): Pair<PenguinLifeWasherSession, PenguinLifeWasherPreview> {
+            val reissued = ensureToken(session.copy(payToken = null))
+            val retryPreview =
+                runCatching { previewOnce(reissued, payToken = reissued.payToken) }
+                    .getOrElse { second ->
+                        if (second is CancellationException) {
+                            throw second
+                        }
+                        throw PricingFailure(
+                            pricingStepMessage(second, PenguinLifeWasherSessionCopy.PREVIEW_FAILED),
+                        )
+                    }
+            return reissued to retryPreview
+        }
+
+        /** 截取模式二次测算：显式选中优惠项（券 + 积分）；原生模式自动选优即净价。 */
+        private suspend fun reselectIfInterception(
+            session: PenguinLifeWasherSession,
+            autoPreview: PenguinLifeWasherPreview,
+        ): PenguinLifeWasherPreview =
+            if (session.payToken == null) {
+                autoPreview
+            } else {
+                orderRepository
+                    .preview(
+                        itemsJson = buildWasherItemsJson(session),
+                        promotionsJson =
+                            buildWasherReselectedPromotionsJson(autoPreview.promotionsJson),
+                        isAutoSelectPromotion = PROMOTION_SELECTION_MANUAL,
+                        forbiddenPromotionsJson =
+                            buildWasherForbiddenPromotions(session.device.orgId),
+                        payToken = session.payToken,
+                    ).getOrElse { error ->
                         throw PricingFailure(
                             pricingStepMessage(error, PenguinLifeWasherSessionCopy.PREVIEW_FAILED),
                         )
                     }
-                    val reissued = ensureToken(session.copy(payToken = null))
-                    reissued to previewOnce(reissued, payToken = reissued.payToken)
-                }
-            // 截取模式二次测算：显式选中优惠项（券 + 积分）；原生模式自动选优即净价。
-            val preview =
-                if (effective.payToken != null) {
-                    orderRepository
-                        .preview(
-                            itemsJson = buildWasherItemsJson(effective),
-                            promotionsJson =
-                                buildWasherReselectedPromotionsJson(autoPreview.promotionsJson),
-                            isAutoSelectPromotion = PROMOTION_SELECTION_MANUAL,
-                            forbiddenPromotionsJson =
-                                buildWasherForbiddenPromotions(effective.device.orgId),
-                            payToken = effective.payToken,
-                        ).getOrElse { error ->
-                            throw PricingFailure(
-                                pricingStepMessage(
-                                    error,
-                                    PenguinLifeWasherSessionCopy.PREVIEW_FAILED,
-                                ),
-                            )
-                        }
-                } else {
-                    autoPreview
-                }
-            return effective.copy(preview = preview)
-        }
+            }
 
         /** 单次 preview 请求（自动选优）；原始错误向外传播（重领判定按错误类型）。 */
         private suspend fun previewOnce(
@@ -643,7 +670,13 @@ internal class PenguinLifeWasherSessionCoordinator
                                     ?: PenguinLifeWasherSessionCopy.PAY_FAILED,
                             )
                         }
-                        val reissued = ensureToken(session.copy(payToken = null))
+                        val reissued =
+                            try {
+                                ensureToken(session.copy(payToken = null))
+                            } catch (error: PricingFailure) {
+                                // 重领失败转 abort 语义：PricingFailure 逃逸 launchPayment 会卡死状态机。
+                                abort(session, error.userMessage)
+                            }
                         effectiveToken = reissued.payToken
                         orderRepository
                             .fetchAgainPayChannels(
