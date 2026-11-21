@@ -56,6 +56,8 @@ import com.ryanliu.flash.ui.theme.Tokens
 
 private const val PAGE_TITLE = "洗衣机"
 
+private const val ATTACH_SECTION_TITLE = "附加商品"
+
 /** 忙碌相位禁用行的内容透明度；取 Material 3 官方 disabled 状态规范值（内容 38% 不透明度，m3.material.io State layers）。 */
 private const val DISABLED_ROW_ALPHA = 0.38f
 
@@ -231,7 +233,7 @@ private fun WasherFormContent(
     val skus = uiState.skus
     val attachGroups =
         uiState.attachItems.groupBy { item ->
-            item.categoryCode ?: item.categoryName ?: "附加商品"
+            item.categoryCode ?: item.categoryName ?: ATTACH_SECTION_TITLE
         }
     Column(modifier = Modifier.fillMaxWidth()) {
         WasherDeviceSection(uiState = uiState)
@@ -391,7 +393,7 @@ private fun WasherAttachSection(
     enabled: Boolean,
     onAction: (PenguinLifeWasherAction) -> Unit,
 ) {
-    Section(title = "附加商品") {
+    Section(title = ATTACH_SECTION_TITLE) {
         groups.forEach { (_, items) ->
             val selected = items.firstOrNull { item -> item.skuId in selectedSkuIds }
             val onePortion =
@@ -401,7 +403,7 @@ private fun WasherAttachSection(
             val display = selected ?: onePortion
             val title =
                 items.firstOrNull()?.categoryName?.takeIf { it.isNotBlank() }
-                    ?: "附加商品"
+                    ?: ATTACH_SECTION_TITLE
             // 行结构与洗衣类型行一致（同高、同内边距），仅行尾选择控件换成 Checkbox。
             Row(
                 modifier =
