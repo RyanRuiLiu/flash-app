@@ -1,0 +1,134 @@
+package com.ryanliu.flash.shower.home
+
+import com.ryanliu.flash.shower.data.ShowerCredentialPair
+import com.ryanliu.flash.shower.data.ShowerCredentials
+import com.ryanliu.flash.shower.data.ShowerDoor
+import com.ryanliu.flash.shower.data.ShowerRepository
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 浴室刷新单飞回归测试：并发刷新合并为一次引导，健康会话直接成功。
+ */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+internal class ShowerStatusRefreshCoordinatorTest {
+    private class FakeShowerRepository(
+        healthy: Boolean,
+    ) : ShowerRepository {
+        val bootstrapCalls = AtomicInteger(0)
+        private val healthyFlow = MutableStateFlow(healthy)
+        private val connectedFlow = MutableStateFlow(healthy)
+        private val inFlightFlow = MutableStateFlow(false)
+        private val failedFlow = MutableStateFlow(false)
+
+        override val credentials: MutableStateFlow<ShowerCredentials> =
+            MutableStateFlow(ShowerCredentials())
+
+        override val isLiveSocketConnected: MutableStateFlow<Boolean> = connectedFlow
+
+        override val deviceOnline: MutableStateFlow<Boolean> = MutableStateFlow(true)
+
+        override val doors: MutableStateFlow<List<ShowerDoor>> =
+            MutableStateFlow(emptyList())
+
+        override val clockSkewSeconds: MutableStateFlow<Double> = MutableStateFlow(0.0)
+
+        override val hasCompletedLiveRefresh: MutableStateFlow<Boolean> = healthyFlow
+
+        override val isLiveRefreshInFlight: MutableStateFlow<Boolean> = inFlightFlow
+
+        override val liveRefreshFailed: MutableStateFlow<Boolean> = failedFlow
+
+        override suspend fun saveCredentials(credentials: ShowerCredentials) = Unit
+
+        override suspend fun assignDoor(
+            doorId: Int,
+            pair: ShowerCredentialPair,
+        ): Result<String> = Result.success("")
+
+        override suspend fun settleDoor(pair: ShowerCredentialPair): Result<String> =
+            Result.success("")
+
+        override suspend fun waterOpen(doorNo: Int): Result<Unit> = Result.success(Unit)
+
+        override suspend fun waterClose(doorNo: Int): Result<Unit> = Result.success(Unit)
+
+        override suspend fun waterDoorStatuses(): Result<Map<Int, Int>> = Result.success(emptyMap())
+
+        override fun setAppForeground(foreground: Boolean) = Unit
+
+        override fun onNetworkAvailable() = Unit
+
+        override fun beginLiveBootstrap(): CompletableDeferred<Result<Unit>> {
+            bootstrapCalls.incrementAndGet()
+            return CompletableDeferred(Result.success(Unit))
+        }
+
+        override suspend fun awaitLiveBootstrap(
+            waiter: CompletableDeferred<Result<Unit>>,
+        ): Result<Unit> = waiter.await()
+
+        override fun setLiveSessionEnsureHandler(handler: () -> Unit) = Unit
+
+        override fun setLiveRefreshInFlight(inFlight: Boolean) {
+            inFlightFlow.value = inFlight
+        }
+
+        override fun applyLiveRefreshOutcome(result: Result<Unit>) {
+            failedFlow.value = result.isFailure
+        }
+
+        fun setHealthy(value: Boolean) {
+            healthyFlow.value = value
+            connectedFlow.value = value
+        }
+    }
+
+    @Test
+    fun healthySession_succeedsWithoutBootstrap() =
+        runTest {
+            val repository = FakeShowerRepository(healthy = true)
+            val coordinator = ShowerStatusRefreshCoordinator(repository, this)
+            coordinator.refresh()
+            // 健康会话直接成功：不触发任何引导。
+            assertEquals(0, repository.bootstrapCalls.get())
+        }
+
+    @Test
+    fun concurrentRefreshes_mergeIntoSingleBootstrap() =
+        runTest {
+            val repository = FakeShowerRepository(healthy = false)
+            val coordinator = ShowerStatusRefreshCoordinator(repository, this)
+            val first = async { coordinator.refresh() }
+            val second = async { coordinator.refresh() }
+            advanceUntilIdle()
+            first.await()
+            second.await()
+            // 并发合并：两次调用只触发一次引导。
+            assertEquals(1, repository.bootstrapCalls.get())
+        }
+
+    @Test
+    fun failedBootstrap_marksFailureFlag() =
+        runTest {
+            // 引导失败：结果失败且状态槽置失败标志（供 UI 显示加载失败文案）。
+            val failing =
+                object : ShowerRepository by FakeShowerRepository(healthy = false) {
+                    override fun beginLiveBootstrap(): CompletableDeferred<Result<Unit>> =
+                        CompletableDeferred(Result.failure(java.io.IOException("断")))
+                }
+            val coordinator = ShowerStatusRefreshCoordinator(failing, this)
+            coordinator.refresh()
+            advanceUntilIdle()
+            // 结果经状态槽承载：失败标志置位供 UI 显示加载失败文案。
+            assertTrue(failing.liveRefreshFailed.value)
+        }
+}
