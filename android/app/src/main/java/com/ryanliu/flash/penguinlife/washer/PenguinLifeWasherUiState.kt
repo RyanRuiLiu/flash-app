@@ -34,8 +34,6 @@ internal sealed interface PenguinLifeWasherAction {
     ) : PenguinLifeWasherAction
 
     data object Confirm : PenguinLifeWasherAction
-
-    data object Reload : PenguinLifeWasherAction
 }
 
 /** 选程序页 UI 状态；Activity 永远不进入 ViewModel。 */

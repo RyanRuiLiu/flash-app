@@ -131,17 +131,7 @@ internal class PenguinLifeWasherViewModel
                 PenguinLifeWasherAction.Confirm -> {
                     coordinator.confirmAndPay(activity)
                 }
-
-                PenguinLifeWasherAction.Reload -> {
-                    reload()
-                }
             }
-        }
-
-        private fun reload() {
-            val goodsId = startedGoodsId.value ?: return
-            startedGoodsId.value = null
-            start(goodsId, "")
         }
 
         private companion object {
