@@ -1,5 +1,6 @@
 package com.ryanliu.flash.penguinlife.data.washer
 
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiConfig
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeJson
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherCombineDetailDto
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherCombineOrderDto
@@ -31,7 +32,10 @@ internal fun PenguinLifeWasherCombineDetailDto.toCombineDetail(
     combineNo: String,
 ): PenguinLifeWasherCombineDetail {
     val snapshots = tradeOrders.map { order -> order.toSnapshot() }
-    val washerOrder = snapshots.firstOrNull { snapshot -> "00" in snapshot.itemCategories }
+    val washerOrder =
+        snapshots.firstOrNull { snapshot ->
+            PenguinLifeApiConfig.CATEGORY_CODE_WASHER in snapshot.itemCategories
+        }
     return PenguinLifeWasherCombineDetail(
         combineNo = combineNo,
         washerOrder = washerOrder,
