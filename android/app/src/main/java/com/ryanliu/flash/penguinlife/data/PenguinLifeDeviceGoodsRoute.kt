@@ -1,5 +1,7 @@
 package com.ryanliu.flash.penguinlife.data
 
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiConfig
+
 /** 开阀前分路（details 设备码与主页 Toast 共用）。 */
 internal sealed interface PenguinLifeDeviceGoodsRoute {
     /** 设备码为空 / `0`；可进入解锁。 */
@@ -37,9 +39,7 @@ internal fun PenguinLifeGoodsDetailSnapshot.isSoftDeviceInUse(): Boolean {
 
 /** 是否饮水机（严格：`categoryCode == 04`）。 */
 internal fun PenguinLifeGoodsDetailSnapshot.isWaterDispenser(): Boolean =
-    categoryCode == CATEGORY_CODE_WATER
-
-private const val CATEGORY_CODE_WATER = "04"
+    categoryCode == PenguinLifeApiConfig.CATEGORY_CODE_WATER_DISPENSER
 
 /** details 快照 → 开阀分路（软占用「使用中」不拦截，由 water/sync workStatus 区分自用/他用）。 */
 internal fun PenguinLifeGoodsDetailSnapshot.resolveGoodsRoute(): PenguinLifeDeviceGoodsRoute =
