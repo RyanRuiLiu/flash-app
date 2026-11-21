@@ -36,7 +36,8 @@ data class PenguinLifeWaterOrdersSnapshot(
 /**
  * 饮水订单仓库：order/list 分页 → order/detail（LRU 缓存）→ 订单明细快照。
  *
- * 分页未完成或任一详情最终失败时整次失败，保留上一次快照。
+ * 分页未完成或任一详情最终失败时整次失败，不写部分统计；
+ * 展示层失败时清快照，卡片以「—」呈现。
  */
 @Suppress("TooManyFunctions")
 class PenguinLifeWaterRepository(

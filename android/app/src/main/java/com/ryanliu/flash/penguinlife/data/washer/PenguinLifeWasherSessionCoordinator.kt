@@ -591,6 +591,17 @@ internal class PenguinLifeWasherSessionCoordinator
             activity: Activity?,
         ) {
             val orderNo = session.paymentOrderNo ?: return
+            // 订单已支付（支付结果确认超时或启动失败后的续付）：跳过支付直接启动，防重复扣款。
+            val paid =
+                session.payMethod?.let { method ->
+                    orderRepository
+                        .payStatus(orderNo, payType = method.payType, payToken = session.payToken)
+                        .getOrNull() == true
+                } == true
+            if (paid) {
+                startAndLoad(session)
+                return
+            }
             mutableState.value = PenguinLifeWasherSessionState.CheckingDevice(session)
             val channels =
                 orderRepository
