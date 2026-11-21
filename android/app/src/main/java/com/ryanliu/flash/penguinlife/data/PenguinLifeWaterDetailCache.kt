@@ -29,16 +29,25 @@ class PenguinLifeWaterDetailCache(
         )
     private var loaded = false
 
-    /** 进程启动后首次使用前，从磁盘恢复缓存。 */
+    /** 进程启动后首次使用前，从磁盘恢复缓存；文件损坏/读取失败按空缓存继续（不阻塞统计）。 */
     suspend fun ensureLoaded() {
-        if (loaded) {
-            return
-        }
-        val raw = dataStore.data.first()[cacheKey]
-        if (raw == null) {
+        if (!loaded) {
+            val raw =
+                try {
+                    dataStore.data.first()[cacheKey]
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: IOException) {
+                    Timber.w(error, "饮水详情缓存读取失败，按空缓存继续")
+                    null
+                }
+            raw?.let { persisted -> restore(persisted) }
             loaded = true
-            return
         }
+    }
+
+    /** 解析磁盘快照并逐条恢复；整体损坏与单条损坏均忽略。 */
+    private suspend fun restore(raw: String) {
         runCatching {
             val persisted =
                 Json.decodeFromString(MapSerializer(String.serializer(), String.serializer()), raw)
@@ -48,7 +57,6 @@ class PenguinLifeWaterDetailCache(
                 }
             }
         }.onFailure { error -> Timber.w(error, "饮水详情缓存恢复失败，忽略") }
-        loaded = true
     }
 
     fun get(orderId: String): JsonObject? = cache[orderId]
