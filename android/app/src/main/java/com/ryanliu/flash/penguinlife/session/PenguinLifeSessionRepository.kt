@@ -135,7 +135,7 @@ class PenguinLifeSessionRepository(
     suspend fun logout(): Result<Unit> {
         val token = sessionHolder.session.token
         if (token.isBlank()) {
-            localStore.clearSession()
+            clearSessionQuietly()
             return Result.success(Unit)
         }
         val releaseResult =
@@ -145,8 +145,23 @@ class PenguinLifeSessionRepository(
                         PenguinLifeApiConfig.FIELD_CHANNEL to PenguinLifeApiConfig.CHANNEL_RELEASE,
                     ),
             )
-        localStore.clearSession()
+        clearSessionQuietly()
         return releaseResult.mapCatching { it.requireSuccess() }
+    }
+
+    /** 清本地会话；落盘失败不阻塞登出，内存会话仍清空（不再以旧 token 发请求）。 */
+    private suspend fun clearSessionQuietly() {
+        try {
+            localStore.clearSession()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: IOException) {
+            Timber.w(error, "退出登录清理本地会话落盘失败，仅清内存会话")
+            sessionHolder.set(PenguinLifeSession())
+        } catch (error: GeneralSecurityException) {
+            Timber.w(error, "退出登录清理本地会话落盘失败，仅清内存会话")
+            sessionHolder.set(PenguinLifeSession())
+        }
     }
 
     /**

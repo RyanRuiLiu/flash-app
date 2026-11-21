@@ -8,6 +8,7 @@ import com.ryanliu.flash.core.security.FlashSecretCipher
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
@@ -50,18 +51,35 @@ class PenguinLifeWasherInterceptionStore
                     }
                 }
 
-        /** 登记一笔支付成功的截取订单。 */
+        /** 登记一笔支付成功的截取订单；落盘失败静默（内存链路不受影响），取消异常向上传播。 */
         suspend fun register(entry: PenguinLifeWasherInterceptionEntry) {
-            dataStore.edit { stored ->
-                val current = decode(stored).filterNot { item -> item.orderId == entry.orderId }
-                stored[KEY] = encode(current + entry)
+            try {
+                dataStore.edit { stored ->
+                    val current = decode(stored).filterNot { item -> item.orderId == entry.orderId }
+                    stored[KEY] = encode(current + entry)
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: IOException) {
+                Timber.w(error, "截取订单登记落盘失败，跳过")
+            } catch (error: IllegalStateException) {
+                Timber.w(error, "截取订单登记落盘失败，跳过")
             }
         }
 
-        /** 移除登记（已完成/已失效/token 失效）。 */
+        /** 移除登记（已完成/已失效/token 失效）；落盘失败静默，下次刷新重剔。 */
         suspend fun remove(orderId: String) {
-            dataStore.edit { stored ->
-                stored[KEY] = encode(decode(stored).filterNot { item -> item.orderId == orderId })
+            try {
+                dataStore.edit { stored ->
+                    stored[KEY] =
+                        encode(decode(stored).filterNot { item -> item.orderId == orderId })
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: IOException) {
+                Timber.w(error, "截取订单登记移除落盘失败，下次刷新重剔")
+            } catch (error: IllegalStateException) {
+                Timber.w(error, "截取订单登记移除落盘失败，下次刷新重剔")
             }
         }
 

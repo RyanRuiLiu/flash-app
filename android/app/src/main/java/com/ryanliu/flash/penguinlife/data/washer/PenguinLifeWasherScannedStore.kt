@@ -8,6 +8,7 @@ import com.ryanliu.flash.core.security.FlashSecretCipher
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
@@ -52,25 +53,45 @@ class PenguinLifeWasherScannedStore
                     }
                 }
 
-        /** 登记一台扫码洗衣机（同 goodsId 原位更新名称与订单引用，支持同机重洗）。 */
+        /** 登记一台扫码洗衣机（同 goodsId 原位更新名称与订单引用）；落盘失败静默，取消异常向上传播。 */
         suspend fun register(entry: PenguinLifeWasherScannedEntry) {
-            dataStore.edit { stored ->
-                val current = decode(stored)
-                val existingIndex = current.indexOfFirst { item -> item.goodsId == entry.goodsId }
-                val next =
-                    if (existingIndex >= 0) {
-                        current.toMutableList().also { list -> list[existingIndex] = entry }
-                    } else {
-                        current + entry
-                    }
-                stored[KEY] = encode(next)
+            try {
+                dataStore.edit { stored ->
+                    val current = decode(stored)
+                    val existingIndex =
+                        current.indexOfFirst { item ->
+                            item.goodsId == entry.goodsId
+                        }
+                    val next =
+                        if (existingIndex >= 0) {
+                            current.toMutableList().also { list -> list[existingIndex] = entry }
+                        } else {
+                            current + entry
+                        }
+                    stored[KEY] = encode(next)
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: IOException) {
+                Timber.w(error, "扫码洗衣机登记落盘失败，跳过")
+            } catch (error: IllegalStateException) {
+                Timber.w(error, "扫码洗衣机登记落盘失败，跳过")
             }
         }
 
-        /** 移除登记（订单完成 / 失效 / 服务端判非）。 */
+        /** 移除登记（订单完成 / 失效 / 服务端判非）；落盘失败静默，下次刷新重剔。 */
         suspend fun remove(goodsId: String) {
-            dataStore.edit { stored ->
-                stored[KEY] = encode(decode(stored).filterNot { item -> item.goodsId == goodsId })
+            try {
+                dataStore.edit { stored ->
+                    stored[KEY] =
+                        encode(decode(stored).filterNot { item -> item.goodsId == goodsId })
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: IOException) {
+                Timber.w(error, "扫码洗衣机登记移除落盘失败，下次刷新重剔")
+            } catch (error: IllegalStateException) {
+                Timber.w(error, "扫码洗衣机登记移除落盘失败，下次刷新重剔")
             }
         }
 
