@@ -26,6 +26,10 @@ internal object ShowerApiConfig {
     /** 设备精简清单，用于判定设备是否在线。 */
     const val PATH_DEVICES = "api/v1/devices"
 
+    /** 延长服务（hold）：登记/查询今晚不关机意图与恢复常规电源计划。 */
+    const val PATH_HOLD = "api/v1/devices/$DEVICE_ID/hold"
+    const val PATH_HOLD_RESUME = "api/v1/devices/$DEVICE_ID/resume"
+
     /**
      * 喷头现态列表。
      *

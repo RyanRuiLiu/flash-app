@@ -54,6 +54,18 @@ interface ShowerRepository {
     /** 水控板：读各门状态位（door_no → status 原始字节）；失败携带服务端原因。 */
     suspend fun waterDoorStatuses(): Result<Map<Int, Int>>
 
+    /** 延长服务（hold）激活状态：true = 设备已登记今晚不关机意图（无论来源）。 */
+    val holdActive: StateFlow<Boolean>
+
+    /** 拉取延长服务现状：设备未 hold（404）映射为 false 并同步状态。 */
+    suspend fun refreshHoldStatus(): Result<Boolean>
+
+    /** 登记今晚延长意图（幂等：已在延长中返回现状）。 */
+    suspend fun setHold(): Result<Unit>
+
+    /** 恢复常规电源计划（幂等；未延长时服务端返回 resumed=false）。 */
+    suspend fun resumePower(): Result<Unit>
+
     /** 实时会话控制：前后台切换。 */
     fun setAppForeground(foreground: Boolean)
 

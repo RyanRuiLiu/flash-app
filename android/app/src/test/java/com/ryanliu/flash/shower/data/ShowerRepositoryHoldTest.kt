@@ -1,0 +1,196 @@
+package com.ryanliu.flash.shower.data
+
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import com.ryanliu.flash.core.security.PassThroughCipher
+import com.ryanliu.flash.shower.data.source.local.ShowerLocalDataSource
+import com.ryanliu.flash.shower.data.source.remote.ShowerAuthInterceptor
+import com.ryanliu.flash.shower.data.source.remote.ShowerHoldStatusDto
+import com.ryanliu.flash.shower.data.source.remote.ShowerJson
+import com.ryanliu.flash.shower.data.source.remote.ShowerLiveDataSource
+import com.ryanliu.flash.shower.data.source.remote.ShowerRemoteDataSource
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.runTest
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * 延长服务（hold）仓库回归测试：GET 现状、404 映射、登记/恢复、双凭据鉴权头与
+ * 密钥未配置本地拒绝。
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+internal class ShowerRepositoryHoldTest {
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    private lateinit var server: MockWebServer
+    private lateinit var repository: ShowerRepositoryImpl
+    private lateinit var localDataSource: ShowerLocalDataSource
+
+    @Before
+    fun setUp() {
+        server = MockWebServer()
+        server.start()
+        val credentialsHolder = ShowerCredentialsHolder()
+        localDataSource = buildLocalDataSource(credentialsHolder)
+        val remote = buildRemote(credentialsHolder)
+        repository =
+            ShowerRepositoryImpl(
+                localDataSource = localDataSource,
+                liveStateStore = ShowerLiveStateStore(),
+                remoteDataSource = remote,
+                liveDataSource =
+                    ShowerLiveDataSource(
+                        client = OkHttpClient(),
+                        stateStore = ShowerLiveStateStore(),
+                        scope = CoroutineScope(Dispatchers.IO),
+                        remoteDataSource = remote,
+                    ),
+            )
+        credentialsHolder.markHydrated()
+    }
+
+    @After
+    fun tearDown() {
+        server.shutdown()
+    }
+
+    @Test
+    fun refreshHoldStatus_200MarksActive() =
+        runTest {
+            configureCredentials(holdApiKey = "hold-key")
+            server.enqueue(MockResponse().setBody(HOLD_STATUS_JSON))
+            val held = repository.refreshHoldStatus().getOrThrow()
+            assertTrue(held)
+            assertTrue(repository.holdActive.value)
+            val request = server.takeRequest()
+            assertEquals("/api/v1/devices/$DEVICE_ID/hold", request.path)
+            assertEquals("Bearer hold-key", request.getHeader("Authorization"))
+        }
+
+    @Test
+    fun refreshHoldStatus_404MapsToFalse() =
+        runTest {
+            configureCredentials(holdApiKey = "hold-key")
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(404)
+                    .setBody("""{"status":404,"title":"未在延长中"}"""),
+            )
+            val held = repository.refreshHoldStatus().getOrThrow()
+            assertTrue(!held)
+            assertTrue(!repository.holdActive.value)
+        }
+
+    @Test
+    fun refreshHoldStatus_transportFailureKeepsState() =
+        runTest {
+            configureCredentials(holdApiKey = "hold-key")
+            server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
+            assertTrue(repository.refreshHoldStatus().isFailure)
+            // 失败不改变状态流（未知 ≠ 未 hold）。
+            assertTrue(!repository.holdActive.value)
+        }
+
+    @Test
+    fun setHold_postsEmptyJsonAndMarksActive() =
+        runTest {
+            configureCredentials(holdApiKey = "hold-key")
+            server.enqueue(MockResponse().setBody(HOLD_STATUS_JSON))
+            repository.setHold().getOrThrow()
+            val request = server.takeRequest()
+            assertEquals("/api/v1/devices/$DEVICE_ID/hold", request.path)
+            assertEquals("{}", request.body.readUtf8())
+            assertEquals("Bearer hold-key", request.getHeader("Authorization"))
+            assertTrue(repository.holdActive.value)
+        }
+
+    @Test
+    fun resumePower_marksInactive() =
+        runTest {
+            configureCredentials(holdApiKey = "hold-key")
+            server.enqueue(MockResponse().setBody("""{"resumed":true}"""))
+            repository.resumePower().getOrThrow()
+            val request = server.takeRequest()
+            assertEquals("/api/v1/devices/$DEVICE_ID/resume", request.path)
+            assertEquals("Bearer hold-key", request.getHeader("Authorization"))
+            assertTrue(!repository.holdActive.value)
+        }
+
+    @Test
+    fun blankHoldKey_failsLocallyWithoutRequest() =
+        runTest {
+            configureCredentials(holdApiKey = "")
+            val result = repository.setHold()
+            assertTrue(result.isFailure)
+            assertEquals(
+                "请先在设置中填写延长服务密钥",
+                result.exceptionOrNull()?.message,
+            )
+            assertEquals(0, server.requestCount)
+        }
+
+    private suspend fun configureCredentials(holdApiKey: String) {
+        localDataSource.saveCredentials(
+            ShowerCredentials(apikey = "jwt-key", holdApiKey = holdApiKey),
+        )
+    }
+
+    private fun buildLocalDataSource(
+        credentialsHolder: ShowerCredentialsHolder,
+    ): ShowerLocalDataSource =
+        ShowerLocalDataSource(
+            dataStore =
+                PreferenceDataStoreFactory.create(
+                    produceFile = { tempFolder.newFile("hold_test.preferences_pb") },
+                ),
+            credentialsHolder = credentialsHolder,
+            secretCipher = PassThroughCipher(),
+        )
+
+    private fun buildRemote(credentialsHolder: ShowerCredentialsHolder): ShowerRemoteDataSource =
+        ShowerRemoteDataSource(
+            client =
+                OkHttpClient
+                    .Builder()
+                    .addInterceptor(
+                        ShowerAuthInterceptor(credentialsHolder),
+                    ).build(),
+            baseUrl = server.url("/"),
+            ioDispatcher = Dispatchers.IO,
+        )
+
+    private companion object {
+        const val DEVICE_ID = "1c94310a536777d6"
+
+        /** 真实响应样本（curl 实测）。 */
+        val HOLD_STATUS_JSON =
+            """
+            {
+              "device_id": "$DEVICE_ID",
+              "hold_source": "manual",
+              "hold_started_at": "2026-11-22T15:48:22.201Z",
+              "hold_offset_s": 1320,
+              "arming_deadline": "2026-11-23T15:58:21.426Z",
+              "total": 0,
+              "reassigned_count": 0,
+              "pending": [],
+              "past_close": false,
+              "idle": true
+            }
+            """.trimIndent()
+    }
+}

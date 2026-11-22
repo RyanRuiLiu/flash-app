@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,10 +19,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.PlatformTextStyle
@@ -68,6 +77,7 @@ fun ShowerStatusCard(
     val waterBoardStatuses by
         viewModel.commandCoordinator.waterBoardStatuses.collectAsStateWithLifecycle()
     val credentials by repository.credentials.collectAsStateWithLifecycle()
+    val holdActive by repository.holdActive.collectAsStateWithLifecycle()
 
     val displayPhase =
         ShowerDoorStatePresentation.resolveContentPhase(
@@ -85,30 +95,78 @@ fun ShowerStatusCard(
 
     FlashToastEffect(viewModel.messageBus.asFlow())
 
-    FlashElevatedCard(modifier = modifier.fillMaxWidth()) {
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(Tokens.SpacingLarge),
-        ) {
-            ShowerStatusContentSlot(
-                displayPhase = displayPhase,
-                doors = doors,
-                clockSkewSeconds = clockSkewSeconds,
-                credentials = credentials,
-                pendingDoorNos = pendingDoorNos,
-                waterPendingDoorNos = waterPendingDoorNos,
-                waterBoardStatuses = waterBoardStatuses,
-                onDoorClick = viewModel.commandCoordinator::onDoorClick,
-                onDoorLongClick = viewModel.commandCoordinator::onDoorLongClick,
-            )
-        }
+    val haptics = LocalHapticFeedback.current
+    var slotBoundsInCard by remember { mutableStateOf<Rect?>(null) }
+    val currentPhase by rememberUpdatedState(displayPhase)
+    FlashElevatedCard(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .showerHoldToggleGesture(
+                    isGridPhase = { currentPhase == ShowerStatusContentPhase.Grid },
+                    slotBoundsInCard = { slotBoundsInCard },
+                    onLongPress = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        viewModel.toggleHold()
+                    },
+                ),
+        borderColor = if (holdActive) MaterialTheme.colorScheme.error else null,
+    ) {
+        ShowerStatusCardContent(
+            displayPhase = displayPhase,
+            doors = doors,
+            clockSkewSeconds = clockSkewSeconds,
+            credentials = credentials,
+            pendingDoorNos = pendingDoorNos,
+            waterPendingDoorNos = waterPendingDoorNos,
+            waterBoardStatuses = waterBoardStatuses,
+            onDoorClick = viewModel.commandCoordinator::onDoorClick,
+            onDoorLongClick = viewModel.commandCoordinator::onDoorLongClick,
+            onSlotPositioned = { slotBoundsInCard = it },
+        )
+    }
+}
+
+/** 卡片内容列：状态槽与门格网格；槽位边界回传供长按手势做区域判定。 */
+@Composable
+private fun ShowerStatusCardContent(
+    displayPhase: ShowerStatusContentPhase,
+    doors: List<ShowerDoor>,
+    clockSkewSeconds: Double,
+    credentials: ShowerCredentials,
+    pendingDoorNos: Set<Int>,
+    waterPendingDoorNos: Set<Int>,
+    waterBoardStatuses: Map<Int, Int>,
+    onDoorClick: (ShowerDoor) -> Unit,
+    onDoorLongClick: (ShowerDoor) -> Unit,
+    onSlotPositioned: (Rect) -> Unit,
+) {
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(Tokens.SpacingLarge)
+                .onGloballyPositioned { coordinates ->
+                    onSlotPositioned(coordinates.boundsInParent())
+                },
+    ) {
+        ShowerStatusContentSlot(
+            displayPhase = displayPhase,
+            doors = doors,
+            clockSkewSeconds = clockSkewSeconds,
+            credentials = credentials,
+            pendingDoorNos = pendingDoorNos,
+            waterPendingDoorNos = waterPendingDoorNos,
+            waterBoardStatuses = waterBoardStatuses,
+            onDoorClick = onDoorClick,
+            onDoorLongClick = onDoorLongClick,
+        )
     }
 }
 
 @Composable
 private fun ShowerStatusContentSlot(
+    modifier: Modifier = Modifier,
     displayPhase: ShowerStatusContentPhase,
     doors: List<ShowerDoor>,
     clockSkewSeconds: Double,
@@ -123,7 +181,7 @@ private fun ShowerStatusContentSlot(
     AnimatedContent(
         targetState = displayPhase,
         modifier =
-            Modifier
+            modifier
                 .fillMaxWidth()
                 .height(DOOR_CONTENT_SLOT_HEIGHT_DP.dp),
         transitionSpec = {
@@ -277,3 +335,20 @@ private fun ShowerDoorGridStatusMessage(
         )
     }
 }
+
+/** 长按手势：Grid 相位下门格区域长按是水控（子级消费），仅门格以外触发切换。 */
+private fun Modifier.showerHoldToggleGesture(
+    isGridPhase: () -> Boolean,
+    slotBoundsInCard: () -> Rect?,
+    onLongPress: () -> Unit,
+): Modifier =
+    pointerInput(Unit) {
+        detectTapGestures(
+            onLongPress = { offset ->
+                if (isGridPhase() && slotBoundsInCard()?.contains(offset) != false) {
+                    return@detectTapGestures
+                }
+                onLongPress()
+            },
+        )
+    }

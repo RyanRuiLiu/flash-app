@@ -32,6 +32,7 @@ data class ShowerSettingsUiState(
     val isLoggedIn: Boolean = false,
     val savedApikey: String = "",
     val apikeyInput: String = "",
+    val holdApiKeyInput: String = "",
     val pairInputs: List<ShowerPairInput> = emptyList(),
     val isSaving: Boolean = false,
 ) {
@@ -42,6 +43,10 @@ data class ShowerSettingsUiState(
 /** 设置分区用户操作。 */
 sealed interface ShowerSettingsAction {
     data class ApikeyChange(
+        val value: String,
+    ) : ShowerSettingsAction
+
+    data class HoldApiKeyChange(
         val value: String,
     ) : ShowerSettingsAction
 
@@ -68,6 +73,8 @@ sealed interface ShowerSettingsAction {
     ) : ShowerSettingsAction
 
     data object SaveCredentials : ShowerSettingsAction
+
+    data object SaveHoldApiKey : ShowerSettingsAction
 
     data object Login : ShowerSettingsAction
 
@@ -105,6 +112,7 @@ class ShowerSettingsViewModel
                     isLoggedIn = credentials.apikey.isNotBlank(),
                     savedApikey = credentials.apikey,
                     apikeyInput = form.apikeyInput,
+                    holdApiKeyInput = form.holdApiKeyInput,
                     pairInputs = form.pairInputs,
                     isSaving = form.isSaving,
                 )
@@ -118,6 +126,10 @@ class ShowerSettingsViewModel
             when (action) {
                 is ShowerSettingsAction.ApikeyChange -> {
                     draft.update { current -> current.copy(apikeyInput = action.value) }
+                }
+
+                is ShowerSettingsAction.HoldApiKeyChange -> {
+                    draft.update { current -> current.copy(holdApiKeyInput = action.value) }
                 }
 
                 is ShowerSettingsAction.StudentIdChange -> {
@@ -157,6 +169,10 @@ class ShowerSettingsViewModel
 
                 ShowerSettingsAction.SaveCredentials -> {
                     savePairs()
+                }
+
+                ShowerSettingsAction.SaveHoldApiKey -> {
+                    saveHoldApiKey()
                 }
 
                 ShowerSettingsAction.Login -> {
@@ -240,6 +256,29 @@ class ShowerSettingsViewModel
             }
         }
 
+        /** 保存延长服务密钥；独立于 API Key 与账密组保存（hold 端点专用凭据）。 */
+        private fun saveHoldApiKey() {
+            val holdApiKey = draft.value.holdApiKeyInput.trim()
+            viewModelScope.launch {
+                try {
+                    repository.saveCredentials(
+                        ShowerCredentials(
+                            apikey = repository.credentials.value.apikey,
+                            holdApiKey = holdApiKey,
+                            pairs = repository.credentials.value.pairs,
+                        ),
+                    )
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: IOException) {
+                    Timber.w(error, "延长服务密钥保存失败")
+                    showMessage(SAVE_FAILED_MESSAGE)
+                    return@launch
+                }
+                showMessage(SAVE_MESSAGE)
+            }
+        }
+
         private companion object {
             const val SAVE_MESSAGE = "已保存"
             const val SAVE_FAILED_MESSAGE = "保存失败，请重试"
@@ -253,6 +292,7 @@ class ShowerSettingsViewModel
 /** 设置表单草稿。 */
 private data class ShowerDraft(
     val apikeyInput: String = "",
+    val holdApiKeyInput: String = "",
     val pairInputs: List<ShowerPairInput> = emptyList(),
     val isSaving: Boolean = false,
 ) {
@@ -303,6 +343,7 @@ private data class ShowerDraft(
         fun from(credentials: ShowerCredentials): ShowerDraft =
             ShowerDraft(
                 apikeyInput = credentials.apikey,
+                holdApiKeyInput = credentials.holdApiKey,
                 pairInputs =
                     credentials.pairs.map { pair ->
                         ShowerPairInput(pair.studentId, pair.password)

@@ -30,6 +30,7 @@ import okhttp3.Response
  * @param baseUrl 须以 `/` 结尾。
  * @param ioDispatcher IO 调度器。
  */
+@Suppress("TooManyFunctions")
 class ShowerRemoteDataSource(
     private val client: OkHttpClient,
     private val baseUrl: HttpUrl,
@@ -51,16 +52,56 @@ class ShowerRemoteDataSource(
             }
         }
 
-    private suspend fun executeGet(path: String): String {
+    /**
+     * GET 并区分 404：2xx → 响应体，404 → Success(null)（资源缺失语义，如未 hold），
+     * 其余非 2xx → failure（problem detail）。鉴权走延长服务密钥（ShowerHoldAuthTag）。
+     */
+    suspend fun getJsonOrNotFound(path: String): Result<String?> =
+        withContext(ioDispatcher) {
+            try {
+                val response = client.newCall(buildGetRequest(path, holdAuth = true)).await()
+                response.use { bodyResponse ->
+                    val raw = bodyResponse.body.string()
+                    when {
+                        bodyResponse.code == HTTP_NOT_FOUND -> {
+                            Result.success(null)
+                        }
+
+                        !bodyResponse.isSuccessful -> {
+                            error(problemDetail(raw) ?: ShowerApiConfig.NETWORK_FAILURE_MESSAGE)
+                        }
+
+                        else -> {
+                            Result.success(raw)
+                        }
+                    }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: IOException) {
+                Result.failure(error)
+            } catch (error: IllegalStateException) {
+                Result.failure(error)
+            } catch (error: IllegalArgumentException) {
+                Result.failure(error)
+            }
+        }
+
+    private fun buildGetRequest(
+        path: String,
+        holdAuth: Boolean = false,
+    ): Request {
         require(!path.startsWith("/")) { "path 不得带前导斜杠: $path" }
         val url = checkNotNull(baseUrl.resolve(path)) { "无法解析 path: $path" }
-        val request =
-            Request
-                .Builder()
-                .url(url)
-                .get()
-                .build()
-        val response = client.newCall(request).await()
+        val builder = Request.Builder().url(url).get()
+        if (holdAuth) {
+            builder.tag(ShowerHoldAuthTag::class.java, ShowerHoldAuthTag)
+        }
+        return builder.build()
+    }
+
+    private suspend fun executeGet(path: String): String {
+        val response = client.newCall(buildGetRequest(path)).await()
         return response.use { bodyResponse ->
             val raw = bodyResponse.body.string()
             if (!bodyResponse.isSuccessful) {
@@ -90,10 +131,29 @@ class ShowerRemoteDataSource(
             }
         }
 
-    private suspend fun executePost(
+    /** POST 并返回原始响应体（延长服务等非命令信封端点）。鉴权走延长服务密钥。 */
+    suspend fun postJsonRaw(
         path: String,
         jsonBody: Map<String, Any?>,
-    ): ShowerApiEnvelope {
+    ): Result<String> =
+        withContext(ioDispatcher) {
+            try {
+                Result.success(executePostRaw(path, jsonBody))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: IOException) {
+                Result.failure(error)
+            } catch (error: IllegalStateException) {
+                Result.failure(error)
+            } catch (error: IllegalArgumentException) {
+                Result.failure(error)
+            }
+        }
+
+    private suspend fun executePostRaw(
+        path: String,
+        jsonBody: Map<String, Any?>,
+    ): String {
         require(!path.startsWith("/")) { "path 不得带前导斜杠: $path" }
         val url = checkNotNull(baseUrl.resolve(path)) { "无法解析 path: $path" }
         val payload =
@@ -127,6 +187,7 @@ class ShowerRemoteDataSource(
                 .Builder()
                 .url(url)
                 .post(body)
+                .tag(ShowerHoldAuthTag::class.java, ShowerHoldAuthTag)
                 .header(ShowerApiConfig.HEADER_CONTENT_TYPE, ShowerApiConfig.CONTENT_TYPE_JSON)
                 .build()
         val response = client.newCall(request).await()
@@ -135,9 +196,14 @@ class ShowerRemoteDataSource(
             if (!bodyResponse.isSuccessful) {
                 error(problemDetail(raw) ?: ShowerApiConfig.NETWORK_FAILURE_MESSAGE)
             }
-            ShowerApiEnvelope.parse(raw)
+            raw
         }
     }
+
+    private suspend fun executePost(
+        path: String,
+        jsonBody: Map<String, Any?>,
+    ): ShowerApiEnvelope = ShowerApiEnvelope.parse(executePostRaw(path, jsonBody))
 
     /** 水控板：授权出水。 */
     suspend fun waterOpen(doorNo: Int): Result<ShowerApiEnvelope> =
@@ -193,3 +259,5 @@ class ShowerRemoteDataSource(
             )
         }
 }
+
+private const val HTTP_NOT_FOUND = 404

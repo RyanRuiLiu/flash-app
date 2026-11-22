@@ -63,6 +63,14 @@ internal class ShowerStatusRefreshCoordinatorTest {
 
         override suspend fun waterDoorStatuses(): Result<Map<Int, Int>> = Result.success(emptyMap())
 
+        override val holdActive = MutableStateFlow(false)
+
+        override suspend fun refreshHoldStatus(): Result<Boolean> = Result.success(holdActive.value)
+
+        override suspend fun setHold(): Result<Unit> = Result.success(Unit)
+
+        override suspend fun resumePower(): Result<Unit> = Result.success(Unit)
+
         override fun setAppForeground(foreground: Boolean) = Unit
 
         override fun onNetworkAvailable() = Unit

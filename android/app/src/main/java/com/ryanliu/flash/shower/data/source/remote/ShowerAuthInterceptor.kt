@@ -5,7 +5,10 @@ import okhttp3.Interceptor
 import okhttp3.Response
 import timber.log.Timber
 
-/** 从 Holder 读取 apikey 并以 `Authorization: Bearer` 发出；空 apikey 匿名发出（读类接口公开）。 */
+/** 请求 tag：标记该请求使用延长服务密钥鉴权（hold 端点凭据与常规接口凭据分离）。 */
+internal object ShowerHoldAuthTag
+
+/** 从 Holder 读取凭据并以 `Authorization: Bearer` 发出；空凭据匿名发出（读类接口公开）。 */
 internal class ShowerAuthInterceptor(
     private val credentialsHolder: ShowerCredentialsHolder,
 ) : Interceptor {
@@ -16,16 +19,25 @@ internal class ShowerAuthInterceptor(
         if (!hydrated) {
             Timber.w("浴室凭据水合等待超时，本次请求按当前内存凭据发出")
         }
-        val apikey = credentialsHolder.credentials.apikey.trim()
+        // hold 端点要求 ntushower_ API 密钥，与常规接口凭据（服务端会话 JWT）分离。
+        val credentials = credentialsHolder.credentials
+        val apiKey =
+            (
+                if (original.tag(ShowerHoldAuthTag::class.java) != null) {
+                    credentials.holdApiKey
+                } else {
+                    credentials.apikey
+                }
+            ).trim()
         val signed =
-            if (apikey.isBlank()) {
+            if (apiKey.isBlank()) {
                 original
             } else {
                 original
                     .newBuilder()
                     .header(
                         ShowerApiConfig.HEADER_AUTHORIZATION,
-                        ShowerApiConfig.AUTH_BEARER_PREFIX + apikey,
+                        ShowerApiConfig.AUTH_BEARER_PREFIX + apiKey,
                     ).build()
             }
         return chain.proceed(signed)
