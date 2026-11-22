@@ -128,7 +128,7 @@ class ShowerRemoteDataSource(
             }
         }
 
-    /** POST 并返回原始响应体（延长服务等非命令信封端点）。鉴权走延长服务密钥。 */
+    /** POST 并返回原始响应体（延长服务等非命令信封端点）。 */
     suspend fun postJsonRaw(
         path: String,
         jsonBody: Map<String, Any?>,
