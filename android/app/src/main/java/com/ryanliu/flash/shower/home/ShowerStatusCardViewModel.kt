@@ -51,7 +51,9 @@ class ShowerStatusCardViewModel
                                 }
                             action.fold(
                                 onSuccess = {
-                                    messageBus.post(SHOWER_COMMAND_OK_MESSAGE)
+                                    messageBus.post(
+                                        if (held) HOLD_ENABLED_MESSAGE else HOLD_RESUMED_MESSAGE,
+                                    )
                                 },
                                 onFailure = { error ->
                                     messageBus.post(showerFailureMessage(error))
@@ -66,5 +68,10 @@ class ShowerStatusCardViewModel
                     holdToggleInFlight.value = false
                 }
             }
+        }
+
+        private companion object {
+            const val HOLD_ENABLED_MESSAGE = "已开启今晚延长服务"
+            const val HOLD_RESUMED_MESSAGE = "已恢复常规关机"
         }
     }
