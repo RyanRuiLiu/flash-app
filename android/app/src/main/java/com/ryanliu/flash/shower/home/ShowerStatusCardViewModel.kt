@@ -52,7 +52,7 @@ class ShowerStatusCardViewModel
                             action.fold(
                                 onSuccess = {
                                     messageBus.post(
-                                        if (held) HOLD_ENABLED_MESSAGE else HOLD_RESUMED_MESSAGE,
+                                        if (held) HOLD_RESUMED_MESSAGE else HOLD_ENABLED_MESSAGE,
                                     )
                                 },
                                 onFailure = { error ->
