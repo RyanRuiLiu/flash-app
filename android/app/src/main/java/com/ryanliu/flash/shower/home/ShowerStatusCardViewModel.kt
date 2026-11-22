@@ -2,6 +2,7 @@ package com.ryanliu.flash.shower.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ryanliu.flash.shower.data.SHOWER_COMMAND_OK_MESSAGE
 import com.ryanliu.flash.shower.data.ShowerRepository
 import com.ryanliu.flash.shower.data.showerFailureMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -49,7 +50,9 @@ class ShowerStatusCardViewModel
                                     repository.setHold()
                                 }
                             action.fold(
-                                onSuccess = { Unit },
+                                onSuccess = {
+                                    messageBus.post(SHOWER_COMMAND_OK_MESSAGE)
+                                },
                                 onFailure = { error ->
                                     messageBus.post(showerFailureMessage(error))
                                 },
