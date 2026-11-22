@@ -12,15 +12,13 @@ data class ShowerCredentialPair(
 )
 
 /**
- * 浴室模块凭据：apikey（HTTP Bearer，常规接口）+ 延长服务密钥（hold 端点专用
- * API 密钥）+ 学号账密对列表（按添加顺序即优先级）。
+ * 浴室模块凭据：apikey（HTTP Bearer）+ 学号账密对列表（按添加顺序即优先级）。
  *
  * 分配前看喷头列表状态取第一个无占用的对；结算用占用学号对应的那对；
  * 「我们的」喷头 = 占用者学号在列表中。
  */
 data class ShowerCredentials(
     val apikey: String = "",
-    val holdApiKey: String = "",
     val pairs: List<ShowerCredentialPair> = emptyList(),
 ) {
     /** 是否已配置：apikey 非空白且至少一对齐备（保存时已过滤不完整对）。 */

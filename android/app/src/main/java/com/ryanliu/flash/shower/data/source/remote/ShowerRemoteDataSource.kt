@@ -54,12 +54,12 @@ class ShowerRemoteDataSource(
 
     /**
      * GET 并区分 404：2xx → 响应体，404 → Success(null)（资源缺失语义，如未 hold），
-     * 其余非 2xx → failure（problem detail）。鉴权走延长服务密钥（ShowerHoldAuthTag）。
+     * 其余非 2xx → failure（problem detail）。
      */
     suspend fun getJsonOrNotFound(path: String): Result<String?> =
         withContext(ioDispatcher) {
             try {
-                val response = client.newCall(buildGetRequest(path, holdAuth = true)).await()
+                val response = client.newCall(buildGetRequest(path)).await()
                 response.use { bodyResponse ->
                     val raw = bodyResponse.body.string()
                     when {
@@ -87,17 +87,14 @@ class ShowerRemoteDataSource(
             }
         }
 
-    private fun buildGetRequest(
-        path: String,
-        holdAuth: Boolean = false,
-    ): Request {
+    private fun buildGetRequest(path: String): Request {
         require(!path.startsWith("/")) { "path 不得带前导斜杠: $path" }
         val url = checkNotNull(baseUrl.resolve(path)) { "无法解析 path: $path" }
-        val builder = Request.Builder().url(url).get()
-        if (holdAuth) {
-            builder.tag(ShowerHoldAuthTag::class.java, ShowerHoldAuthTag)
-        }
-        return builder.build()
+        return Request
+            .Builder()
+            .url(url)
+            .get()
+            .build()
     }
 
     private suspend fun executeGet(path: String): String {
@@ -187,7 +184,6 @@ class ShowerRemoteDataSource(
                 .Builder()
                 .url(url)
                 .post(body)
-                .tag(ShowerHoldAuthTag::class.java, ShowerHoldAuthTag)
                 .header(ShowerApiConfig.HEADER_CONTENT_TYPE, ShowerApiConfig.CONTENT_TYPE_JSON)
                 .build()
         val response = client.newCall(request).await()

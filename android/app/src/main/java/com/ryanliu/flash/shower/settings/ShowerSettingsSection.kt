@@ -93,11 +93,6 @@ fun ShowerSettingsSection(
                 onAction = viewModel::onAction,
             )
         }
-        ShowerHoldApiKeyField(
-            value = uiState.holdApiKeyInput,
-            onValueChange = { viewModel.onAction(ShowerSettingsAction.HoldApiKeyChange(it)) },
-            onSave = { viewModel.onAction(ShowerSettingsAction.SaveHoldApiKey) },
-        )
         // 长按拖拽排序：拖动行浮起跟手，松手按落位重排（列表顺序即分配优先级）。
         ShowerPairRows(
             pairs = uiState.pairInputs,
@@ -354,31 +349,6 @@ private fun ShowerPairDragHandle(
                 onDrag = onDrag,
                 onDragEnd = onDragEnd,
             ),
-    )
-}
-
-/** 延长服务密钥输入：独立保存（hold 端点专用凭据，与常规 API Key 分离）。 */
-@Composable
-private fun ShowerHoldApiKeyField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    onSave: () -> Unit,
-) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Tokens.SpacingLarge, vertical = Tokens.SpacingXSmall),
-        label = { Text(text = "延长服务密钥") },
-        supportingText = { Text(text = "浴室卡片长按切换今晚延长服务") },
-        singleLine = true,
-        trailingIcon = {
-            TextButton(onClick = onSave, enabled = value.isNotBlank()) {
-                Text(text = "保存")
-            }
-        },
     )
 }
 

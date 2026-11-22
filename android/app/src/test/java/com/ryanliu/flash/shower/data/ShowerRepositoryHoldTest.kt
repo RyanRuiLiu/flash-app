@@ -71,7 +71,7 @@ internal class ShowerRepositoryHoldTest {
     @Test
     fun refreshHoldStatus_200MarksActive() =
         runTest {
-            configureCredentials(holdApiKey = "hold-key")
+            configureCredentials(apikey = "hold-key")
             server.enqueue(MockResponse().setBody(HOLD_STATUS_JSON))
             val held = repository.refreshHoldStatus().getOrThrow()
             assertTrue(held)
@@ -84,7 +84,7 @@ internal class ShowerRepositoryHoldTest {
     @Test
     fun refreshHoldStatus_404MapsToFalse() =
         runTest {
-            configureCredentials(holdApiKey = "hold-key")
+            configureCredentials(apikey = "hold-key")
             server.enqueue(
                 MockResponse()
                     .setResponseCode(404)
@@ -98,7 +98,7 @@ internal class ShowerRepositoryHoldTest {
     @Test
     fun refreshHoldStatus_transportFailureKeepsState() =
         runTest {
-            configureCredentials(holdApiKey = "hold-key")
+            configureCredentials(apikey = "hold-key")
             server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
             assertTrue(repository.refreshHoldStatus().isFailure)
             // 失败不改变状态流（未知 ≠ 未 hold）。
@@ -108,7 +108,7 @@ internal class ShowerRepositoryHoldTest {
     @Test
     fun setHold_postsEmptyJsonAndMarksActive() =
         runTest {
-            configureCredentials(holdApiKey = "hold-key")
+            configureCredentials(apikey = "hold-key")
             server.enqueue(MockResponse().setBody(HOLD_STATUS_JSON))
             repository.setHold().getOrThrow()
             val request = server.takeRequest()
@@ -121,7 +121,7 @@ internal class ShowerRepositoryHoldTest {
     @Test
     fun resumePower_marksInactive() =
         runTest {
-            configureCredentials(holdApiKey = "hold-key")
+            configureCredentials(apikey = "hold-key")
             server.enqueue(MockResponse().setBody("""{"resumed":true}"""))
             repository.resumePower().getOrThrow()
             val request = server.takeRequest()
@@ -130,22 +130,9 @@ internal class ShowerRepositoryHoldTest {
             assertTrue(!repository.holdActive.value)
         }
 
-    @Test
-    fun blankHoldKey_failsLocallyWithoutRequest() =
-        runTest {
-            configureCredentials(holdApiKey = "")
-            val result = repository.setHold()
-            assertTrue(result.isFailure)
-            assertEquals(
-                "请先在设置中填写延长服务密钥",
-                result.exceptionOrNull()?.message,
-            )
-            assertEquals(0, server.requestCount)
-        }
-
-    private suspend fun configureCredentials(holdApiKey: String) {
+    private suspend fun configureCredentials(apikey: String) {
         localDataSource.saveCredentials(
-            ShowerCredentials(apikey = "jwt-key", holdApiKey = holdApiKey),
+            ShowerCredentials(apikey = holdApiKey),
         )
     }
 

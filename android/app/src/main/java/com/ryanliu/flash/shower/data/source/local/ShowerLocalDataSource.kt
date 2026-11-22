@@ -17,9 +17,8 @@ import timber.log.Timber
 /**
  * 浴室状态本地数据源：凭据的 DataStore SSOT。
  *
- * apikey、延长服务密钥与账密对列表各自加密落盘；三键均未写入时按未配置
- * 发布（不写盘），密文损坏时清空凭据。Holder 仍持有明文。
- * 延长服务密钥为后增字段：旧版本存储缺失时按空串处理。
+ * apikey 与账密对列表各自加密落盘；两键均未写入时按未配置发布（不写盘），
+ * 密文损坏时清空凭据。Holder 仍持有明文。
  */
 class ShowerLocalDataSource(
     private val dataStore: DataStore<Preferences>,
@@ -48,7 +47,6 @@ class ShowerLocalDataSource(
     suspend fun saveCredentials(credentials: ShowerCredentials) {
         dataStore.edit { prefs ->
             prefs[ShowerPreferenceKeys.APIKEY] = encryptField(credentials.apikey)
-            prefs[ShowerPreferenceKeys.HOLD_API_KEY] = encryptField(credentials.holdApiKey)
             prefs[ShowerPreferenceKeys.PAIRS] =
                 encryptField(PAIRS_JSON.encodeToString(PAIRS_SERIALIZER, credentials.pairs))
         }
@@ -75,16 +73,13 @@ class ShowerLocalDataSource(
     private fun Preferences.decodeCredentials(): CredentialsDecode =
         when {
             this[ShowerPreferenceKeys.APIKEY] == null &&
-                this[ShowerPreferenceKeys.PAIRS] == null &&
-                this[ShowerPreferenceKeys.HOLD_API_KEY] == null
+                this[ShowerPreferenceKeys.PAIRS] == null
             -> {
                 CredentialsDecode.Ok(ShowerCredentials())
             }
 
             else -> {
                 val apikey = decodeField(this[ShowerPreferenceKeys.APIKEY])
-                // 旧版本存储无延长服务密钥键：缺失与解密失败均降级为空串（不影响常规凭据）。
-                val holdApiKey = decodeField(this[ShowerPreferenceKeys.HOLD_API_KEY]).orEmpty()
                 val pairsJson = decodeField(this[ShowerPreferenceKeys.PAIRS])
                 val pairs =
                     pairsJson?.let {
@@ -98,9 +93,7 @@ class ShowerLocalDataSource(
                 if (apikey == null || pairs == null) {
                     CredentialsDecode.Corrupt
                 } else {
-                    CredentialsDecode.Ok(
-                        ShowerCredentials(apikey = apikey, holdApiKey = holdApiKey, pairs = pairs),
-                    )
+                    CredentialsDecode.Ok(ShowerCredentials(apikey = apikey, pairs = pairs))
                 }
             }
         }

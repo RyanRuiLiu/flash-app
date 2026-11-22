@@ -102,61 +102,32 @@ class ShowerRepositoryImpl
         override val holdActive: StateFlow<Boolean> = holdActiveState.asStateFlow()
 
         override suspend fun refreshHoldStatus(): Result<Boolean> =
-            runCatching {
-                requireHoldApiKey()
-                remoteDataSource
-                    .getJsonOrNotFound(ShowerApiConfig.PATH_HOLD)
-                    .mapCatching { raw ->
-                        val held = raw != null
-                        if (held) {
-                            ShowerJson.decodeFromString<ShowerHoldStatusDto>(raw)
-                        }
-                        holdActiveState.value = held
-                        held
-                    }.getOrThrow()
-            }.onFailure { error ->
-                if (error is CancellationException) {
-                    throw error
+            remoteDataSource
+                .getJsonOrNotFound(ShowerApiConfig.PATH_HOLD)
+                .mapCatching { raw ->
+                    val held = raw != null
+                    if (held) {
+                        ShowerJson.decodeFromString<ShowerHoldStatusDto>(raw)
+                    }
+                    holdActiveState.value = held
+                    held
                 }
-            }
 
         override suspend fun setHold(): Result<Unit> =
-            runCatching {
-                requireHoldApiKey()
-                remoteDataSource
-                    .postJsonRaw(ShowerApiConfig.PATH_HOLD, emptyMap())
-                    .mapCatching { raw ->
-                        ShowerJson.decodeFromString<ShowerHoldStatusDto>(raw)
-                        holdActiveState.value = true
-                    }.getOrThrow()
-            }.onFailure { error ->
-                if (error is CancellationException) {
-                    throw error
+            remoteDataSource
+                .postJsonRaw(ShowerApiConfig.PATH_HOLD, emptyMap())
+                .mapCatching { raw ->
+                    ShowerJson.decodeFromString<ShowerHoldStatusDto>(raw)
+                    holdActiveState.value = true
                 }
-            }
 
         override suspend fun resumePower(): Result<Unit> =
-            runCatching {
-                requireHoldApiKey()
-                remoteDataSource
-                    .postJsonRaw(ShowerApiConfig.PATH_HOLD_RESUME, emptyMap())
-                    .mapCatching { raw ->
-                        ShowerJson.decodeFromString<ShowerHoldResumeDto>(raw)
-                        holdActiveState.value = false
-                    }.getOrThrow()
-            }.onFailure { error ->
-                if (error is CancellationException) {
-                    throw error
+            remoteDataSource
+                .postJsonRaw(ShowerApiConfig.PATH_HOLD_RESUME, emptyMap())
+                .mapCatching { raw ->
+                    ShowerJson.decodeFromString<ShowerHoldResumeDto>(raw)
+                    holdActiveState.value = false
                 }
-            }
-
-        /** hold 端点凭据校验：延长服务密钥未配置时拒绝请求（本地校验，避免无效请求）。 */
-        private fun requireHoldApiKey(): String =
-            localDataSource.credentials.value.holdApiKey.trim().also { key ->
-                if (key.isEmpty()) {
-                    throw IllegalStateException("请先在设置中填写延长服务密钥")
-                }
-            }
 
         override fun setAppForeground(foreground: Boolean) {
             liveDataSource.setAppForeground(foreground)

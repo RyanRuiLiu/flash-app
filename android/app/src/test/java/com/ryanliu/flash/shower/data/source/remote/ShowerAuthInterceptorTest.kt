@@ -2,7 +2,6 @@ package com.ryanliu.flash.shower.data.source.remote
 
 import com.ryanliu.flash.shower.data.ShowerCredentials
 import com.ryanliu.flash.shower.data.ShowerCredentialsHolder
-import com.ryanliu.flash.shower.data.source.remote.ShowerHoldAuthTag
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.mockwebserver.MockResponse
@@ -51,38 +50,6 @@ internal class ShowerAuthInterceptorTest {
             ).execute()
             .use {}
         assertEquals("Bearer key-1", server.takeRequest().getHeader("Authorization"))
-    }
-
-    @Test
-    fun intercept_holdTag_usesHoldApiKey() {
-        credentialsHolder.set(
-            ShowerCredentials(apikey = "jwt-key", holdApiKey = "hold-key"),
-        )
-        server.enqueue(MockResponse().setBody("{}"))
-        client
-            .newCall(
-                Request
-                    .Builder()
-                    .url(server.url("/api/v1/devices"))
-                    .tag(ShowerHoldAuthTag::class.java, ShowerHoldAuthTag)
-                    .build(),
-            ).execute()
-            .use {}
-        assertEquals("Bearer hold-key", server.takeRequest().getHeader("Authorization"))
-    }
-
-    @Test
-    fun intercept_withoutHoldTag_usesApikey() {
-        credentialsHolder.set(
-            ShowerCredentials(apikey = "jwt-key", holdApiKey = "hold-key"),
-        )
-        server.enqueue(MockResponse().setBody("{}"))
-        client
-            .newCall(
-                Request.Builder().url(server.url("/api/v1/devices")).build(),
-            ).execute()
-            .use {}
-        assertEquals("Bearer jwt-key", server.takeRequest().getHeader("Authorization"))
     }
 
     @Test
