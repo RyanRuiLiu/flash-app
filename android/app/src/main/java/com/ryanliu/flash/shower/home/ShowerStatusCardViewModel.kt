@@ -35,7 +35,7 @@ class ShowerStatusCardViewModel
             }
         }
 
-        /** 长按切换今晚延长：先查现状再决定登记或恢复，结果经消息与状态流反馈。 */
+        /** 长按切换今晚延长：先查现状再决定登记或恢复；成功反馈由边框变化承载。 */
         fun toggleHold() {
             if (!holdToggleInFlight.compareAndSet(false, true)) return
             viewModelScope.launch {
@@ -46,15 +46,10 @@ class ShowerStatusCardViewModel
                                 if (held) {
                                     repository.resumePower()
                                 } else {
-                                    repository
-                                        .setHold()
+                                    repository.setHold()
                                 }
                             action.fold(
-                                onSuccess = {
-                                    messageBus.post(
-                                        if (held) HOLD_RESUMED_MESSAGE else HOLD_ENABLED_MESSAGE,
-                                    )
-                                },
+                                onSuccess = { Unit },
                                 onFailure = { error ->
                                     messageBus.post(showerFailureMessage(error))
                                 },
@@ -68,10 +63,5 @@ class ShowerStatusCardViewModel
                     holdToggleInFlight.value = false
                 }
             }
-        }
-
-        private companion object {
-            const val HOLD_ENABLED_MESSAGE = "今晚延长已开启"
-            const val HOLD_RESUMED_MESSAGE = "已恢复常规关机"
         }
     }

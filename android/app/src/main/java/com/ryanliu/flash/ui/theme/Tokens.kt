@@ -57,5 +57,5 @@ internal object Tokens {
     val ShimmerBarCornerRadius: Dp = 4.dp
 
     /** 延长服务激活时卡片边框宽度。 */
-    val HoldBorderWidth: Dp = 2.dp
+    val HoldBorderWidth: Dp = 1.dp
 }

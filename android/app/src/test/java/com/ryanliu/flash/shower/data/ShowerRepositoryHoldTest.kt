@@ -27,8 +27,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * 延长服务（hold）仓库回归测试：GET 现状、404 映射、登记/恢复、双凭据鉴权头与
- * 密钥未配置本地拒绝。
+ * 延长服务（hold）仓库回归测试：GET 现状、404 映射、登记/恢复与鉴权头。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -71,20 +70,20 @@ internal class ShowerRepositoryHoldTest {
     @Test
     fun refreshHoldStatus_200MarksActive() =
         runTest {
-            configureCredentials(apikey = "hold-key")
+            configureCredentials()
             server.enqueue(MockResponse().setBody(HOLD_STATUS_JSON))
             val held = repository.refreshHoldStatus().getOrThrow()
             assertTrue(held)
             assertTrue(repository.holdActive.value)
             val request = server.takeRequest()
             assertEquals("/api/v1/devices/$DEVICE_ID/hold", request.path)
-            assertEquals("Bearer hold-key", request.getHeader("Authorization"))
+            assertEquals("Bearer test-key", request.getHeader("Authorization"))
         }
 
     @Test
     fun refreshHoldStatus_404MapsToFalse() =
         runTest {
-            configureCredentials(apikey = "hold-key")
+            configureCredentials()
             server.enqueue(
                 MockResponse()
                     .setResponseCode(404)
@@ -98,7 +97,7 @@ internal class ShowerRepositoryHoldTest {
     @Test
     fun refreshHoldStatus_transportFailureKeepsState() =
         runTest {
-            configureCredentials(apikey = "hold-key")
+            configureCredentials()
             server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
             assertTrue(repository.refreshHoldStatus().isFailure)
             // 失败不改变状态流（未知 ≠ 未 hold）。
@@ -108,31 +107,31 @@ internal class ShowerRepositoryHoldTest {
     @Test
     fun setHold_postsEmptyJsonAndMarksActive() =
         runTest {
-            configureCredentials(apikey = "hold-key")
+            configureCredentials()
             server.enqueue(MockResponse().setBody(HOLD_STATUS_JSON))
             repository.setHold().getOrThrow()
             val request = server.takeRequest()
             assertEquals("/api/v1/devices/$DEVICE_ID/hold", request.path)
             assertEquals("{}", request.body.readUtf8())
-            assertEquals("Bearer hold-key", request.getHeader("Authorization"))
+            assertEquals("Bearer test-key", request.getHeader("Authorization"))
             assertTrue(repository.holdActive.value)
         }
 
     @Test
     fun resumePower_marksInactive() =
         runTest {
-            configureCredentials(apikey = "hold-key")
+            configureCredentials()
             server.enqueue(MockResponse().setBody("""{"resumed":true}"""))
             repository.resumePower().getOrThrow()
             val request = server.takeRequest()
             assertEquals("/api/v1/devices/$DEVICE_ID/resume", request.path)
-            assertEquals("Bearer hold-key", request.getHeader("Authorization"))
+            assertEquals("Bearer test-key", request.getHeader("Authorization"))
             assertTrue(!repository.holdActive.value)
         }
 
-    private suspend fun configureCredentials(apikey: String) {
+    private suspend fun configureCredentials() {
         localDataSource.saveCredentials(
-            ShowerCredentials(apikey = holdApiKey),
+            ShowerCredentials(apikey = "test-key"),
         )
     }
 
