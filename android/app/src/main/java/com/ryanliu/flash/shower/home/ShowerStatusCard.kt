@@ -1,6 +1,7 @@
 package com.ryanliu.flash.shower.home
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -26,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInParent
@@ -110,7 +112,7 @@ fun ShowerStatusCard(
                         viewModel.toggleHold()
                     },
                 ),
-        borderColor = if (holdActive) MaterialTheme.colorScheme.error else null,
+        borderColor = rememberHoldBorderColor(holdActive),
     ) {
         ShowerStatusCardContent(
             displayPhase = displayPhase,
@@ -163,6 +165,15 @@ private fun ShowerStatusCardContent(
         )
     }
 }
+
+/** 延长服务边框颜色补间：激活为 error 色，未激活透明（与模块 250ms 补间惯例一致）。 */
+@Composable
+private fun rememberHoldBorderColor(holdActive: Boolean): Color =
+    animateColorAsState(
+        targetValue = if (holdActive) MaterialTheme.colorScheme.error else Color.Transparent,
+        animationSpec = ShowerDoorRingMotion.colorTween(),
+        label = "showerHoldBorderColor",
+    ).value
 
 @Composable
 private fun ShowerStatusContentSlot(

@@ -18,13 +18,14 @@ import com.ryanliu.flash.ui.theme.isFlashDarkBackground
  * 容器色恒比页面底亮一档：浅色=surfaceContainerLowest（白），深色=surfaceContainer；
  * 阴影由 ElevatedCard 默认层级提供。全应用卡片统一经此组件渲染。
  *
- * [borderColor] 非 null 时在卡片边缘叠加边框（绘制于容器色之上，形状与卡片一致），
- * 供需要状态标识的卡片使用（如浴室卡延长服务）。
+ * [borderColor] 为卡片边缘边框颜色（绘制于容器色之上，形状与卡片一致）；透明色
+ * 即无边框观感。供需要状态标识的卡片使用（如浴室卡延长服务），颜色可由调用方
+ * 做补间动画。
  */
 @Composable
 fun FlashElevatedCard(
     modifier: Modifier = Modifier,
-    borderColor: Color? = null,
+    borderColor: Color = Color.Transparent,
     content: @Composable () -> Unit,
 ) {
     val containerColor =
@@ -40,17 +41,13 @@ fun FlashElevatedCard(
         shape = shape,
         colors = CardDefaults.elevatedCardColors(containerColor = containerColor),
     ) {
-        if (borderColor == null) {
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .border(Tokens.HoldBorderWidth, borderColor, shape),
+        ) {
             content()
-        } else {
-            Box(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .border(Tokens.HoldBorderWidth, borderColor, shape),
-            ) {
-                content()
-            }
         }
     }
 }
