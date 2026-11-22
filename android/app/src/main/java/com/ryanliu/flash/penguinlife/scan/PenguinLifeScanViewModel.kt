@@ -16,11 +16,9 @@ import javax.inject.Inject
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /** 扫码页界面状态源：权限 / 取景提示 / 识别→放行。 */
@@ -51,14 +49,6 @@ internal class PenguinLifeScanViewModel
 
         /** 成功放行结果；页面导航消费后复位。 */
         val pendingOutcome: StateFlow<PenguinLifeScanOutcome?> = _pendingOutcome.asStateFlow()
-
-        /** 使用积分抵扣开关（写入入口在设置页）；开阀瞬间直读当前值，无 stateIn 初值窗口。 */
-        val usePointsDiscount: StateFlow<Boolean> =
-            preferences.usePointsDiscount.stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.Eagerly,
-                initialValue = false,
-            )
 
         private suspend fun currentUsePointsDiscount(): Boolean =
             preferences.usePointsDiscount.first()
