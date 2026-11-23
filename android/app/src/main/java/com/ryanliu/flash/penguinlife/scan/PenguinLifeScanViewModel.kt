@@ -50,6 +50,7 @@ internal class PenguinLifeScanViewModel
         /** 成功放行结果；页面导航消费后复位。 */
         val pendingOutcome: StateFlow<PenguinLifeScanOutcome?> = _pendingOutcome.asStateFlow()
 
+        /** 开阀瞬间直读抵扣开关当前值，规避 stateIn 初值窗口。 */
         private suspend fun currentUsePointsDiscount(): Boolean =
             preferences.usePointsDiscount.first()
 
