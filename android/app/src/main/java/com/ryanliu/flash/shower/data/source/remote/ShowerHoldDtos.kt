@@ -6,15 +6,17 @@ import kotlinx.serialization.Serializable
 /**
  * 延长服务（hold）现状：服务端 HoldStatus 原样字段。
  *
- * `hold_offset_s` 为 null 且 `arming_deadline` 为空串 = 意图已登记、尚未施加；
- * `arming_deadline` 非空 = 已布防。
+ * `state` 是唯一状态判据：`pending` 未施加、`arming` 布防已写入待拨钟、
+ * `applied` 已施加。`resume_at` 仅 applied 有值。
  */
 @Serializable
 internal data class ShowerHoldStatusDto(
     @SerialName("device_id") val deviceId: String = "",
+    val state: String,
     @SerialName("hold_source") val holdSource: String = "",
     @SerialName("hold_started_at") val holdStartedAt: String = "",
     @SerialName("hold_offset_s") val holdOffsetS: Long? = null,
+    @SerialName("resume_at") val resumeAt: String = "",
     @SerialName("arming_deadline") val armingDeadline: String = "",
     val total: Int = 0,
     @SerialName("reassigned_count") val reassignedCount: Int = 0,
@@ -30,8 +32,11 @@ internal data class ShowerHoldPendingDto(
     @SerialName("cert_no") val certNo: String = "",
 )
 
-/** resume 端点响应：未 hold 时服务端返回 resumed=false（幂等）。 */
+/** resume 的成功报告；失败走 problem+json，不在此 DTO。 */
 @Serializable
 internal data class ShowerHoldResumeDto(
-    @SerialName("resumed") val resumed: Boolean = false,
+    @SerialName("device_id") val deviceId: String = "",
+    @SerialName("previous_state") val previousState: String? = null,
+    val outcome: String,
+    @SerialName("clock_restored") val clockRestored: Boolean = false,
 )

@@ -6,6 +6,21 @@ import kotlinx.coroutines.flow.StateFlow
 /** 命令成功且服务端未提供文案时的用户提示。 */
 internal const val SHOWER_COMMAND_OK_MESSAGE = "操作成功"
 
+/** 今晚延长的派生状态；[NONE] 是本机对 404 的映射，服务端不会返回。 */
+enum class ShowerHoldState {
+    NONE,
+    PENDING,
+    ARMING,
+    APPLIED,
+}
+
+/** `POST /resume` 的成功结果；失败由 problem+json 走 Result.failure。 */
+enum class ShowerResumeOutcome {
+    RESUMED,
+    CANCELLED,
+    NOT_HOLDING,
+}
+
 /** 浴室状态模块内凭据与实时喷头 SSOT 的唯一仓库入口；主页与协调器仅经此触达远端。 */
 @Suppress("TooManyFunctions")
 interface ShowerRepository {
@@ -54,17 +69,17 @@ interface ShowerRepository {
     /** 水控板：读各门状态位（door_no → status 原始字节）；失败携带服务端原因。 */
     suspend fun waterDoorStatuses(): Result<Map<Int, Int>>
 
-    /** 延长服务（hold）激活状态：true = 设备已登记今晚不关机意图（无论来源）。 */
-    val holdActive: StateFlow<Boolean>
+    /** 延长服务现状：NONE / PENDING / ARMING / APPLIED。 */
+    val holdState: StateFlow<ShowerHoldState>
 
-    /** 拉取延长服务现状：设备未 hold（404）映射为 false 并同步状态。 */
-    suspend fun refreshHoldStatus(): Result<Boolean>
+    /** 拉取延长服务现状：设备未 hold（404）映射为 NONE 并同步状态。 */
+    suspend fun refreshHoldStatus(): Result<ShowerHoldState>
 
-    /** 登记今晚延长意图（幂等：已在延长中返回现状）。 */
-    suspend fun setHold(): Result<Unit>
+    /** 登记今晚延长意图（幂等：已在延长中返回现状）并返回服务端状态。 */
+    suspend fun setHold(): Result<ShowerHoldState>
 
-    /** 恢复常规电源计划（幂等；未延长时服务端返回 resumed=false）。 */
-    suspend fun resumePower(): Result<Unit>
+    /** 恢复常规电源计划；成功区分 resumed / cancelled / not-holding。 */
+    suspend fun resumePower(): Result<ShowerResumeOutcome>
 
     /** 实时会话控制：前后台切换。 */
     fun setAppForeground(foreground: Boolean)

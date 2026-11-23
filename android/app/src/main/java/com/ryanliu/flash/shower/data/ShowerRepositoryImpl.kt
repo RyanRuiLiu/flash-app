@@ -97,36 +97,54 @@ class ShowerRepositoryImpl
         override suspend fun waterDoorStatuses(): Result<Map<Int, Int>> =
             remoteDataSource.waterStatus().mapCatching { raw -> parseWaterDoorStatuses(raw) }
 
-        private val holdActiveState = MutableStateFlow(false)
+        private val holdStateFlow = MutableStateFlow(ShowerHoldState.NONE)
 
-        override val holdActive: StateFlow<Boolean> = holdActiveState.asStateFlow()
+        override val holdState: StateFlow<ShowerHoldState> = holdStateFlow.asStateFlow()
 
-        override suspend fun refreshHoldStatus(): Result<Boolean> =
+        override suspend fun refreshHoldStatus(): Result<ShowerHoldState> =
             remoteDataSource
                 .getJsonOrNotFound(ShowerApiConfig.PATH_HOLD)
                 .mapCatching { raw ->
-                    val held = raw != null
-                    if (held) {
-                        ShowerJson.decodeFromString<ShowerHoldStatusDto>(raw)
-                    }
-                    holdActiveState.value = held
-                    held
+                    val state =
+                        if (raw == null) {
+                            ShowerHoldState.NONE
+                        } else {
+                            ShowerJson
+                                .decodeFromString<ShowerHoldStatusDto>(
+                                    raw,
+                                ).state
+                                .toHoldState()
+                        }
+                    holdStateFlow.value = state
+                    state
                 }
 
-        override suspend fun setHold(): Result<Unit> =
+        override suspend fun setHold(): Result<ShowerHoldState> =
             remoteDataSource
                 .postJsonRaw(ShowerApiConfig.PATH_HOLD, emptyMap())
                 .mapCatching { raw ->
-                    ShowerJson.decodeFromString<ShowerHoldStatusDto>(raw)
-                    holdActiveState.value = true
+                    val state =
+                        ShowerJson
+                            .decodeFromString<ShowerHoldStatusDto>(
+                                raw,
+                            ).state
+                            .toHoldState()
+                    holdStateFlow.value = state
+                    state
                 }
 
-        override suspend fun resumePower(): Result<Unit> =
+        override suspend fun resumePower(): Result<ShowerResumeOutcome> =
             remoteDataSource
                 .postJsonRaw(ShowerApiConfig.PATH_HOLD_RESUME, emptyMap())
                 .mapCatching { raw ->
-                    ShowerJson.decodeFromString<ShowerHoldResumeDto>(raw)
-                    holdActiveState.value = false
+                    val outcome =
+                        ShowerJson
+                            .decodeFromString<ShowerHoldResumeDto>(
+                                raw,
+                            ).outcome
+                            .toResumeOutcome()
+                    holdStateFlow.value = ShowerHoldState.NONE
+                    outcome
                 }
 
         override fun setAppForeground(foreground: Boolean) {
@@ -191,4 +209,20 @@ class ShowerRepositoryImpl
                     doorNo to status
                 }.toMap()
         }
+    }
+
+private fun String.toHoldState(): ShowerHoldState =
+    when (this) {
+        "pending" -> ShowerHoldState.PENDING
+        "arming" -> ShowerHoldState.ARMING
+        "applied" -> ShowerHoldState.APPLIED
+        else -> error("未知 hold state: $this")
+    }
+
+private fun String.toResumeOutcome(): ShowerResumeOutcome =
+    when (this) {
+        "resumed" -> ShowerResumeOutcome.RESUMED
+        "cancelled" -> ShowerResumeOutcome.CANCELLED
+        "not-holding" -> ShowerResumeOutcome.NOT_HOLDING
+        else -> error("未知 resume outcome: $this")
     }

@@ -3,7 +3,9 @@ package com.ryanliu.flash.shower.home
 import com.ryanliu.flash.shower.data.ShowerCredentialPair
 import com.ryanliu.flash.shower.data.ShowerCredentials
 import com.ryanliu.flash.shower.data.ShowerDoor
+import com.ryanliu.flash.shower.data.ShowerHoldState
 import com.ryanliu.flash.shower.data.ShowerRepository
+import com.ryanliu.flash.shower.data.ShowerResumeOutcome
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -150,7 +152,7 @@ internal class ShowerSessionCommandCoordinatorTest {
         override val hasCompletedLiveRefresh = MutableStateFlow(false)
         override val isLiveRefreshInFlight = MutableStateFlow(false)
         override val liveRefreshFailed = MutableStateFlow(false)
-        override val holdActive = MutableStateFlow(false)
+        override val holdState = MutableStateFlow(ShowerHoldState.NONE)
 
         var assignResult: Result<String> = Result.success("")
         var assignGate: CompletableDeferred<Unit>? = null
@@ -176,11 +178,14 @@ internal class ShowerSessionCommandCoordinatorTest {
 
         override suspend fun waterDoorStatuses(): Result<Map<Int, Int>> = Result.success(emptyMap())
 
-        override suspend fun refreshHoldStatus(): Result<Boolean> = Result.success(false)
+        override suspend fun refreshHoldStatus(): Result<ShowerHoldState> =
+            Result.success(ShowerHoldState.NONE)
 
-        override suspend fun setHold(): Result<Unit> = Result.success(Unit)
+        override suspend fun setHold(): Result<ShowerHoldState> =
+            Result.success(ShowerHoldState.PENDING)
 
-        override suspend fun resumePower(): Result<Unit> = Result.success(Unit)
+        override suspend fun resumePower(): Result<ShowerResumeOutcome> =
+            Result.success(ShowerResumeOutcome.RESUMED)
 
         override fun setAppForeground(foreground: Boolean) = Unit
 

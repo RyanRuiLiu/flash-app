@@ -4,8 +4,6 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import com.ryanliu.flash.core.security.PassThroughCipher
 import com.ryanliu.flash.shower.data.source.local.ShowerLocalDataSource
 import com.ryanliu.flash.shower.data.source.remote.ShowerAuthInterceptor
-import com.ryanliu.flash.shower.data.source.remote.ShowerHoldStatusDto
-import com.ryanliu.flash.shower.data.source.remote.ShowerJson
 import com.ryanliu.flash.shower.data.source.remote.ShowerLiveDataSource
 import com.ryanliu.flash.shower.data.source.remote.ShowerRemoteDataSource
 import kotlinx.coroutines.CoroutineScope
@@ -27,7 +25,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * 延长服务（hold）仓库回归测试：GET 现状、404 映射、登记/恢复与鉴权头。
+ * 延长服务（hold）仓库回归测试：GET 现状（含 pending/applied）、404 映射、
+ * 登记/恢复的四态与成功结果、problem+json 失败原文。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -68,20 +67,28 @@ internal class ShowerRepositoryHoldTest {
     }
 
     @Test
-    fun refreshHoldStatus_200MarksActive() =
+    fun refreshHoldStatus_appliedMarksApplied() =
         runTest {
             configureCredentials()
             server.enqueue(MockResponse().setBody(HOLD_STATUS_JSON))
-            val held = repository.refreshHoldStatus().getOrThrow()
-            assertTrue(held)
-            assertTrue(repository.holdActive.value)
+            assertEquals(ShowerHoldState.APPLIED, repository.refreshHoldStatus().getOrThrow())
+            assertEquals(ShowerHoldState.APPLIED, repository.holdState.value)
             val request = server.takeRequest()
             assertEquals("/api/v1/devices/$DEVICE_ID/hold", request.path)
             assertEquals("Bearer test-key", request.getHeader("Authorization"))
         }
 
     @Test
-    fun refreshHoldStatus_404MapsToFalse() =
+    fun refreshHoldStatus_pendingMarksPending() =
+        runTest {
+            configureCredentials()
+            server.enqueue(MockResponse().setBody(PENDING_STATUS_JSON))
+            assertEquals(ShowerHoldState.PENDING, repository.refreshHoldStatus().getOrThrow())
+            assertEquals(ShowerHoldState.PENDING, repository.holdState.value)
+        }
+
+    @Test
+    fun refreshHoldStatus_404MapsToNone() =
         runTest {
             configureCredentials()
             server.enqueue(
@@ -89,9 +96,8 @@ internal class ShowerRepositoryHoldTest {
                     .setResponseCode(404)
                     .setBody("""{"status":404,"title":"未在延长中"}"""),
             )
-            val held = repository.refreshHoldStatus().getOrThrow()
-            assertTrue(!held)
-            assertTrue(!repository.holdActive.value)
+            assertEquals(ShowerHoldState.NONE, repository.refreshHoldStatus().getOrThrow())
+            assertEquals(ShowerHoldState.NONE, repository.holdState.value)
         }
 
     @Test
@@ -100,33 +106,58 @@ internal class ShowerRepositoryHoldTest {
             configureCredentials()
             server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
             assertTrue(repository.refreshHoldStatus().isFailure)
-            // 失败不改变状态流（未知 ≠ 未 hold）。
-            assertTrue(!repository.holdActive.value)
+            assertEquals(ShowerHoldState.NONE, repository.holdState.value)
         }
 
     @Test
-    fun setHold_postsEmptyJsonAndMarksActive() =
+    fun setHold_postsEmptyJsonAndMarksReturnedState() =
         runTest {
             configureCredentials()
-            server.enqueue(MockResponse().setBody(HOLD_STATUS_JSON))
-            repository.setHold().getOrThrow()
+            server.enqueue(MockResponse().setBody(PENDING_STATUS_JSON))
+            assertEquals(ShowerHoldState.PENDING, repository.setHold().getOrThrow())
             val request = server.takeRequest()
             assertEquals("/api/v1/devices/$DEVICE_ID/hold", request.path)
             assertEquals("{}", request.body.readUtf8())
             assertEquals("Bearer test-key", request.getHeader("Authorization"))
-            assertTrue(repository.holdActive.value)
+            assertEquals(ShowerHoldState.PENDING, repository.holdState.value)
         }
 
     @Test
-    fun resumePower_marksInactive() =
+    fun resumePower_marksNoneOnResumed() =
         runTest {
             configureCredentials()
-            server.enqueue(MockResponse().setBody("""{"resumed":true}"""))
-            repository.resumePower().getOrThrow()
+            server.enqueue(MockResponse().setBody(RESUME_RESULT_JSON))
+            assertEquals(ShowerResumeOutcome.RESUMED, repository.resumePower().getOrThrow())
             val request = server.takeRequest()
             assertEquals("/api/v1/devices/$DEVICE_ID/resume", request.path)
             assertEquals("Bearer test-key", request.getHeader("Authorization"))
-            assertTrue(!repository.holdActive.value)
+            assertEquals(ShowerHoldState.NONE, repository.holdState.value)
+        }
+
+    @Test
+    fun resumePower_problemKeepsState() =
+        runTest {
+            configureCredentials()
+            server.enqueue(MockResponse().setBody(HOLD_STATUS_JSON))
+            repository.refreshHoldStatus().getOrThrow()
+            val problemJson =
+                """
+                {
+                  "type": "/problems/hold-arming-pending",
+                  "status": 409,
+                  "title": "...",
+                  "detail": "整夜布防已设置，设备时间尚未写入，请稍后重试"
+                }
+                """.trimIndent()
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(409)
+                    .setBody(problemJson),
+            )
+            val failure = repository.resumePower()
+            assertTrue(failure.isFailure)
+            assertEquals("整夜布防已设置，设备时间尚未写入，请稍后重试", failure.exceptionOrNull()?.message)
+            assertEquals(ShowerHoldState.APPLIED, repository.holdState.value)
         }
 
     private suspend fun configureCredentials() {
@@ -162,20 +193,49 @@ internal class ShowerRepositoryHoldTest {
     private companion object {
         const val DEVICE_ID = "1c94310a536777d6"
 
-        /** 真实响应样本（curl 实测）。 */
         val HOLD_STATUS_JSON =
             """
             {
               "device_id": "$DEVICE_ID",
+              "state": "applied",
               "hold_source": "manual",
               "hold_started_at": "2026-11-22T15:48:22.201Z",
               "hold_offset_s": 1320,
+              "resume_at": "2026-11-22T16:09:22.201Z",
               "arming_deadline": "2026-11-23T15:58:21.426Z",
               "total": 0,
               "reassigned_count": 0,
               "pending": [],
               "past_close": false,
               "idle": true
+            }
+            """.trimIndent()
+
+        val PENDING_STATUS_JSON =
+            """
+            {
+              "device_id": "$DEVICE_ID",
+              "state": "pending",
+              "hold_source": "manual",
+              "hold_started_at": "2026-11-24T16:01:31.000Z",
+              "hold_offset_s": null,
+              "resume_at": "",
+              "arming_deadline": "",
+              "total": 0,
+              "reassigned_count": 0,
+              "pending": [],
+              "past_close": false,
+              "idle": true
+            }
+            """.trimIndent()
+
+        val RESUME_RESULT_JSON =
+            """
+            {
+              "device_id": "$DEVICE_ID",
+              "previous_state": "applied",
+              "outcome": "resumed",
+              "clock_restored": true
             }
             """.trimIndent()
     }

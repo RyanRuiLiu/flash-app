@@ -3,7 +3,9 @@ package com.ryanliu.flash.shower.home
 import com.ryanliu.flash.shower.data.ShowerCredentialPair
 import com.ryanliu.flash.shower.data.ShowerCredentials
 import com.ryanliu.flash.shower.data.ShowerDoor
+import com.ryanliu.flash.shower.data.ShowerHoldState
 import com.ryanliu.flash.shower.data.ShowerRepository
+import com.ryanliu.flash.shower.data.ShowerResumeOutcome
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -21,14 +23,11 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
 /**
- * 浴室状态主页卡 ViewModel 回归：hold 切换方向（未延长→开启文案，已延长→恢复文案）、
- * 刷新与动作失败文案、切换防重入。
+ * 浴室状态主页卡 ViewModel 回归：hold 四态切换方向、成功文案、失败文案与防重入。
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class ShowerStatusCardViewModelTest {
@@ -64,29 +63,61 @@ internal class ShowerStatusCardViewModelTest {
     }
 
     @Test
-    fun toggleHold_notHeld_enablesAndPostsEnabledMessage() =
+    fun toggleHold_none_setsPendingAndPostsPendingMessage() =
         runTest {
             val messageJob = collectMessages(this)
-            repository.refreshHoldResult = Result.success(false)
+            repository.refreshHoldResult = Result.success(ShowerHoldState.NONE)
+            repository.setHoldResult = Result.success(ShowerHoldState.PENDING)
             viewModel.toggleHold()
             advanceUntilIdle()
             assertEquals(listOf("refreshHold", "setHold"), repository.calls)
-            assertEquals(listOf("已开启今晚延长服务"), messages)
-            assertTrue(repository.holdActive.value)
+            assertEquals(listOf("已预约今晚延长，将在触发窗内生效"), messages)
+            assertEquals(ShowerHoldState.PENDING, repository.holdState.value)
             messageJob.cancel()
         }
 
     @Test
-    fun toggleHold_held_resumesAndPostsResumedMessage() =
+    fun toggleHold_pending_resumesAndPostsCancelledMessage() =
         runTest {
             val messageJob = collectMessages(this)
-            repository.refreshHoldResult = Result.success(true)
-            repository.holdActive.value = true
+            repository.refreshHoldResult = Result.success(ShowerHoldState.PENDING)
+            repository.holdState.value = ShowerHoldState.PENDING
+            repository.resumePowerResult = Result.success(ShowerResumeOutcome.CANCELLED)
+            viewModel.toggleHold()
+            advanceUntilIdle()
+            assertEquals(listOf("refreshHold", "resumePower"), repository.calls)
+            assertEquals(listOf("已取消今晚延长（尚未生效）"), messages)
+            assertEquals(ShowerHoldState.NONE, repository.holdState.value)
+            messageJob.cancel()
+        }
+
+    @Test
+    fun toggleHold_applied_resumesAndPostsResumedMessage() =
+        runTest {
+            val messageJob = collectMessages(this)
+            repository.refreshHoldResult = Result.success(ShowerHoldState.APPLIED)
+            repository.holdState.value = ShowerHoldState.APPLIED
+            repository.resumePowerResult = Result.success(ShowerResumeOutcome.RESUMED)
             viewModel.toggleHold()
             advanceUntilIdle()
             assertEquals(listOf("refreshHold", "resumePower"), repository.calls)
             assertEquals(listOf("已恢复常规关机"), messages)
-            assertFalse(repository.holdActive.value)
+            assertEquals(ShowerHoldState.NONE, repository.holdState.value)
+            messageJob.cancel()
+        }
+
+    @Test
+    fun toggleHold_problemFailure_postsServerDetailAndKeepsState() =
+        runTest {
+            val messageJob = collectMessages(this)
+            repository.refreshHoldResult = Result.success(ShowerHoldState.APPLIED)
+            repository.holdState.value = ShowerHoldState.APPLIED
+            repository.resumePowerResult = Result.failure(IllegalStateException("等对账补完后重试"))
+            viewModel.toggleHold()
+            advanceUntilIdle()
+            assertEquals(listOf("refreshHold", "resumePower"), repository.calls)
+            assertEquals(listOf("等对账补完后重试"), messages)
+            assertEquals(ShowerHoldState.APPLIED, repository.holdState.value)
             messageJob.cancel()
         }
 
@@ -99,7 +130,7 @@ internal class ShowerStatusCardViewModelTest {
             advanceUntilIdle()
             assertEquals(listOf("refreshHold"), repository.calls)
             assertEquals(listOf("服务端原文"), messages)
-            assertFalse(repository.holdActive.value)
+            assertEquals(ShowerHoldState.NONE, repository.holdState.value)
             messageJob.cancel()
         }
 
@@ -107,13 +138,13 @@ internal class ShowerStatusCardViewModelTest {
     fun toggleHold_actionFailure_postsNetworkMessage() =
         runTest {
             val messageJob = collectMessages(this)
-            repository.refreshHoldResult = Result.success(false)
+            repository.refreshHoldResult = Result.success(ShowerHoldState.NONE)
             repository.setHoldResult = Result.failure(IOException())
             viewModel.toggleHold()
             advanceUntilIdle()
             assertEquals(listOf("refreshHold", "setHold"), repository.calls)
             assertEquals(listOf("网络异常，请稍后重试"), messages)
-            assertFalse(repository.holdActive.value)
+            assertEquals(ShowerHoldState.NONE, repository.holdState.value)
             messageJob.cancel()
         }
 
@@ -121,53 +152,45 @@ internal class ShowerStatusCardViewModelTest {
     fun toggleHold_reentrantCall_skipsSecondRound() =
         runTest {
             val messageJob = collectMessages(this)
-            repository.refreshHoldResult = Result.success(false)
-            // 刷新挂起期间保持 in-flight：第二次点击被防重入挡下。
+            repository.refreshHoldResult = Result.success(ShowerHoldState.NONE)
+            repository.setHoldResult = Result.success(ShowerHoldState.PENDING)
             repository.refreshGate = CompletableDeferred()
             viewModel.toggleHold()
             viewModel.toggleHold()
             repository.refreshGate?.complete(Unit)
             advanceUntilIdle()
             assertEquals(listOf("refreshHold", "setHold"), repository.calls)
-            assertEquals(listOf("已开启今晚延长服务"), messages)
+            assertEquals(listOf("已预约今晚延长，将在触发窗内生效"), messages)
             messageJob.cancel()
         }
 
     private val messages = mutableListOf<String>()
 
-    /** UNDISPATCHED 订阅：先于同步执行的切换链发射（消息流无重放，订阅前发射会丢失）。 */
     private fun collectMessages(scope: CoroutineScope): Job =
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             messageBus.asFlow().collect { message -> messages += message }
         }
 
-    /** 全成员空实现 + hold 路径可编程与调用记录。 */
     private class FakeShowerRepository : ShowerRepository {
-        override val holdActive = MutableStateFlow(false)
-        var refreshHoldResult: Result<Boolean> = Result.success(false)
-        var setHoldResult: Result<Unit> = Result.success(Unit)
-        var resumePowerResult: Result<Unit> = Result.success(Unit)
+        override val holdState = MutableStateFlow(ShowerHoldState.NONE)
+        var refreshHoldResult: Result<ShowerHoldState> = Result.success(ShowerHoldState.NONE)
+        var setHoldResult: Result<ShowerHoldState> = Result.success(ShowerHoldState.PENDING)
+        var resumePowerResult: Result<ShowerResumeOutcome> =
+            Result.success(
+                ShowerResumeOutcome.RESUMED,
+            )
 
-        /** 非 null 时刷新在此挂起，用于构造切换进行中的窗口。 */
         var refreshGate: CompletableDeferred<Unit>? = null
-
         val calls = mutableListOf<String>()
 
         override val credentials: MutableStateFlow<ShowerCredentials> =
             MutableStateFlow(ShowerCredentials(apikey = "", pairs = emptyList()))
-
         override val isLiveSocketConnected: MutableStateFlow<Boolean> = MutableStateFlow(false)
-
         override val deviceOnline: MutableStateFlow<Boolean> = MutableStateFlow(false)
-
         override val doors: MutableStateFlow<List<ShowerDoor>> = MutableStateFlow(emptyList())
-
         override val clockSkewSeconds: MutableStateFlow<Double> = MutableStateFlow(0.0)
-
         override val hasCompletedLiveRefresh: MutableStateFlow<Boolean> = MutableStateFlow(false)
-
         override val isLiveRefreshInFlight: MutableStateFlow<Boolean> = MutableStateFlow(false)
-
         override val liveRefreshFailed: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
         override suspend fun saveCredentials(credentials: ShowerCredentials) = Unit
@@ -186,20 +209,20 @@ internal class ShowerStatusCardViewModelTest {
 
         override suspend fun waterDoorStatuses(): Result<Map<Int, Int>> = Result.success(emptyMap())
 
-        override suspend fun refreshHoldStatus(): Result<Boolean> {
+        override suspend fun refreshHoldStatus(): Result<ShowerHoldState> {
             calls += "refreshHold"
             refreshGate?.await()
-            return refreshHoldResult.onSuccess { held -> holdActive.value = held }
+            return refreshHoldResult.onSuccess { holdState.value = it }
         }
 
-        override suspend fun setHold(): Result<Unit> {
+        override suspend fun setHold(): Result<ShowerHoldState> {
             calls += "setHold"
-            return setHoldResult.onSuccess { holdActive.value = true }
+            return setHoldResult.onSuccess { holdState.value = it }
         }
 
-        override suspend fun resumePower(): Result<Unit> {
+        override suspend fun resumePower(): Result<ShowerResumeOutcome> {
             calls += "resumePower"
-            return resumePowerResult.onSuccess { holdActive.value = false }
+            return resumePowerResult.onSuccess { holdState.value = ShowerHoldState.NONE }
         }
 
         override fun setAppForeground(foreground: Boolean) = Unit

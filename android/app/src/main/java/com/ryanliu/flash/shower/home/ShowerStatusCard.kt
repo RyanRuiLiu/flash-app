@@ -44,6 +44,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ryanliu.flash.shower.data.ShowerCredentials
 import com.ryanliu.flash.shower.data.ShowerDoor
+import com.ryanliu.flash.shower.data.ShowerHoldState
 import com.ryanliu.flash.ui.component.FlashElevatedCard
 import com.ryanliu.flash.ui.component.FlashShimmerBlock
 import com.ryanliu.flash.ui.component.FlashToastEffect
@@ -79,7 +80,7 @@ fun ShowerStatusCard(
     val waterBoardStatuses by
         viewModel.commandCoordinator.waterBoardStatuses.collectAsStateWithLifecycle()
     val credentials by repository.credentials.collectAsStateWithLifecycle()
-    val holdActive by repository.holdActive.collectAsStateWithLifecycle()
+    val holdState by repository.holdState.collectAsStateWithLifecycle()
 
     val displayPhase =
         ShowerDoorStatePresentation.resolveContentPhase(
@@ -112,7 +113,7 @@ fun ShowerStatusCard(
                         viewModel.toggleHold()
                     },
                 ),
-        borderColor = rememberHoldBorderColor(holdActive),
+        borderColor = rememberHoldBorderColor(holdState),
     ) {
         ShowerStatusCardContent(
             displayPhase = displayPhase,
@@ -166,11 +167,19 @@ private fun ShowerStatusCardContent(
     }
 }
 
-/** 延长服务边框颜色补间：激活为 error 色，未激活透明（与模块 250ms 补间惯例一致）。 */
+/**
+ * 延长服务边框颜色补间：待生效用 tertiary，布防/生效中用 error，未建立透明。
+ * 与模块 250ms 补间惯例一致。
+ */
 @Composable
-private fun rememberHoldBorderColor(holdActive: Boolean): Color =
+private fun rememberHoldBorderColor(state: ShowerHoldState): Color =
     animateColorAsState(
-        targetValue = if (holdActive) MaterialTheme.colorScheme.error else Color.Transparent,
+        targetValue =
+            when (state) {
+                ShowerHoldState.NONE -> Color.Transparent
+                ShowerHoldState.PENDING -> MaterialTheme.colorScheme.tertiary
+                ShowerHoldState.ARMING, ShowerHoldState.APPLIED -> MaterialTheme.colorScheme.error
+            },
         animationSpec = ShowerDoorRingMotion.colorTween(),
         label = "showerHoldBorderColor",
     ).value

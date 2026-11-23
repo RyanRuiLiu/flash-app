@@ -2,8 +2,9 @@ package com.ryanliu.flash.shower.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.ryanliu.flash.shower.data.SHOWER_COMMAND_OK_MESSAGE
+import com.ryanliu.flash.shower.data.ShowerHoldState
 import com.ryanliu.flash.shower.data.ShowerRepository
+import com.ryanliu.flash.shower.data.ShowerResumeOutcome
 import com.ryanliu.flash.shower.data.showerFailureMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -36,33 +37,34 @@ class ShowerStatusCardViewModel
             }
         }
 
-        /** 长按切换今晚延长：先查现状再决定登记或恢复；成功反馈由边框变化承载。 */
+        /** 长按切换今晚延长：先查现状再决定登记或恢复；成功反馈由边框变化与文案承载。 */
         fun toggleHold() {
             if (!holdToggleInFlight.compareAndSet(false, true)) return
             viewModelScope.launch {
                 try {
                     repository.refreshHoldStatus().fold(
-                        onSuccess = { held ->
-                            val action =
-                                if (held) {
-                                    repository.resumePower()
-                                } else {
-                                    repository.setHold()
-                                }
-                            action.fold(
-                                onSuccess = {
-                                    messageBus.post(
-                                        if (held) HOLD_RESUMED_MESSAGE else HOLD_ENABLED_MESSAGE,
-                                    )
-                                },
-                                onFailure = { error ->
-                                    messageBus.post(showerFailureMessage(error))
-                                },
-                            )
+                        onSuccess = { state ->
+                            if (state == ShowerHoldState.NONE) {
+                                repository.setHold().fold(
+                                    onSuccess = { next ->
+                                        messageBus.post(enabledMessage(next))
+                                    },
+                                    onFailure = { error ->
+                                        messageBus.post(showerFailureMessage(error))
+                                    },
+                                )
+                            } else {
+                                repository.resumePower().fold(
+                                    onSuccess = { outcome ->
+                                        messageBus.post(resumedMessage(outcome))
+                                    },
+                                    onFailure = { error ->
+                                        messageBus.post(showerFailureMessage(error))
+                                    },
+                                )
+                            }
                         },
-                        onFailure = { error ->
-                            messageBus.post(showerFailureMessage(error))
-                        },
+                        onFailure = { error -> messageBus.post(showerFailureMessage(error)) },
                     )
                 } finally {
                     holdToggleInFlight.value = false
@@ -71,7 +73,18 @@ class ShowerStatusCardViewModel
         }
 
         private companion object {
-            const val HOLD_ENABLED_MESSAGE = "已开启今晚延长服务"
-            const val HOLD_RESUMED_MESSAGE = "已恢复常规关机"
+            fun enabledMessage(state: ShowerHoldState): String =
+                when (state) {
+                    ShowerHoldState.PENDING -> "已预约今晚延长，将在触发窗内生效"
+                    ShowerHoldState.ARMING -> "延长布防已写入，等待拨钟"
+                    ShowerHoldState.APPLIED, ShowerHoldState.NONE -> "已开启今晚延长服务"
+                }
+
+            fun resumedMessage(outcome: ShowerResumeOutcome): String =
+                when (outcome) {
+                    ShowerResumeOutcome.RESUMED -> "已恢复常规关机"
+                    ShowerResumeOutcome.CANCELLED -> "已取消今晚延长（尚未生效）"
+                    ShowerResumeOutcome.NOT_HOLDING -> "当前不在延长中"
+                }
         }
     }
