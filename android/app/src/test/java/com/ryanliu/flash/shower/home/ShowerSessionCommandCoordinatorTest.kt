@@ -1,0 +1,207 @@
+package com.ryanliu.flash.shower.home
+
+import com.ryanliu.flash.shower.data.ShowerCredentialPair
+import com.ryanliu.flash.shower.data.ShowerCredentials
+import com.ryanliu.flash.shower.data.ShowerDoor
+import com.ryanliu.flash.shower.data.ShowerRepository
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/**
+ * 分配命令编排回归：连续点击多个喷头时，已下发但实时帧尚未反映的学号不得被再次选中。
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class ShowerSessionCommandCoordinatorTest {
+    private val testDispatcher = StandardTestDispatcher()
+    private val scope = CoroutineScope(testDispatcher + SupervisorJob())
+    private val repository = FakeShowerRepository()
+    private lateinit var coordinator: ShowerSessionCommandCoordinator
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(testDispatcher)
+        coordinator =
+            ShowerSessionCommandCoordinator(
+                repository = repository,
+                messageBus = ShowerHomeMessageBus(),
+                scope = scope,
+            )
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun assignSucceededBeforeFrameReflected_nextDoorPicksAnotherAccount() =
+        runTest {
+            givenCredentialPairs("A", "B")
+            repository.doors.value = listOf(freeDoor(1), freeDoor(2))
+
+            coordinator.onDoorClick(freeDoor(1))
+            runCurrent()
+            // 分配已成功返回、推送帧尚未反映该格占用：此刻点别的喷头不得复用 A。
+            coordinator.onDoorClick(freeDoor(2))
+            advanceUntilIdle()
+
+            assertEquals(listOf(1 to "A", 2 to "B"), repository.assignCalls)
+            assertTrue(coordinator.pendingDoorNos.value.isEmpty())
+        }
+
+    @Test
+    fun assignSucceeded_frameReflected_releasesReservation() =
+        runTest {
+            givenCredentialPairs("A", "B")
+            repository.doors.value = listOf(freeDoor(1), freeDoor(2))
+
+            coordinator.onDoorClick(freeDoor(1))
+            runCurrent()
+            repository.doors.value =
+                listOf(occupiedDoor(doorNo = 1, studentId = "A"), freeDoor(2))
+            runCurrent()
+
+            assertTrue(coordinator.pendingDoorNos.value.isEmpty())
+        }
+
+    @Test
+    fun assignFailed_releasesAccountImmediately() =
+        runTest {
+            givenCredentialPairs("A", "B")
+            repository.doors.value = listOf(freeDoor(1), freeDoor(2))
+            repository.assignResult = Result.failure(IllegalStateException("分配失败"))
+
+            coordinator.onDoorClick(freeDoor(1))
+            advanceUntilIdle()
+            coordinator.onDoorClick(freeDoor(2))
+            advanceUntilIdle()
+
+            assertEquals(listOf(1 to "A", 2 to "A"), repository.assignCalls)
+        }
+
+    @Test
+    fun assignSucceeded_frameNeverArrives_releasesAfterTimeout() =
+        runTest {
+            givenCredentialPairs("A", "B")
+            repository.doors.value = listOf(freeDoor(1), freeDoor(2))
+
+            coordinator.onDoorClick(freeDoor(1))
+            runCurrent()
+            advanceTimeBy(ASSIGN_CONFIRM_TIMEOUT_MS + 1)
+            runCurrent()
+
+            assertTrue(coordinator.pendingDoorNos.value.isEmpty())
+        }
+
+    @Test
+    fun assignPending_sameDoorReclickIgnored() =
+        runTest {
+            givenCredentialPairs("A", "B")
+            repository.doors.value = listOf(freeDoor(1), freeDoor(2))
+            repository.assignGate = CompletableDeferred()
+
+            coordinator.onDoorClick(freeDoor(1))
+            coordinator.onDoorClick(freeDoor(1))
+            repository.assignGate?.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals(listOf(1 to "A"), repository.assignCalls)
+        }
+
+    private fun givenCredentialPairs(vararg studentIds: String) {
+        repository.credentials.value =
+            ShowerCredentials(
+                apikey = "apikey",
+                pairs = studentIds.map { studentId -> ShowerCredentialPair(studentId, "123456") },
+            )
+        repository.deviceOnline.value = true
+    }
+
+    private fun freeDoor(doorNo: Int): ShowerDoor = ShowerDoor(doorNo = doorNo, state = "free")
+
+    private fun occupiedDoor(
+        doorNo: Int,
+        studentId: String,
+    ): ShowerDoor = ShowerDoor(doorNo = doorNo, state = "waiting", certno = studentId)
+
+    /** 命令结果可编程、喷头列表可控的仓库替身；分配调用按顺序记录。 */
+    private class FakeShowerRepository : ShowerRepository {
+        override val credentials = MutableStateFlow(ShowerCredentials())
+        override val isLiveSocketConnected = MutableStateFlow(false)
+        override val deviceOnline = MutableStateFlow(false)
+        override val doors = MutableStateFlow<List<ShowerDoor>>(emptyList())
+        override val clockSkewSeconds = MutableStateFlow(0.0)
+        override val hasCompletedLiveRefresh = MutableStateFlow(false)
+        override val isLiveRefreshInFlight = MutableStateFlow(false)
+        override val liveRefreshFailed = MutableStateFlow(false)
+        override val holdActive = MutableStateFlow(false)
+
+        var assignResult: Result<String> = Result.success("")
+        var assignGate: CompletableDeferred<Unit>? = null
+        val assignCalls = mutableListOf<Pair<Int, String>>()
+
+        override suspend fun saveCredentials(credentials: ShowerCredentials) = Unit
+
+        override suspend fun assignDoor(
+            doorId: Int,
+            pair: ShowerCredentialPair,
+        ): Result<String> {
+            assignGate?.await()
+            assignCalls += doorId to pair.studentId
+            return assignResult
+        }
+
+        override suspend fun settleDoor(pair: ShowerCredentialPair): Result<String> =
+            Result.success("")
+
+        override suspend fun waterOpen(doorNo: Int): Result<Unit> = Result.success(Unit)
+
+        override suspend fun waterClose(doorNo: Int): Result<Unit> = Result.success(Unit)
+
+        override suspend fun waterDoorStatuses(): Result<Map<Int, Int>> = Result.success(emptyMap())
+
+        override suspend fun refreshHoldStatus(): Result<Boolean> = Result.success(false)
+
+        override suspend fun setHold(): Result<Unit> = Result.success(Unit)
+
+        override suspend fun resumePower(): Result<Unit> = Result.success(Unit)
+
+        override fun setAppForeground(foreground: Boolean) = Unit
+
+        override fun onNetworkAvailable() = Unit
+
+        override fun beginLiveBootstrap(): CompletableDeferred<Result<Unit>> =
+            CompletableDeferred(Result.success(Unit))
+
+        override suspend fun awaitLiveBootstrap(
+            waiter: CompletableDeferred<Result<Unit>>,
+        ): Result<Unit> = waiter.await()
+
+        override fun setLiveSessionEnsureHandler(handler: () -> Unit) = Unit
+
+        override fun setLiveRefreshInFlight(inFlight: Boolean) = Unit
+
+        override fun applyLiveRefreshOutcome(result: Result<Unit>) = Unit
+    }
+
+    private companion object {
+        /** 与协调器内的确认等待上限对齐（该常量在实现里私有）。 */
+        const val ASSIGN_CONFIRM_TIMEOUT_MS = 5_000L
+    }
+}

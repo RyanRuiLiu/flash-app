@@ -16,15 +16,17 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 
 /**
  * 分配/结算命令编排：in-flight 粒度为喷头格。
  *
  * 多账号可并行：不同喷头的命令同时进行，互不阻塞；同一格进行中重复点击忽略；
- * 分配进行中的学号视作占用，参与下一轮账号选择。
+ * 分配进行中与已下发未推送确认的学号均视作占用，参与下一轮账号选择。
  */
 @Singleton
 class ShowerSessionCommandCoordinator
@@ -128,7 +130,32 @@ class ShowerSessionCommandCoordinator
             doorId: Int,
             pair: ShowerCredentialPair,
         ) {
-            emitCommandResult(repository.assignDoor(doorId = doorId, pair = pair))
+            val result = repository.assignDoor(doorId = doorId, pair = pair)
+            emitCommandResult(result)
+            if (result.isSuccess) {
+                awaitAssignConfirmed(doorNo = doorId, studentId = pair.studentId.trim())
+            }
+        }
+
+        /**
+         * 分配成功到实时帧反映之间的占用保持：命令返回时喷头列表仍是旧快照，
+         * 此刻释放学号会让连续点击把同一学号再分配给别的喷头。
+         *
+         * 等推送显示该格已被该学号占用再返回；超时按未确认释放，实时状态以推送为准。
+         */
+        private suspend fun awaitAssignConfirmed(
+            doorNo: Int,
+            studentId: String,
+        ) {
+            withTimeoutOrNull(ASSIGN_CONFIRM_TIMEOUT_MS) {
+                repository.doors.first { doors ->
+                    doors.any { door ->
+                        door.doorNo == doorNo &&
+                            door.certno == studentId &&
+                            ShowerDoorClickActions.isOccupiedState(door.state)
+                    }
+                }
+            }
         }
 
         private suspend fun postSettle(pair: ShowerCredentialPair) {
@@ -219,6 +246,8 @@ class ShowerSessionCommandCoordinator
         }
 
         private companion object {
+            /** 分配成功后等实时帧确认的上限：推送每秒一轮，留数轮余量。 */
+            const val ASSIGN_CONFIRM_TIMEOUT_MS = 5_000L
             const val UNCONFIGURED_TOAST = "请先在设置中填写 API Key 与账号密码"
             const val ALL_PAIRS_BUSY_TOAST = "所有配置的账号均在占用中"
         }
