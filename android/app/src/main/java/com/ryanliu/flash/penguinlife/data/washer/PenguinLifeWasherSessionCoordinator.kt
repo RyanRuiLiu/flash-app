@@ -422,6 +422,9 @@ internal class PenguinLifeWasherSessionCoordinator
             runCatching {
                 session to previewOnce(session, payToken = session.payToken)
             }.getOrElse { error ->
+                if (error is CancellationException) {
+                    throw error
+                }
                 if (session.payToken == null ||
                     error !is PenguinLifeError.NotLoggedIn
                 ) {
