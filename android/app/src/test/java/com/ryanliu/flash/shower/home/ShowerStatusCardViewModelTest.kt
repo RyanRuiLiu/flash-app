@@ -77,6 +77,20 @@ internal class ShowerStatusCardViewModelTest {
         }
 
     @Test
+    fun toggleHold_none_setHoldReturnsArming_postsArmingMessage() =
+        runTest {
+            val messageJob = collectMessages(this)
+            repository.refreshHoldResult = Result.success(ShowerHoldState.NONE)
+            repository.setHoldResult = Result.success(ShowerHoldState.ARMING)
+            viewModel.toggleHold()
+            advanceUntilIdle()
+            assertEquals(listOf("refreshHold", "setHold"), repository.calls)
+            assertEquals(listOf("延长布防已写入，等待拨钟"), messages)
+            assertEquals(ShowerHoldState.ARMING, repository.holdState.value)
+            messageJob.cancel()
+        }
+
+    @Test
     fun toggleHold_pending_resumesAndPostsCancelledMessage() =
         runTest {
             val messageJob = collectMessages(this)

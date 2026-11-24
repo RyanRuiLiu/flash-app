@@ -112,6 +112,22 @@ internal class ShowerSessionCommandCoordinatorTest {
         }
 
     @Test
+    fun assignSucceeded_frameNeverArrives_timeoutLetsNextDoorReuseAccount() =
+        runTest {
+            givenCredentialPairs("A")
+            repository.doors.value = listOf(freeDoor(1), freeDoor(2))
+
+            coordinator.onDoorClick(freeDoor(1))
+            runCurrent()
+            advanceTimeBy(ASSIGN_CONFIRM_TIMEOUT_MS + 1)
+            runCurrent()
+            coordinator.onDoorClick(freeDoor(2))
+            advanceUntilIdle()
+
+            assertEquals(listOf(1 to "A", 2 to "A"), repository.assignCalls)
+        }
+
+    @Test
     fun assignPending_sameDoorReclickIgnored() =
         runTest {
             givenCredentialPairs("A", "B")

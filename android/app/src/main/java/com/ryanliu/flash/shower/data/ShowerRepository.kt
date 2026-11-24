@@ -6,21 +6,6 @@ import kotlinx.coroutines.flow.StateFlow
 /** 命令成功且服务端未提供文案时的用户提示。 */
 internal const val SHOWER_COMMAND_OK_MESSAGE = "操作成功"
 
-/** 今晚延长的派生状态；[NONE] 是本机对 404 的映射，服务端不会返回。 */
-enum class ShowerHoldState {
-    NONE,
-    PENDING,
-    ARMING,
-    APPLIED,
-}
-
-/** `POST /resume` 的成功结果；失败由 problem+json 走 Result.failure。 */
-enum class ShowerResumeOutcome {
-    RESUMED,
-    CANCELLED,
-    NOT_HOLDING,
-}
-
 /** 浴室状态模块内凭据与实时喷头 SSOT 的唯一仓库入口；主页与协调器仅经此触达远端。 */
 @Suppress("TooManyFunctions")
 interface ShowerRepository {

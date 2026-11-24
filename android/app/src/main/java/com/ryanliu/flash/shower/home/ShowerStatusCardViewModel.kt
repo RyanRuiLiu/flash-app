@@ -77,7 +77,8 @@ class ShowerStatusCardViewModel
                 when (state) {
                     ShowerHoldState.PENDING -> "已预约今晚延长，将在触发窗内生效"
                     ShowerHoldState.ARMING -> "延长布防已写入，等待拨钟"
-                    ShowerHoldState.APPLIED, ShowerHoldState.NONE -> "已开启今晚延长服务"
+                    ShowerHoldState.APPLIED -> "已开启今晚延长服务"
+                    ShowerHoldState.NONE -> "当前未开启今晚延长"
                 }
 
             fun resumedMessage(outcome: ShowerResumeOutcome): String =

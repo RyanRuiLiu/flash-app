@@ -41,7 +41,7 @@ class ShowerSessionCommandCoordinator
         /** 命令进行中的喷头号集合：各格独立转圈。 */
         val pendingDoorNos: StateFlow<Set<Int>> = pendingDoorNosState.asStateFlow()
 
-        /** 分配命令进行中的学号集合：账号选择时视作占用。 */
+        /** 分配命令进行中或已下发未确认的学号集合：账号选择时视作占用。 */
         private val pendingAssignStudentIds = MutableStateFlow<Set<String>>(emptySet())
 
         /** 水控命令进行中的喷头号集合。 */
@@ -73,12 +73,12 @@ class ShowerSessionCommandCoordinator
                 )
             when (action) {
                 is ShowerDoorClickAction.Assign -> {
-                    markPending(door.doorNo, action.pair.studentId.trim())
+                    markPending(door.doorNo, action.pair.studentId)
                     scope.launch {
                         try {
                             postAssign(doorId = door.doorNo, pair = action.pair)
                         } finally {
-                            clearPending(door.doorNo, action.pair.studentId.trim())
+                            clearPending(door.doorNo, action.pair.studentId)
                         }
                     }
                 }
@@ -133,7 +133,7 @@ class ShowerSessionCommandCoordinator
             val result = repository.assignDoor(doorId = doorId, pair = pair)
             emitCommandResult(result)
             if (result.isSuccess) {
-                awaitAssignConfirmed(doorNo = doorId, studentId = pair.studentId.trim())
+                awaitAssignConfirmed(doorNo = doorId, studentId = pair.studentId)
             }
         }
 

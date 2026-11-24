@@ -110,6 +110,19 @@ internal class ShowerRepositoryHoldTest {
         }
 
     @Test
+    fun refreshHoldStatus_unknownStateFailsAndKeepsState() =
+        runTest {
+            configureCredentials()
+            server.enqueue(MockResponse().setBody(HOLD_STATUS_JSON))
+            repository.refreshHoldStatus().getOrThrow()
+            server.enqueue(
+                MockResponse().setBody("""{"device_id":"$DEVICE_ID","state":"mystery"}"""),
+            )
+            assertTrue(repository.refreshHoldStatus().isFailure)
+            assertEquals(ShowerHoldState.APPLIED, repository.holdState.value)
+        }
+
+    @Test
     fun setHold_postsEmptyJsonAndMarksReturnedState() =
         runTest {
             configureCredentials()
@@ -131,6 +144,24 @@ internal class ShowerRepositoryHoldTest {
             val request = server.takeRequest()
             assertEquals("/api/v1/devices/$DEVICE_ID/resume", request.path)
             assertEquals("Bearer test-key", request.getHeader("Authorization"))
+            assertEquals(ShowerHoldState.NONE, repository.holdState.value)
+        }
+
+    @Test
+    fun resumePower_marksNoneOnCancelled() =
+        runTest {
+            configureCredentials()
+            server.enqueue(MockResponse().setBody(RESUME_CANCELLED_JSON))
+            assertEquals(ShowerResumeOutcome.CANCELLED, repository.resumePower().getOrThrow())
+            assertEquals(ShowerHoldState.NONE, repository.holdState.value)
+        }
+
+    @Test
+    fun resumePower_marksNoneOnNotHolding() =
+        runTest {
+            configureCredentials()
+            server.enqueue(MockResponse().setBody(RESUME_NOT_HOLDING_JSON))
+            assertEquals(ShowerResumeOutcome.NOT_HOLDING, repository.resumePower().getOrThrow())
             assertEquals(ShowerHoldState.NONE, repository.holdState.value)
         }
 
@@ -236,6 +267,26 @@ internal class ShowerRepositoryHoldTest {
               "previous_state": "applied",
               "outcome": "resumed",
               "clock_restored": true
+            }
+            """.trimIndent()
+
+        val RESUME_CANCELLED_JSON =
+            """
+            {
+              "device_id": "$DEVICE_ID",
+              "previous_state": "pending",
+              "outcome": "cancelled",
+              "clock_restored": false
+            }
+            """.trimIndent()
+
+        val RESUME_NOT_HOLDING_JSON =
+            """
+            {
+              "device_id": "$DEVICE_ID",
+              "previous_state": null,
+              "outcome": "not-holding",
+              "clock_restored": false
             }
             """.trimIndent()
     }
