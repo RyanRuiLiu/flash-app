@@ -71,7 +71,7 @@ internal class ShowerStatusCardViewModelTest {
             viewModel.toggleHold()
             advanceUntilIdle()
             assertEquals(listOf("refreshHold", "setHold"), repository.calls)
-            assertEquals(listOf("已预约今晚延长，将在触发窗内生效"), messages)
+            assertEquals(listOf("已预约今晚延长服务，将在触发窗内生效"), messages)
             assertEquals(ShowerHoldState.PENDING, repository.holdState.value)
             messageJob.cancel()
         }
@@ -100,7 +100,7 @@ internal class ShowerStatusCardViewModelTest {
             viewModel.toggleHold()
             advanceUntilIdle()
             assertEquals(listOf("refreshHold", "resumePower"), repository.calls)
-            assertEquals(listOf("已取消今晚延长（尚未生效）"), messages)
+            assertEquals(listOf("已取消今晚延长服务（尚未生效）"), messages)
             assertEquals(ShowerHoldState.NONE, repository.holdState.value)
             messageJob.cancel()
         }
@@ -115,7 +115,7 @@ internal class ShowerStatusCardViewModelTest {
             viewModel.toggleHold()
             advanceUntilIdle()
             assertEquals(listOf("refreshHold", "resumePower"), repository.calls)
-            assertEquals(listOf("已恢复常规关机"), messages)
+            assertEquals(listOf("已恢复常规电源计划"), messages)
             assertEquals(ShowerHoldState.NONE, repository.holdState.value)
             messageJob.cancel()
         }
@@ -174,7 +174,7 @@ internal class ShowerStatusCardViewModelTest {
             repository.refreshGate?.complete(Unit)
             advanceUntilIdle()
             assertEquals(listOf("refreshHold", "setHold"), repository.calls)
-            assertEquals(listOf("已预约今晚延长，将在触发窗内生效"), messages)
+            assertEquals(listOf("已预约今晚延长服务，将在触发窗内生效"), messages)
             messageJob.cancel()
         }
 

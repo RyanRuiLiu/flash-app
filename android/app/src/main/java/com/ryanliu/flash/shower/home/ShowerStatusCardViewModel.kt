@@ -37,7 +37,7 @@ class ShowerStatusCardViewModel
             }
         }
 
-        /** 长按切换今晚延长：先查现状再决定登记或恢复；成功反馈由边框变化与文案承载。 */
+        /** 长按切换今晚延长服务：先查现状再决定登记或恢复；成功反馈由边框变化与文案承载。 */
         fun toggleHold() {
             if (!holdToggleInFlight.compareAndSet(false, true)) return
             viewModelScope.launch {
@@ -75,16 +75,16 @@ class ShowerStatusCardViewModel
         private companion object {
             fun enabledMessage(state: ShowerHoldState): String =
                 when (state) {
-                    ShowerHoldState.PENDING -> "已预约今晚延长，将在触发窗内生效"
+                    ShowerHoldState.PENDING -> "已预约今晚延长服务，将在触发窗内生效"
                     ShowerHoldState.ARMING -> "延长布防已写入，等待拨钟"
                     ShowerHoldState.APPLIED -> "已开启今晚延长服务"
-                    ShowerHoldState.NONE -> "当前未开启今晚延长"
+                    ShowerHoldState.NONE -> "当前未开启今晚延长服务"
                 }
 
             fun resumedMessage(outcome: ShowerResumeOutcome): String =
                 when (outcome) {
-                    ShowerResumeOutcome.RESUMED -> "已恢复常规关机"
-                    ShowerResumeOutcome.CANCELLED -> "已取消今晚延长（尚未生效）"
+                    ShowerResumeOutcome.RESUMED -> "已恢复常规电源计划"
+                    ShowerResumeOutcome.CANCELLED -> "已取消今晚延长服务（尚未生效）"
                     ShowerResumeOutcome.NOT_HOLDING -> "当前不在延长中"
                 }
         }

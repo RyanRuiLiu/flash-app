@@ -60,7 +60,7 @@ interface ShowerRepository {
     /** 拉取延长服务现状：设备未 hold（404）映射为 NONE 并同步状态。 */
     suspend fun refreshHoldStatus(): Result<ShowerHoldState>
 
-    /** 登记今晚延长意图（幂等：已在延长中返回现状）并返回服务端状态。 */
+    /** 登记今晚延长服务意图（幂等：已在延长中返回现状）并返回服务端状态。 */
     suspend fun setHold(): Result<ShowerHoldState>
 
     /** 恢复常规电源计划；成功区分 resumed / cancelled / not-holding。 */
