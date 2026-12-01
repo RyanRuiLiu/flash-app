@@ -374,7 +374,7 @@ internal class PenguinLifeWasherSessionCoordinatorTest {
             advanceUntilIdle()
             val acquisitions = provider.acquisitions
 
-            coordinator.selectSku(FakeCatalog.fakeSku().skuId)
+            coordinator.selectSku(FakeCatalog.fakeSku2().skuId)
             advanceUntilIdle()
 
             val state = coordinator.state.value as PenguinLifeWasherSessionState.SelectingSku
@@ -382,6 +382,26 @@ internal class PenguinLifeWasherSessionCoordinatorTest {
             assertEquals("token-2", state.session.payToken)
             assertEquals("2.39", state.session.preview?.realPrice)
             assertEquals("token-2", orderRepository.previewTokens.last())
+        }
+
+    @Test
+    fun selectSameSku_isNoOp() =
+        runTest {
+            val provider = FakePayTokenProvider()
+            val orderRepository = FakeOrderRepository().apply { firstPreviewFails = false }
+            val coordinator = buildCoordinator(provider, orderRepository)
+            coordinator.start(GOODS_ID, imei = "", deviceName = "4号-左")
+            advanceUntilIdle()
+            val acquisitions = provider.acquisitions
+            val previewCalls = orderRepository.previewCalls
+
+            coordinator.selectSku(FakeCatalog.fakeSku().skuId)
+            advanceUntilIdle()
+
+            assertEquals(acquisitions, provider.acquisitions)
+            assertEquals(previewCalls, orderRepository.previewCalls)
+            val state = coordinator.state.value as PenguinLifeWasherSessionState.SelectingSku
+            assertEquals(FakeCatalog.fakeSku().skuId, state.session.selectedSkuId)
         }
 
     @Test
@@ -422,6 +442,7 @@ internal class PenguinLifeWasherSessionCoordinatorTest {
             assertTrue(!state.compareRunning)
             assertTrue(!state.priceLoading)
             assertNull(state.errorMessage)
+            assertTrue(state.priceFailed)
         }
 
     private companion object {

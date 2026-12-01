@@ -161,7 +161,10 @@ internal class PenguinLifeWasherSessionCoordinator
                     ?.takeIf { paymentJob?.isActive != true }
                     ?: return
             val sku =
-                current.session.skus.firstOrNull { item -> item.skuId == skuId }
+                current.session.skus
+                    .firstOrNull { item -> item.skuId == skuId }
+                    // 重复点击已选中的洗衣类型不重置价格与账号搜索。
+                    ?.takeIf { skuId != current.session.selectedSkuId }
                     ?: return
             // 选择变化即放弃未支付旧单（服务端自动过期，不会扣款）：确保按新选择重新建单。
             current.session.createdOrder?.let { abandoned ->
@@ -364,7 +367,13 @@ internal class PenguinLifeWasherSessionCoordinator
                         deviceName = base.deviceName,
                     ).getOrElse { error ->
                         Timber.w(error, "比价会话源准备失败")
-                        publishComparison(base, COMPARE_ACCOUNT_COUNT, null, running = false)
+                        publishComparison(
+                            base,
+                            COMPARE_ACCOUNT_COUNT,
+                            null,
+                            running = false,
+                            failed = true,
+                        )
                         return
                     }
             var best: PenguinLifeWasherSession? = null
@@ -373,7 +382,13 @@ internal class PenguinLifeWasherSessionCoordinator
                 coroutineContext.ensureActive()
                 val candidate = tryAutoCandidate(source, base)
                 if (candidate == null) {
-                    publishComparison(base, index, best)
+                    publishComparison(
+                        base,
+                        index,
+                        best,
+                        running = index < COMPARE_ACCOUNT_COUNT,
+                        failed = index == COMPARE_ACCOUNT_COUNT && best == null,
+                    )
                     continue
                 }
                 if (bestPrice == null || candidate.provisionalPrice < bestPrice) {
@@ -383,10 +398,30 @@ internal class PenguinLifeWasherSessionCoordinator
                         bestPrice = confirmed.price
                     }
                 }
-                publishComparison(base, index, best)
+                publishComparison(
+                    base,
+                    index,
+                    best,
+                    running = index < COMPARE_ACCOUNT_COUNT,
+                    failed = index == COMPARE_ACCOUNT_COUNT && best == null,
+                )
             }
+            finishComparison(base, best)
+        }
+
+        /** 比价收尾：无最优标记失败；有最优先恢复就绪态，再后台补支付渠道。 */
+        private suspend fun finishComparison(
+            base: PenguinLifeWasherSession,
+            best: PenguinLifeWasherSession?,
+        ) {
             if (best == null) {
-                publishComparison(base, COMPARE_ACCOUNT_COUNT, null, running = false)
+                publishComparison(
+                    base,
+                    COMPARE_ACCOUNT_COUNT,
+                    null,
+                    running = false,
+                    failed = true,
+                )
                 return
             }
             // 比价已结束：先恢复就绪态，再后台补支付渠道（失败留给确认路径重试）。
@@ -472,6 +507,7 @@ internal class PenguinLifeWasherSessionCoordinator
             index: Int,
             best: PenguinLifeWasherSession?,
             running: Boolean = true,
+            failed: Boolean = false,
         ) {
             val current =
                 mutableState.value as? PenguinLifeWasherSessionState.SelectingSku
@@ -486,6 +522,7 @@ internal class PenguinLifeWasherSessionCoordinator
                     compareRunning = running,
                     compareIndex = index,
                     compareTotal = COMPARE_ACCOUNT_COUNT,
+                    priceFailed = failed && best == null,
                 )
         }
 
@@ -504,6 +541,7 @@ internal class PenguinLifeWasherSessionCoordinator
                     compareIndex = 0,
                     compareTotal = 0,
                     priceLoading = false,
+                    priceFailed = false,
                 )
         }
 
@@ -526,6 +564,7 @@ internal class PenguinLifeWasherSessionCoordinator
                     compareRunning = false,
                     compareIndex = 0,
                     compareTotal = 0,
+                    priceFailed = false,
                 )
         }
 

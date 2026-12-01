@@ -21,7 +21,7 @@ internal class FakeDeviceRepository : PenguinLifeDeviceRepository {
         Result.success(FakeCatalog.fakeDevice())
 
     override suspend fun fetchWasherSkus(goodsId: String): Result<List<PenguinLifeWasherSku>> =
-        Result.success(listOf(FakeCatalog.fakeSku()))
+        Result.success(listOf(FakeCatalog.fakeSku(), FakeCatalog.fakeSku2()))
 
     override suspend fun fetchWasherAttachItems(
         goodsId: String,
@@ -256,6 +256,22 @@ internal object FakeCatalog {
             unit = "40",
             attach = 0,
             defaultModel = true,
+            scanAvailable = true,
+            stockState = null,
+            extAttrJson = null,
+        )
+
+    fun fakeSku2(): PenguinLifeWasherSku =
+        PenguinLifeWasherSku(
+            skuId = "9002",
+            name = "快速洗",
+            feature = null,
+            price = "2.00",
+            discountPrice = "2.00",
+            vipDiscountPrice = null,
+            unit = "20",
+            attach = 0,
+            defaultModel = false,
             scanAvailable = true,
             stockState = null,
             extAttrJson = null,

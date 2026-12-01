@@ -1,6 +1,7 @@
 package com.ryanliu.flash.penguinlife.washer
 
 import com.ryanliu.flash.penguinlife.data.washer.FakeCatalog
+import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherCreatedOrder
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherOrderSnapshot
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherPreview
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherSession
@@ -61,6 +62,64 @@ internal class PenguinLifeWasherUiStateTest {
         assertEquals("比价中（3/5）· ¥3.00", action.label)
         assertTrue(action.enabled)
         assertEquals(PenguinLifeWasherAction.Confirm, action.action)
+    }
+
+    @Test
+    fun primaryAction_comparingWithoutPriceUsesEstimate() {
+        val pricedSession =
+            session.copy(
+                skus = listOf(FakeCatalog.fakeSku()),
+                selectedSkuId = FakeCatalog.fakeSku().skuId,
+                preview = null,
+            )
+        val uiState =
+            PenguinLifeWasherSessionState
+                .SelectingSku(
+                    session = pricedSession,
+                    compareRunning = true,
+                    compareIndex = 2,
+                    compareTotal = 5,
+                ).toWasherUiState()
+        val action = penguinLifeWasherPrimaryAction(uiState)
+        assertEquals("比价中（2/5）· ¥3.00", action.label)
+        assertTrue(action.enabled)
+    }
+
+    @Test
+    fun primaryAction_priceFailedShowsRetry() {
+        val uiState =
+            PenguinLifeWasherSessionState
+                .SelectingSku(
+                    session =
+                        session.copy(
+                            selectedSkuId = FakeCatalog.fakeSku().skuId,
+                            preview = null,
+                        ),
+                    priceFailed = true,
+                ).toWasherUiState()
+        val action = penguinLifeWasherPrimaryAction(uiState)
+        assertEquals("重新获取价格", action.label)
+        assertTrue(action.enabled)
+    }
+
+    @Test
+    fun primaryAction_pendingOrderShowsContinuePay() {
+        val pending =
+            session.copy(
+                selectedSkuId = FakeCatalog.fakeSku().skuId,
+                createdOrder =
+                    PenguinLifeWasherCreatedOrder(
+                        tradeType = 1,
+                        tradeNo = "trade-1",
+                        orderId = "order-1",
+                        combineNo = null,
+                        subOrders = emptyList(),
+                    ),
+            )
+        val uiState = PenguinLifeWasherSessionState.SelectingSku(pending).toWasherUiState()
+        val action = penguinLifeWasherPrimaryAction(uiState)
+        assertEquals("继续支付 · ¥3.00", action.label)
+        assertTrue(action.enabled)
     }
 
     @Test

@@ -66,6 +66,8 @@ sealed interface PenguinLifeWasherSessionState {
         val compareRunning: Boolean = false,
         val compareIndex: Int = 0,
         val compareTotal: Int = 0,
+        /** 比价全部失败且无价格：按钮提示重新获取价格。 */
+        val priceFailed: Boolean = false,
     ) : PenguinLifeWasherSessionState
 
     data class CheckingDevice(

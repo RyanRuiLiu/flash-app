@@ -53,6 +53,10 @@ internal data class PenguinLifeWasherUiState(
     val compareRunning: Boolean = false,
     val compareIndex: Int = 0,
     val compareTotal: Int = 0,
+    /** 比价全部失败且无价格：按钮提示重新获取价格。 */
+    val priceFailed: Boolean = false,
+    /** 已建单未支付：按钮动作是继续支付。 */
+    val hasPendingOrder: Boolean = false,
     val errorMessage: String? = null,
     val busyLabel: String? = null,
     val canSubmit: Boolean = false,
@@ -100,23 +104,44 @@ internal fun penguinLifeWasherPrimaryAction(
 
         else -> {
             val comparePrice = uiState.preview?.realPrice
-            if (uiState.compareRunning && comparePrice != null) {
-                PenguinLifeWasherPrimaryAction(
-                    label =
-                        "比价中（${uiState.compareIndex}/${uiState.compareTotal}）· " +
-                            "¥$comparePrice",
-                    enabled = uiState.canSubmit,
-                    action = PenguinLifeWasherAction.Confirm,
-                )
-            } else {
-                // 服务端净价优先，本地估算即时占位（测算中随转圈提示）。
-                val price = comparePrice ?: uiState.estimatedPrice
-                PenguinLifeWasherPrimaryAction(
-                    label = price?.let { text -> "确认下单 · ¥$text" } ?: "确认下单",
-                    enabled = uiState.canSubmit,
-                    action = PenguinLifeWasherAction.Confirm,
-                    loading = uiState.priceLoading,
-                )
+            when {
+                uiState.compareRunning -> {
+                    val price = comparePrice ?: uiState.estimatedPrice
+                    PenguinLifeWasherPrimaryAction(
+                        label =
+                            price?.let { text ->
+                                "比价中（${uiState.compareIndex}/${uiState.compareTotal}）· ¥$text"
+                            } ?: "比价中（${uiState.compareIndex}/${uiState.compareTotal}）",
+                        enabled = uiState.canSubmit,
+                        action = PenguinLifeWasherAction.Confirm,
+                    )
+                }
+
+                uiState.priceFailed && comparePrice == null -> {
+                    PenguinLifeWasherPrimaryAction(
+                        label = "重新获取价格",
+                        enabled = uiState.canSubmit,
+                        action = PenguinLifeWasherAction.Confirm,
+                    )
+                }
+
+                else -> {
+                    // 服务端净价优先，本地估算即时占位（测算中随转圈提示）。
+                    val price = comparePrice ?: uiState.estimatedPrice
+                    val label =
+                        when {
+                            uiState.hasPendingOrder && price != null -> "继续支付 · ¥$price"
+                            uiState.hasPendingOrder -> "继续支付"
+                            price != null -> "确认下单 · ¥$price"
+                            else -> "确认下单"
+                        }
+                    PenguinLifeWasherPrimaryAction(
+                        label = label,
+                        enabled = uiState.canSubmit,
+                        action = PenguinLifeWasherAction.Confirm,
+                        loading = uiState.priceLoading,
+                    )
+                }
             }
         }
     }
@@ -153,6 +178,8 @@ internal fun PenguinLifeWasherSessionState.toWasherUiState(): PenguinLifeWasherU
                 compareRunning = compareRunning,
                 compareIndex = compareIndex,
                 compareTotal = compareTotal,
+                priceFailed = priceFailed,
+                hasPendingOrder = session.createdOrder != null,
                 errorMessage = errorMessage,
                 canSubmit = session.selectedSkuId != null,
                 announcement =
