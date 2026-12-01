@@ -48,6 +48,22 @@ internal class PenguinLifeWasherUiStateTest {
     }
 
     @Test
+    fun primaryAction_comparingShowsProgressAndKeepsClickable() {
+        val uiState =
+            PenguinLifeWasherSessionState
+                .SelectingSku(
+                    session = session.copy(selectedSkuId = "9001"),
+                    compareRunning = true,
+                    compareIndex = 3,
+                    compareTotal = 10,
+                ).toWasherUiState()
+        val action = penguinLifeWasherPrimaryAction(uiState)
+        assertEquals("比价中（3/10）· ¥3.00", action.label)
+        assertTrue(action.enabled)
+        assertEquals(PenguinLifeWasherAction.Confirm, action.action)
+    }
+
+    @Test
     fun primaryAction_creatingOrderShowsBusyLabel() {
         val uiState =
             PenguinLifeWasherSessionState.CreatingOrder(session).toWasherUiState()

@@ -56,10 +56,17 @@ internal class FakeOrderRepository : PenguinLifeWasherOrderRepository {
     var previewCalls = 0
     var firstPreviewFails = true
     var realPrice = "3.00"
+
+    /** 按池会话 token 返回不同净价；未配置的 token 回落 [realPrice]。 */
+    var pricesByToken: Map<String, String> = emptyMap()
+
+    /** 指定 token 的测价返回传输失败，用于候选失败隔离。 */
+    var failPreviewTokens: Set<String> = emptySet()
     var orderDetailStatus: Int? = 2
     var failDetail = false
     var failStatusOrders = false
     var orderDetailCalls = 0
+    var createCalls = 0
     val previewTokens = mutableListOf<String?>()
 
     override suspend fun preview(
@@ -71,19 +78,27 @@ internal class FakeOrderRepository : PenguinLifeWasherOrderRepository {
     ): Result<PenguinLifeWasherPreview> {
         previewCalls += 1
         previewTokens += payToken
-        return if (previewCalls == 1 && firstPreviewFails) {
-            Result.failure(PenguinLifeError.NotLoggedIn("登录已失效"))
-        } else {
-            Result.success(
-                PenguinLifeWasherPreview(
-                    tradeType = 1,
-                    originPrice = null,
-                    discountPrice = null,
-                    realPrice = realPrice,
-                    items = emptyList(),
-                    promotionsJson = null,
-                ),
-            )
+        return when {
+            previewCalls == 1 && firstPreviewFails -> {
+                Result.failure(PenguinLifeError.NotLoggedIn("登录已失效"))
+            }
+
+            payToken in failPreviewTokens -> {
+                Result.failure(java.io.IOException("断"))
+            }
+
+            else -> {
+                Result.success(
+                    PenguinLifeWasherPreview(
+                        tradeType = 1,
+                        originPrice = null,
+                        discountPrice = null,
+                        realPrice = payToken?.let { pricesByToken[it] } ?: realPrice,
+                        items = emptyList(),
+                        promotionsJson = null,
+                    ),
+                )
+            }
         }
     }
 
@@ -120,8 +135,9 @@ internal class FakeOrderRepository : PenguinLifeWasherOrderRepository {
         itemsJson: String,
         promotionsJson: String,
         payToken: String?,
-    ): Result<PenguinLifeWasherCreatedOrder> =
-        Result.success(
+    ): Result<PenguinLifeWasherCreatedOrder> {
+        createCalls += 1
+        return Result.success(
             PenguinLifeWasherCreatedOrder(
                 tradeType = 1,
                 tradeNo = "trade-1",
@@ -130,6 +146,7 @@ internal class FakeOrderRepository : PenguinLifeWasherOrderRepository {
                 subOrders = emptyList(),
             ),
         )
+    }
 
     override suspend fun prepay(
         orderNo: String,

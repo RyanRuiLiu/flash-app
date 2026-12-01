@@ -10,14 +10,18 @@ import com.ryanliu.flash.penguinlife.di.PenguinLifeCoroutineScope
 import com.ryanliu.flash.penguinlife.payment.PenguinLifeWasherPaymentGateway
 import com.ryanliu.flash.penguinlife.payment.PenguinLifeWasherPaymentResult
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeError
+import java.math.BigDecimal
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -285,8 +289,8 @@ internal class PenguinLifeWasherSessionCoordinator
             session: PenguinLifeWasherSession,
             activity: Activity?,
         ) {
-            // 等待在跑的后台测价落定，读取其结果（缓存健康则零测算请求）。
-            priceJob?.join()
+            // 冻结后台比价/测价：取消剩余候选，读取已确认的当前最优（有价则零测算请求）。
+            priceJob?.cancelAndJoin()
             val latest =
                 (mutableState.value as? PenguinLifeWasherSessionState.SelectingSku)?.session
                     ?: session
@@ -303,7 +307,8 @@ internal class PenguinLifeWasherSessionCoordinator
 
         /**
          * 后台测价：补缺失式填充 token/preview/渠道，仅更新按钮展示。
-         * 失败静默（按钮回本地估算）；确认下单会在支付任务内重试并透出原因。
+         * 截取模式且尚无保留账号时串行比价多个候选；失败静默（按钮回本地估算），
+         * 确认下单会在支付任务内重试并透出原因。
          */
         private fun launchPriceJob() {
             val current =
@@ -321,8 +326,17 @@ internal class PenguinLifeWasherSessionCoordinator
             priceJob?.cancel()
             // 启动即置转圈：测价期间按钮可见加载态。
             publishPrice(session, priced = null, loading = true)
+            // 失败后的重试沿用单候选补价；仅无报错的首次进入/选择变更执行后台比价。
+            val search =
+                current.errorMessage == null &&
+                    payTokenProvider.isInterceptionEnabled() &&
+                    session.payToken == null
             priceJob =
                 scope.launch {
+                    if (search) {
+                        searchBestPrice(session)
+                        return@launch
+                    }
                     try {
                         val priced = ensurePriced(session)
                         publishPrice(session, priced = priced, loading = false)
@@ -331,6 +345,131 @@ internal class PenguinLifeWasherSessionCoordinator
                         publishPrice(session, priced = null, loading = false)
                     }
                 }
+        }
+
+        /**
+         * 串行比价：逐候选领取会话，按 manual preview 净价取最低。
+         *
+         * 并发领取会命中重复账号，必须串行；每候选复用 [ensurePreview]（含 401 重领）。
+         * 仅在补价成功且选择未变时写回 session，进度只更新展示；确认下单冻结并复用最优。
+         */
+        private suspend fun searchBestPrice(base: PenguinLifeWasherSession) {
+            var best: PenguinLifeWasherSession? = null
+            var bestPrice: BigDecimal? = null
+            for (index in 1..COMPARE_ACCOUNT_COUNT) {
+                coroutineContext.ensureActive()
+                val candidate = tryPriceCandidate(base)
+                if (candidate != null && (bestPrice == null || candidate.price < bestPrice)) {
+                    best = candidate.session
+                    bestPrice = candidate.price
+                }
+                publishComparison(base, index, best)
+            }
+            if (best == null) {
+                publishComparison(base, COMPARE_ACCOUNT_COUNT, null, running = false)
+                return
+            }
+            // 比价已结束：先恢复就绪态，再后台补支付渠道（失败留给确认路径重试）。
+            publishComparison(base, COMPARE_ACCOUNT_COUNT, best, running = false)
+            val withPayMethod =
+                try {
+                    ensurePayMethod(best)
+                } catch (error: PricingFailure) {
+                    Timber.w(error, "比价完成后获取支付渠道失败")
+                    best
+                }
+            publishComparison(base, COMPARE_ACCOUNT_COUNT, withPayMethod, running = false)
+        }
+
+        /**
+         * 单个候选的领取与测价；任一失败只跳过该候选，返回 null。
+         * 取消异常不在此捕获，直接结束整个比价任务。
+         */
+        private suspend fun tryPriceCandidate(base: PenguinLifeWasherSession): PricedCandidate? {
+            val token = acquireCandidateToken(base) ?: return null
+            return previewCandidate(base, token)
+        }
+
+        /** 领取单个候选会话；失败仅记录并返回 null。 */
+        private suspend fun acquireCandidateToken(base: PenguinLifeWasherSession): String? {
+            val result =
+                payTokenProvider.acquirePayToken(
+                    goodsId = base.goodsId,
+                    imei = base.imei.takeIf { it.isNotBlank() },
+                    orgId = base.device.orgId,
+                    deviceName = base.deviceName,
+                )
+            val token = result.getOrNull()
+            if (token == null) {
+                Timber.w(result.exceptionOrNull(), "比价候选领取会话失败")
+            }
+            return token
+        }
+
+        /** 单个候选测价；测价失败或价格缺失仅记录并返回 null。 */
+        private suspend fun previewCandidate(
+            base: PenguinLifeWasherSession,
+            token: String,
+        ): PricedCandidate? {
+            val candidate =
+                try {
+                    ensurePreview(
+                        base.copy(
+                            payToken = token,
+                            preview = null,
+                            payMethod = null,
+                        ),
+                    )
+                } catch (error: PricingFailure) {
+                    Timber.w(error, "比价候选测价失败")
+                    null
+                } ?: return null
+            val price = candidate.preview?.realPrice?.toBigDecimalOrNull()
+            if (price == null) {
+                Timber.w("比价候选价格缺失: %s", candidate.preview?.realPrice)
+            }
+            return price?.let { PricedCandidate(session = candidate, price = it) }
+        }
+
+        /** 比价进度与当前最优：选择未变且未进入支付时才写回。 */
+        private fun publishComparison(
+            base: PenguinLifeWasherSession,
+            index: Int,
+            best: PenguinLifeWasherSession?,
+            running: Boolean = true,
+        ) {
+            val current =
+                mutableState.value as? PenguinLifeWasherSessionState.SelectingSku
+                    ?: return
+            if (!current.session.sameSelectionAs(base) || paymentJob?.isActive == true) {
+                return
+            }
+            mutableState.value =
+                current.copy(
+                    session = best ?: current.session,
+                    priceLoading = false,
+                    compareRunning = running,
+                    compareIndex = index,
+                    compareTotal = COMPARE_ACCOUNT_COUNT,
+                )
+        }
+
+        /** 页面销毁时取消后台比价/测价；已发起的支付任务保持不变。 */
+        fun cancelPriceJob() {
+            priceJob?.cancel()
+            val current =
+                mutableState.value as? PenguinLifeWasherSessionState.SelectingSku
+                    ?: return
+            if (!current.compareRunning) {
+                return
+            }
+            mutableState.value =
+                current.copy(
+                    compareRunning = false,
+                    compareIndex = 0,
+                    compareTotal = 0,
+                    priceLoading = false,
+                )
         }
 
         /** 仅当状态仍指向测价启动时的同一 session（选择未变）才写回，过期结果丢弃。 */
@@ -349,6 +488,9 @@ internal class PenguinLifeWasherSessionCoordinator
                 current.copy(
                     session = priced ?: current.session,
                     priceLoading = loading,
+                    compareRunning = false,
+                    compareIndex = 0,
+                    compareTotal = 0,
                 )
         }
 
@@ -945,6 +1087,10 @@ internal class PenguinLifeWasherSessionCoordinator
 
         private companion object {
             const val COMBINED_TRADE_TYPE = 2
+
+            /** 截取模式每次进页串行比价的候选账号数。 */
+            const val COMPARE_ACCOUNT_COUNT = 10
+
             const val PROMOTION_SELECTION_MANUAL = "0"
             const val POLL_DELAY_MILLIS = 1_000L
             const val PAY_STATUS_ATTEMPTS = 10
@@ -973,6 +1119,18 @@ private fun pricingStepMessage(
 ): String =
     error.penguinLifeBusinessMessageOrNull()?.takeIf { it.isNotBlank() }
         ?: fallback
+
+/** 比价结果只对同一选择有效：商品、SKU 与附加商品一致才写回。 */
+private fun PenguinLifeWasherSession.sameSelectionAs(other: PenguinLifeWasherSession): Boolean =
+    goodsId == other.goodsId &&
+        selectedSkuId == other.selectedSkuId &&
+        selectedAttachSkuIds == other.selectedAttachSkuIds
+
+/** 比价成功的候选：已确认净价的 session 与价格。 */
+private data class PricedCandidate(
+    val session: PenguinLifeWasherSession,
+    val price: BigDecimal,
+)
 
 private suspend fun resolveLocation(
     orderRepository: PenguinLifeWasherOrderRepository,

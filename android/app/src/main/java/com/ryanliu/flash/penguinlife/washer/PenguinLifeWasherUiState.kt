@@ -49,6 +49,10 @@ internal data class PenguinLifeWasherUiState(
     val preview: PenguinLifeWasherPreview? = null,
     val estimatedPrice: String? = null,
     val priceLoading: Boolean = false,
+    /** 多账号比价进行中：按钮显示进度与当前最低价。 */
+    val compareRunning: Boolean = false,
+    val compareIndex: Int = 0,
+    val compareTotal: Int = 0,
     val errorMessage: String? = null,
     val busyLabel: String? = null,
     val canSubmit: Boolean = false,
@@ -95,14 +99,25 @@ internal fun penguinLifeWasherPrimaryAction(
         }
 
         else -> {
-            // 服务端净价优先，本地估算即时占位（测算中随转圈提示）。
-            val price = uiState.preview?.realPrice ?: uiState.estimatedPrice
-            PenguinLifeWasherPrimaryAction(
-                label = price?.let { text -> "确认下单 · ¥$text" } ?: "确认下单",
-                enabled = uiState.canSubmit,
-                action = PenguinLifeWasherAction.Confirm,
-                loading = uiState.priceLoading,
-            )
+            val comparePrice = uiState.preview?.realPrice
+            if (uiState.compareRunning && comparePrice != null) {
+                PenguinLifeWasherPrimaryAction(
+                    label =
+                        "比价中（${uiState.compareIndex}/${uiState.compareTotal}）· " +
+                            "¥$comparePrice",
+                    enabled = uiState.canSubmit,
+                    action = PenguinLifeWasherAction.Confirm,
+                )
+            } else {
+                // 服务端净价优先，本地估算即时占位（测算中随转圈提示）。
+                val price = comparePrice ?: uiState.estimatedPrice
+                PenguinLifeWasherPrimaryAction(
+                    label = price?.let { text -> "确认下单 · ¥$text" } ?: "确认下单",
+                    enabled = uiState.canSubmit,
+                    action = PenguinLifeWasherAction.Confirm,
+                    loading = uiState.priceLoading,
+                )
+            }
         }
     }
 }
@@ -135,6 +150,9 @@ internal fun PenguinLifeWasherSessionState.toWasherUiState(): PenguinLifeWasherU
                 preview = session.preview,
                 estimatedPrice = session.estimatedPrice,
                 priceLoading = priceLoading,
+                compareRunning = compareRunning,
+                compareIndex = compareIndex,
+                compareTotal = compareTotal,
                 errorMessage = errorMessage,
                 canSubmit = session.selectedSkuId != null,
                 announcement =

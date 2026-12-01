@@ -62,6 +62,10 @@ sealed interface PenguinLifeWasherSessionState {
         val errorMessage: String? = null,
         /** 后台补缺失测价（token/preview/渠道）进行中：按钮转圈、行不禁用。 */
         val priceLoading: Boolean = false,
+        /** 多账号比价进行中：按钮显示进度与当前最低价，仍可点击。 */
+        val compareRunning: Boolean = false,
+        val compareIndex: Int = 0,
+        val compareTotal: Int = 0,
     ) : PenguinLifeWasherSessionState
 
     data class CheckingDevice(

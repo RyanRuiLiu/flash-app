@@ -60,6 +60,16 @@ internal class PenguinLifeWasherSessionCoordinatorTest {
         var enabled = true
         var acquisitions = 0
 
+        /** 全部领取失败（比价全失败场景）。 */
+        var failAll = false
+
+        /** 指定第 N 次领取失败（单候选失败隔离）。 */
+        var failAt: Set<Int> = emptySet()
+
+        /** 第 N 次领取挂起，用于模拟候选进行中的点击/离页。 */
+        var gateAt: Int? = null
+        var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
         override fun isInterceptionEnabled(): Boolean = enabled
 
         override suspend fun acquirePayToken(
@@ -69,6 +79,12 @@ internal class PenguinLifeWasherSessionCoordinatorTest {
             deviceName: String?,
         ): Result<String> {
             acquisitions += 1
+            if (failAll || acquisitions in failAt) {
+                return Result.failure(IllegalStateException("失败"))
+            }
+            if (acquisitions == gateAt) {
+                gate?.await()
+            }
             return Result.success("token-$acquisitions")
         }
     }
@@ -110,14 +126,16 @@ internal class PenguinLifeWasherSessionCoordinatorTest {
             advanceUntilIdle()
 
             val state = coordinator.state.value as PenguinLifeWasherSessionState.SelectingSku
-            // 首测 401 后重领 token-2：重测与二次重选（显式优惠）均用新 token。
-            assertEquals(2, provider.acquisitions)
+            // 首测 401 后重领 token-2：该候选重测与二次重选均用新 token；其余 9 个候选照常串行。
+            assertEquals(11, provider.acquisitions)
             assertEquals(
                 listOf<String?>("token-1", "token-2", "token-2"),
-                orderRepository.previewTokens,
+                orderRepository.previewTokens.take(3),
             )
+            assertEquals(21, orderRepository.previewCalls)
             assertEquals("token-2", state.session.payToken)
             assertEquals("3.00", state.session.preview?.realPrice)
+            assertTrue(!state.compareRunning)
             assertTrue(!state.priceLoading)
         }
 
@@ -223,8 +241,182 @@ internal class PenguinLifeWasherSessionCoordinatorTest {
 
             val state = coordinator.state.value as PenguinLifeWasherSessionState.Running
             assertNull(state.session.payToken)
-            assertEquals(1, provider.acquisitions)
+            assertEquals(10, provider.acquisitions)
             assertEquals("3.00", state.session.preview?.realPrice)
+        }
+
+    @Test
+    fun search_keepsLowestPriceAcrossAccounts() =
+        runTest {
+            val provider = FakePayTokenProvider()
+            val orderRepository =
+                FakeOrderRepository().apply {
+                    firstPreviewFails = false
+                    pricesByToken =
+                        mapOf(
+                            "token-1" to "2.77",
+                            "token-2" to "2.39",
+                            "token-3" to "2.77",
+                        )
+                }
+            val coordinator = buildCoordinator(provider, orderRepository)
+            coordinator.start(GOODS_ID, imei = "", deviceName = "4号-左")
+            advanceUntilIdle()
+
+            val state = coordinator.state.value as PenguinLifeWasherSessionState.SelectingSku
+            assertEquals(10, provider.acquisitions)
+            assertEquals("token-2", state.session.payToken)
+            assertEquals("2.39", state.session.preview?.realPrice)
+            assertTrue(!state.compareRunning)
+            assertTrue(!state.priceLoading)
+        }
+
+    @Test
+    fun search_skipsFailedCandidatesAndKeepsSearching() =
+        runTest {
+            val provider = FakePayTokenProvider().apply { failAt = setOf(2) }
+            val orderRepository =
+                FakeOrderRepository().apply {
+                    firstPreviewFails = false
+                    failPreviewTokens = setOf("token-4")
+                    pricesByToken =
+                        mapOf(
+                            "token-1" to "2.77",
+                            "token-3" to "2.39",
+                        )
+                }
+            val coordinator = buildCoordinator(provider, orderRepository)
+            coordinator.start(GOODS_ID, imei = "", deviceName = "4号-左")
+            advanceUntilIdle()
+
+            val state = coordinator.state.value as PenguinLifeWasherSessionState.SelectingSku
+            // 第 2 次领取失败、第 4 个候选测价失败，均只跳过该候选，后续候选继续比价。
+            assertEquals(10, provider.acquisitions)
+            assertEquals("token-3", state.session.payToken)
+            assertEquals("2.39", state.session.preview?.realPrice)
+            assertTrue(!state.compareRunning)
+        }
+
+    @Test
+    fun confirmDuringSearch_freezesBestAndStopsRemainingCandidates() =
+        runTest {
+            val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val provider =
+                FakePayTokenProvider().apply {
+                    gateAt = 3
+                    this.gate = gate
+                }
+            val orderRepository =
+                FakeOrderRepository().apply {
+                    firstPreviewFails = false
+                    pricesByToken =
+                        mapOf(
+                            "token-1" to "2.77",
+                            "token-2" to "2.39",
+                        )
+                }
+            val coordinator = buildCoordinator(provider, orderRepository)
+            coordinator.start(GOODS_ID, imei = "", deviceName = "4号-左")
+            advanceUntilIdle()
+
+            val comparing = coordinator.state.value as PenguinLifeWasherSessionState.SelectingSku
+            assertTrue(comparing.compareRunning)
+            assertEquals("token-2", comparing.session.payToken)
+
+            coordinator.confirmAndPay(activity = null)
+            advanceUntilIdle()
+
+            assertEquals(1, orderRepository.createCalls)
+            assertEquals(3, provider.acquisitions)
+            // 候选 1、2 各 auto+manual 两次；候选 3 未完成测价。
+            assertEquals(4, orderRepository.previewCalls)
+        }
+
+    @Test
+    fun confirmWithBest_usesNoExtraPriceRequests() =
+        runTest {
+            val provider = FakePayTokenProvider()
+            val orderRepository =
+                FakeOrderRepository().apply {
+                    firstPreviewFails = false
+                    pricesByToken = mapOf("token-2" to "2.39")
+                }
+            val coordinator = buildCoordinator(provider, orderRepository)
+            coordinator.start(GOODS_ID, imei = "", deviceName = "4号-左")
+            advanceUntilIdle()
+            val acquisitions = provider.acquisitions
+            val previewCalls = orderRepository.previewCalls
+
+            coordinator.confirmAndPay(activity = null)
+            advanceUntilIdle()
+
+            assertEquals(1, orderRepository.createCalls)
+            assertEquals(acquisitions, provider.acquisitions)
+            assertEquals(previewCalls, orderRepository.previewCalls)
+        }
+
+    @Test
+    fun selectSkuKeepsBestAccountWithoutNewAcquisition() =
+        runTest {
+            val provider = FakePayTokenProvider()
+            val orderRepository =
+                FakeOrderRepository().apply {
+                    firstPreviewFails = false
+                    pricesByToken = mapOf("token-2" to "2.39")
+                }
+            val coordinator = buildCoordinator(provider, orderRepository)
+            coordinator.start(GOODS_ID, imei = "", deviceName = "4号-左")
+            advanceUntilIdle()
+            val acquisitions = provider.acquisitions
+
+            coordinator.selectSku(FakeCatalog.fakeSku().skuId)
+            advanceUntilIdle()
+
+            val state = coordinator.state.value as PenguinLifeWasherSessionState.SelectingSku
+            assertEquals(acquisitions, provider.acquisitions)
+            assertEquals("token-2", state.session.payToken)
+            assertEquals("2.39", state.session.preview?.realPrice)
+            assertEquals("token-2", orderRepository.previewTokens.last())
+        }
+
+    @Test
+    fun cancelPriceJob_stopsBackgroundSearch() =
+        runTest {
+            val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val provider =
+                FakePayTokenProvider().apply {
+                    gateAt = 3
+                    this.gate = gate
+                }
+            val orderRepository = FakeOrderRepository().apply { firstPreviewFails = false }
+            val coordinator = buildCoordinator(provider, orderRepository)
+            coordinator.start(GOODS_ID, imei = "", deviceName = "4号-左")
+            advanceUntilIdle()
+
+            coordinator.cancelPriceJob()
+            advanceUntilIdle()
+
+            val state = coordinator.state.value as PenguinLifeWasherSessionState.SelectingSku
+            assertEquals(3, provider.acquisitions)
+            assertTrue(!state.compareRunning)
+            assertTrue(!state.priceLoading)
+        }
+
+    @Test
+    fun searchAllAccountsFail_keepsEstimateWithoutError() =
+        runTest {
+            val provider = FakePayTokenProvider().apply { failAll = true }
+            val orderRepository = FakeOrderRepository().apply { firstPreviewFails = false }
+            val coordinator = buildCoordinator(provider, orderRepository)
+            coordinator.start(GOODS_ID, imei = "", deviceName = "4号-左")
+            advanceUntilIdle()
+
+            val state = coordinator.state.value as PenguinLifeWasherSessionState.SelectingSku
+            assertEquals(10, provider.acquisitions)
+            assertNull(state.session.preview)
+            assertTrue(!state.compareRunning)
+            assertTrue(!state.priceLoading)
+            assertNull(state.errorMessage)
         }
 
     private companion object {

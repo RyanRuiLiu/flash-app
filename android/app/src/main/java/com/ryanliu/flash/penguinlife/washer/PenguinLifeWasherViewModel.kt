@@ -83,6 +83,11 @@ internal class PenguinLifeWasherViewModel
             }
         }
 
+        /** 页面销毁：停止后台比价/测价，避免离页后继续请求。 */
+        override fun onCleared() {
+            coordinator.cancelPriceJob()
+        }
+
         /** 页面状态。 */
         val uiState: StateFlow<PenguinLifeWasherUiState> =
             combine(coordinator.state, startedGoodsId) { state, started ->
