@@ -136,6 +136,10 @@ internal class PenguinLifeWasherViewModel
                 PenguinLifeWasherAction.Confirm -> {
                     coordinator.confirmAndPay(activity)
                 }
+
+                PenguinLifeWasherAction.RetryPrice -> {
+                    coordinator.retryPrice()
+                }
             }
         }
 

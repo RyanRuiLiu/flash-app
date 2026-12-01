@@ -319,7 +319,26 @@ internal class PenguinLifeWasherSessionCoordinatorTest {
         }
 
     @Test
-    fun confirmAllFailed_marksFetchingPriceBeforeRetry() =
+    fun retryPrice_marksFetchingPriceBeforeStart() =
+        runTest {
+            val provider = FakePayTokenProvider().apply { failAll = true }
+            val orderRepository = FakeOrderRepository().apply { firstPreviewFails = false }
+            val coordinator = buildCoordinator(provider, orderRepository)
+            coordinator.start(GOODS_ID, imei = "", deviceName = "4号-左")
+            advanceUntilIdle()
+            assertTrue(
+                (coordinator.state.value as PenguinLifeWasherSessionState.SelectingSku).priceFailed,
+            )
+
+            coordinator.retryPrice()
+
+            val state = coordinator.state.value as PenguinLifeWasherSessionState.SelectingSku
+            assertEquals(PenguinLifeWasherSessionCopy.FETCHING_PRICE, state.submittingLabel)
+            advanceUntilIdle()
+        }
+
+    @Test
+    fun retryPrice_pricesWithoutCreatingOrder() =
         runTest {
             val provider = FakePayTokenProvider().apply { failAll = true }
             val orderRepository = FakeOrderRepository().apply { firstPreviewFails = false }
@@ -327,11 +346,34 @@ internal class PenguinLifeWasherSessionCoordinatorTest {
             coordinator.start(GOODS_ID, imei = "", deviceName = "4号-左")
             advanceUntilIdle()
 
-            coordinator.confirmAndPay(activity = null)
+            provider.failAll = false
+            coordinator.retryPrice()
+            advanceUntilIdle()
 
             val state = coordinator.state.value as PenguinLifeWasherSessionState.SelectingSku
-            assertEquals(PenguinLifeWasherSessionCopy.FETCHING_PRICE, state.submittingLabel)
+            assertEquals("3.00", state.session.preview?.realPrice)
+            assertTrue(!state.priceFailed)
+            assertNull(state.submittingLabel)
+            assertEquals(0, orderRepository.createCalls)
+        }
+
+    @Test
+    fun retryPrice_failureKeepsRetryState() =
+        runTest {
+            val provider = FakePayTokenProvider().apply { failAll = true }
+            val orderRepository = FakeOrderRepository().apply { firstPreviewFails = false }
+            val coordinator = buildCoordinator(provider, orderRepository)
+            coordinator.start(GOODS_ID, imei = "", deviceName = "4号-左")
             advanceUntilIdle()
+
+            coordinator.retryPrice()
+            advanceUntilIdle()
+
+            val state = coordinator.state.value as PenguinLifeWasherSessionState.SelectingSku
+            assertTrue(state.priceFailed)
+            assertNull(state.submittingLabel)
+            assertTrue(!state.errorMessage.isNullOrBlank())
+            assertEquals(0, orderRepository.createCalls)
         }
 
     @Test

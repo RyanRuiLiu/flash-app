@@ -34,6 +34,9 @@ internal sealed interface PenguinLifeWasherAction {
     ) : PenguinLifeWasherAction
 
     data object Confirm : PenguinLifeWasherAction
+
+    /** 比价失败后仅重新测价，不建单。 */
+    data object RetryPrice : PenguinLifeWasherAction
 }
 
 /** 选程序页 UI 状态；Activity 永远不进入 ViewModel。 */
@@ -131,7 +134,7 @@ internal fun penguinLifeWasherPrimaryAction(
                     PenguinLifeWasherPrimaryAction(
                         label = "重新获取价格",
                         enabled = uiState.canSubmit,
-                        action = PenguinLifeWasherAction.Confirm,
+                        action = PenguinLifeWasherAction.RetryPrice,
                     )
                 }
 

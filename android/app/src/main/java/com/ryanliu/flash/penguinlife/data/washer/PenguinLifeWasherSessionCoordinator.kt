@@ -238,10 +238,17 @@ internal class PenguinLifeWasherSessionCoordinator
             if (paymentJob?.isActive == true) {
                 return
             }
-            val session = payableSession() ?: return
+            val current =
+                mutableState.value as? PenguinLifeWasherSessionState.SelectingSku
+                    ?: return
+            val session = current.session
             when {
                 session.selectedSku == null -> {
                     fail(session, PenguinLifeWasherSessionCopy.SELECT_SKU)
+                }
+
+                current.priceFailed && session.preview == null -> {
+                    retryPrice()
                 }
 
                 session.createdOrder != null -> {
@@ -261,6 +268,79 @@ internal class PenguinLifeWasherSessionCoordinator
                     launchPayment { pay(session, activity) }
                 }
             }
+        }
+
+        /** 比价失败后仅重新测价，不建单；成功回确认态，失败保持重试态并提示。 */
+        fun retryPrice() {
+            if (paymentJob?.isActive == true || priceJob?.isActive == true) {
+                return
+            }
+            val current =
+                (mutableState.value as? PenguinLifeWasherSessionState.SelectingSku)
+                    ?.takeIf { state ->
+                        state.priceFailed &&
+                            state.session.selectedSku != null &&
+                            state.session.preview == null
+                    }
+                    ?: return
+            val session = current.session
+            markSubmitting(session, PenguinLifeWasherSessionCopy.FETCHING_PRICE)
+            priceJob =
+                scope.launch {
+                    try {
+                        val priced = ensurePriced(session)
+                        publishRetryPrice(session, priced)
+                    } catch (error: PricingFailure) {
+                        Timber.w(error, "重新获取价格失败")
+                        failPriceRetry(session, error.userMessage)
+                    }
+                }
+        }
+
+        /** 重测成功：清除提交态与失败标记，回就绪态。 */
+        private fun publishRetryPrice(
+            captured: PenguinLifeWasherSession,
+            priced: PenguinLifeWasherSession,
+        ) {
+            val current =
+                mutableState.value as? PenguinLifeWasherSessionState.SelectingSku
+                    ?: return
+            if (current.session !== captured) {
+                return
+            }
+            mutableState.value =
+                current.copy(
+                    session = priced,
+                    priceLoading = false,
+                    compareRunning = false,
+                    compareIndex = 0,
+                    compareTotal = 0,
+                    priceFailed = false,
+                    submittingLabel = null,
+                )
+        }
+
+        /** 重测失败：保持重试态并透出用户文案（Toast 反馈）。 */
+        private fun failPriceRetry(
+            captured: PenguinLifeWasherSession,
+            message: String,
+        ) {
+            val current =
+                mutableState.value as? PenguinLifeWasherSessionState.SelectingSku
+                    ?: return
+            if (current.session !== captured) {
+                return
+            }
+            mutableState.value =
+                current.copy(
+                    errorMessage = message,
+                    priceLoading = false,
+                    compareRunning = false,
+                    compareIndex = 0,
+                    compareTotal = 0,
+                    priceFailed = true,
+                    submittingLabel = null,
+                )
         }
 
         /** 点击瞬间写入提交态；进入前台忙态后由忙态文案接管，失败回选程序页时自动清除。 */
@@ -285,9 +365,6 @@ internal class PenguinLifeWasherSessionCoordinator
             val session = retryableSession() ?: return
             launchPayment { retry(session, activity) }
         }
-
-        private fun payableSession(): PenguinLifeWasherSession? =
-            (mutableState.value as? PenguinLifeWasherSessionState.SelectingSku)?.session
 
         private fun retryableSession(): PenguinLifeWasherSession? =
             (mutableState.value as? PenguinLifeWasherSessionState.SelectingSku)

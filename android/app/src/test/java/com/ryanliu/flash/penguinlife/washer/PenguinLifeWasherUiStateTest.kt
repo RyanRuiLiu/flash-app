@@ -100,6 +100,7 @@ internal class PenguinLifeWasherUiStateTest {
         val action = penguinLifeWasherPrimaryAction(uiState)
         assertEquals("重新获取价格", action.label)
         assertTrue(action.enabled)
+        assertEquals(PenguinLifeWasherAction.RetryPrice, action.action)
     }
 
     @Test
