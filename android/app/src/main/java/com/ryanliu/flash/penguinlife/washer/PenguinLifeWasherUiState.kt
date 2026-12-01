@@ -57,6 +57,8 @@ internal data class PenguinLifeWasherUiState(
     val priceFailed: Boolean = false,
     /** 已建单未支付：按钮动作是继续支付。 */
     val hasPendingOrder: Boolean = false,
+    /** 点击后、进入前台忙态前的提交文案。 */
+    val submittingLabel: String? = null,
     val errorMessage: String? = null,
     val busyLabel: String? = null,
     val canSubmit: Boolean = false,
@@ -96,7 +98,15 @@ internal fun penguinLifeWasherPrimaryAction(
 
         isBusy -> {
             PenguinLifeWasherPrimaryAction(
-                label = uiState.busyLabel ?: "处理中",
+                label = uiState.busyLabel ?: "处理中…",
+                enabled = false,
+                action = null,
+            )
+        }
+
+        uiState.submittingLabel != null -> {
+            PenguinLifeWasherPrimaryAction(
+                label = uiState.submittingLabel,
                 enabled = false,
                 action = null,
             )
@@ -180,6 +190,7 @@ internal fun PenguinLifeWasherSessionState.toWasherUiState(): PenguinLifeWasherU
                 compareTotal = compareTotal,
                 priceFailed = priceFailed,
                 hasPendingOrder = session.createdOrder != null,
+                submittingLabel = submittingLabel,
                 errorMessage = errorMessage,
                 canSubmit = session.selectedSkuId != null,
                 announcement =

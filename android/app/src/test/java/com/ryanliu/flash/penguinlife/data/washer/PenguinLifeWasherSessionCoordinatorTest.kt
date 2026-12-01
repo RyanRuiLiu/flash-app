@@ -303,6 +303,38 @@ internal class PenguinLifeWasherSessionCoordinatorTest {
         }
 
     @Test
+    fun confirmWithBest_marksSubmittingBeforePaymentJobRuns() =
+        runTest {
+            val provider = FakePayTokenProvider()
+            val orderRepository = FakeOrderRepository().apply { firstPreviewFails = false }
+            val coordinator = buildCoordinator(provider, orderRepository)
+            coordinator.start(GOODS_ID, imei = "", deviceName = "4号-左")
+            advanceUntilIdle()
+
+            coordinator.confirmAndPay(activity = null)
+
+            val state = coordinator.state.value as PenguinLifeWasherSessionState.SelectingSku
+            assertEquals(PenguinLifeWasherSessionCopy.PREPARING_PAY, state.submittingLabel)
+            advanceUntilIdle()
+        }
+
+    @Test
+    fun confirmAllFailed_marksFetchingPriceBeforeRetry() =
+        runTest {
+            val provider = FakePayTokenProvider().apply { failAll = true }
+            val orderRepository = FakeOrderRepository().apply { firstPreviewFails = false }
+            val coordinator = buildCoordinator(provider, orderRepository)
+            coordinator.start(GOODS_ID, imei = "", deviceName = "4号-左")
+            advanceUntilIdle()
+
+            coordinator.confirmAndPay(activity = null)
+
+            val state = coordinator.state.value as PenguinLifeWasherSessionState.SelectingSku
+            assertEquals(PenguinLifeWasherSessionCopy.FETCHING_PRICE, state.submittingLabel)
+            advanceUntilIdle()
+        }
+
+    @Test
     fun confirmDuringSearch_freezesBestAndStopsRemainingCandidates() =
         runTest {
             val gate = kotlinx.coroutines.CompletableDeferred<Unit>()

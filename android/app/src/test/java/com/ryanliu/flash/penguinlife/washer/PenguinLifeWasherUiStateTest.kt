@@ -123,6 +123,20 @@ internal class PenguinLifeWasherUiStateTest {
     }
 
     @Test
+    fun primaryAction_submittingShowsOperationAndDisables() {
+        val uiState =
+            PenguinLifeWasherSessionState
+                .SelectingSku(
+                    session = session.copy(selectedSkuId = FakeCatalog.fakeSku().skuId),
+                    submittingLabel = PenguinLifeWasherSessionCopy.PREPARING_PAY,
+                ).toWasherUiState()
+        val action = penguinLifeWasherPrimaryAction(uiState)
+        assertEquals("准备支付中…", action.label)
+        assertTrue(!action.enabled)
+        assertNull(action.action)
+    }
+
+    @Test
     fun primaryAction_creatingOrderShowsBusyLabel() {
         val uiState =
             PenguinLifeWasherSessionState.CreatingOrder(session).toWasherUiState()

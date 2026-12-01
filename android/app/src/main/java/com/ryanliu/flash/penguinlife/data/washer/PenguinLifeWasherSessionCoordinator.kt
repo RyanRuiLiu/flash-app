@@ -245,13 +245,36 @@ internal class PenguinLifeWasherSessionCoordinator
                 }
 
                 session.createdOrder != null -> {
+                    markSubmitting(session, PenguinLifeWasherSessionCopy.CONTINUING_PAY)
                     retryPay(activity)
                 }
 
                 else -> {
+                    markSubmitting(
+                        session,
+                        if (session.preview != null) {
+                            PenguinLifeWasherSessionCopy.PREPARING_PAY
+                        } else {
+                            PenguinLifeWasherSessionCopy.FETCHING_PRICE
+                        },
+                    )
                     launchPayment { pay(session, activity) }
                 }
             }
+        }
+
+        /** 点击瞬间写入提交态；进入前台忙态后由忙态文案接管，失败回选程序页时自动清除。 */
+        private fun markSubmitting(
+            session: PenguinLifeWasherSession,
+            label: String,
+        ) {
+            val current =
+                mutableState.value as? PenguinLifeWasherSessionState.SelectingSku
+                    ?: return
+            if (current.session !== session) {
+                return
+            }
+            mutableState.value = current.copy(submittingLabel = label)
         }
 
         /** 支付取消/失败/状态超时后继续支付；复用已有订单并走 againPay。确认下单按钮同样入口。 */

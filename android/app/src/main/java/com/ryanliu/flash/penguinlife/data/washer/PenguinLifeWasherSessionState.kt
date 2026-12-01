@@ -68,6 +68,8 @@ sealed interface PenguinLifeWasherSessionState {
         val compareTotal: Int = 0,
         /** 比价全部失败且无价格：按钮提示重新获取价格。 */
         val priceFailed: Boolean = false,
+        /** 点击后、进入前台忙态前的提交文案；null 表示未提交。 */
+        val submittingLabel: String? = null,
     ) : PenguinLifeWasherSessionState
 
     data class CheckingDevice(
@@ -145,4 +147,9 @@ object PenguinLifeWasherSessionCopy {
     const val WASHER_DONE = "本次洗衣已完成"
     const val WASHER_FAULT = "设备异常"
     const val MISSING_IMEI = "无法获取设备编号"
+
+    /** 点击后、进入前台忙态前的提交态文案（执行中且按钮不可点，带省略号）。 */
+    const val FETCHING_PRICE = "获取价格中…"
+    const val PREPARING_PAY = "准备支付中…"
+    const val CONTINUING_PAY = "继续支付中…"
 }
