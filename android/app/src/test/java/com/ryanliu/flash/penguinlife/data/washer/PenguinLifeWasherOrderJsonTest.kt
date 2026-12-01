@@ -1,10 +1,12 @@
 package com.ryanliu.flash.penguinlife.data.washer
 
+import java.math.BigDecimal
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
@@ -17,6 +19,29 @@ internal class PenguinLifeWasherOrderJsonTest {
         {"promotionType":8,"options":[{"promotionId":0,"promotionType":8,
         "assetId":0,"oldPromotionId":"","orgId":200103230,"isAvailable":true,"isUsed":false}]}]
     """
+
+    @Test
+    fun provisionalNetPrice_subtractsPointsDiscount() {
+        val preview =
+            PenguinLifeWasherPreview(
+                tradeType = 1,
+                originPrice = null,
+                discountPrice = null,
+                realPrice = "3.00",
+                items = emptyList(),
+                promotionsJson =
+                    """[{"promotionType":8,"options":[{"promotionId":0,"promotionType":8,
+                    "assetId":0,"oldPromotionId":"","orgId":200103230,
+                    "isAvailable":true,"isUsed":false,
+                    "promotionDetail":{"discountPrice":0.61}}]}]""",
+            )
+        assertEquals(BigDecimal("2.39"), washerProvisionalNetPrice(preview))
+        assertNull(washerProvisionalNetPrice(preview.copy(realPrice = null)))
+        assertEquals(
+            BigDecimal("3.00"),
+            washerProvisionalNetPrice(preview.copy(promotionsJson = null)),
+        )
+    }
 
     @Test
     fun reselect_carriesUsedAndAvailablePoints() {

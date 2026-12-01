@@ -9,15 +9,19 @@ interface WasherPayTokenProvider {
     fun isInterceptionEnabled(): Boolean
 
     /**
-     * 领取支付链会话 token：从星火常用设备中选择目标机并取得会话 token。
-     * 目标机未绑定或绑定形态不可用（非 NQT/IMEI）时，以设备 IMEI 自动绑定
-     * （星火绑定接口幂等：已绑条目为更新）。失败时 message 为可直接展示的
-     * 用户文案（保证非空）。
+     * 准备会话源：解析目标机绑定条目（未绑定或绑定形态不可用时以设备 IMEI 自动绑定），
+     * 之后可串行领取多个池会话 token。失败时 message 为可直接展示的用户文案。
      */
-    suspend fun acquirePayToken(
+    suspend fun prepareTokenSource(
         goodsId: String,
         imei: String?,
         orgId: String?,
         deviceName: String?,
-    ): Result<String>
+    ): Result<WasherPayTokenSource>
+}
+
+/** 星火池会话源：条目解析一次，可串行领取多个账号 token。 */
+fun interface WasherPayTokenSource {
+    /** 领取下一个池会话 token；登录态失效时重登一次后重试。 */
+    suspend fun acquireToken(): Result<String>
 }

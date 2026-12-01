@@ -55,10 +55,10 @@ internal class PenguinLifeWasherUiStateTest {
                     session = session.copy(selectedSkuId = "9001"),
                     compareRunning = true,
                     compareIndex = 3,
-                    compareTotal = 10,
+                    compareTotal = 5,
                 ).toWasherUiState()
         val action = penguinLifeWasherPrimaryAction(uiState)
-        assertEquals("比价中（3/10）· ¥3.00", action.label)
+        assertEquals("比价中（3/5）· ¥3.00", action.label)
         assertTrue(action.enabled)
         assertEquals(PenguinLifeWasherAction.Confirm, action.action)
     }

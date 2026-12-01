@@ -3,6 +3,7 @@ package com.ryanliu.flash.penguinlife.data.washer
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import com.ryanliu.flash.core.security.PassThroughCipher
 import com.ryanliu.flash.core.washerpay.WasherPayTokenProvider
+import com.ryanliu.flash.core.washerpay.WasherPayTokenSource
 import com.ryanliu.flash.penguinlife.data.PenguinLifeDeviceRepository
 import com.ryanliu.flash.penguinlife.data.PenguinLifeGoodsDetailSnapshot
 import com.ryanliu.flash.penguinlife.data.PenguinLifeGoodsSkuSnapshot
@@ -72,21 +73,25 @@ internal class PenguinLifeWasherSessionCoordinatorTest {
 
         override fun isInterceptionEnabled(): Boolean = enabled
 
-        override suspend fun acquirePayToken(
+        override suspend fun prepareTokenSource(
             goodsId: String,
             imei: String?,
             orgId: String?,
             deviceName: String?,
-        ): Result<String> {
-            acquisitions += 1
-            if (failAll || acquisitions in failAt) {
-                return Result.failure(IllegalStateException("失败"))
-            }
-            if (acquisitions == gateAt) {
-                gate?.await()
-            }
-            return Result.success("token-$acquisitions")
-        }
+        ): Result<WasherPayTokenSource> =
+            Result.success(
+                WasherPayTokenSource {
+                    acquisitions += 1
+                    if (failAll || acquisitions in failAt) {
+                        Result.failure(IllegalStateException("失败"))
+                    } else {
+                        if (acquisitions == gateAt) {
+                            gate?.await()
+                        }
+                        Result.success("token-$acquisitions")
+                    }
+                },
+            )
     }
 
     private fun TestScope.buildCoordinator(
@@ -126,13 +131,13 @@ internal class PenguinLifeWasherSessionCoordinatorTest {
             advanceUntilIdle()
 
             val state = coordinator.state.value as PenguinLifeWasherSessionState.SelectingSku
-            // 首测 401 后重领 token-2：该候选重测与二次重选均用新 token；其余 9 个候选照常串行。
-            assertEquals(11, provider.acquisitions)
+            // 首测 401 后重领 token-2：该候选重测与二次重选均用新 token；其余 4 个候选照常串行。
+            assertEquals(6, provider.acquisitions)
             assertEquals(
                 listOf<String?>("token-1", "token-2", "token-2"),
                 orderRepository.previewTokens.take(3),
             )
-            assertEquals(21, orderRepository.previewCalls)
+            assertEquals(7, orderRepository.previewCalls)
             assertEquals("token-2", state.session.payToken)
             assertEquals("3.00", state.session.preview?.realPrice)
             assertTrue(!state.compareRunning)
@@ -241,7 +246,7 @@ internal class PenguinLifeWasherSessionCoordinatorTest {
 
             val state = coordinator.state.value as PenguinLifeWasherSessionState.Running
             assertNull(state.session.payToken)
-            assertEquals(10, provider.acquisitions)
+            assertEquals(5, provider.acquisitions)
             assertEquals("3.00", state.session.preview?.realPrice)
         }
 
@@ -264,7 +269,7 @@ internal class PenguinLifeWasherSessionCoordinatorTest {
             advanceUntilIdle()
 
             val state = coordinator.state.value as PenguinLifeWasherSessionState.SelectingSku
-            assertEquals(10, provider.acquisitions)
+            assertEquals(5, provider.acquisitions)
             assertEquals("token-2", state.session.payToken)
             assertEquals("2.39", state.session.preview?.realPrice)
             assertTrue(!state.compareRunning)
@@ -291,7 +296,7 @@ internal class PenguinLifeWasherSessionCoordinatorTest {
 
             val state = coordinator.state.value as PenguinLifeWasherSessionState.SelectingSku
             // 第 2 次领取失败、第 4 个候选测价失败，均只跳过该候选，后续候选继续比价。
-            assertEquals(10, provider.acquisitions)
+            assertEquals(5, provider.acquisitions)
             assertEquals("token-3", state.session.payToken)
             assertEquals("2.39", state.session.preview?.realPrice)
             assertTrue(!state.compareRunning)
@@ -412,7 +417,7 @@ internal class PenguinLifeWasherSessionCoordinatorTest {
             advanceUntilIdle()
 
             val state = coordinator.state.value as PenguinLifeWasherSessionState.SelectingSku
-            assertEquals(10, provider.acquisitions)
+            assertEquals(5, provider.acquisitions)
             assertNull(state.session.preview)
             assertTrue(!state.compareRunning)
             assertTrue(!state.priceLoading)

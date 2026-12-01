@@ -4,6 +4,7 @@ package com.ryanliu.flash.penguinlife.data.washer
 
 import android.app.Activity
 import com.ryanliu.flash.core.washerpay.WasherPayTokenProvider
+import com.ryanliu.flash.core.washerpay.WasherPayTokenSource
 import com.ryanliu.flash.penguinlife.data.PenguinLifeDeviceRepository
 import com.ryanliu.flash.penguinlife.data.penguinLifeBusinessMessageOrNull
 import com.ryanliu.flash.penguinlife.di.PenguinLifeCoroutineScope
@@ -348,20 +349,39 @@ internal class PenguinLifeWasherSessionCoordinator
         }
 
         /**
-         * 串行比价：逐候选领取会话，按 manual preview 净价取最低。
+         * 串行比价：会话源解析一次，逐个领取账号；auto 预估、仅新最优跑 manual 确认。
          *
-         * 并发领取会命中重复账号，必须串行；每候选复用 [ensurePreview]（含 401 重领）。
-         * 仅在补价成功且选择未变时写回 session，进度只更新展示；确认下单冻结并复用最优。
+         * 并发领取会命中重复账号，必须串行；固定执行 [COMPARE_ACCOUNT_COUNT] 个候选，
+         * 单个候选失败只跳过。manual 净价是展示与下单的唯一价格来源。
          */
         private suspend fun searchBestPrice(base: PenguinLifeWasherSession) {
+            val source =
+                payTokenProvider
+                    .prepareTokenSource(
+                        goodsId = base.goodsId,
+                        imei = base.imei.takeIf { it.isNotBlank() },
+                        orgId = base.device.orgId,
+                        deviceName = base.deviceName,
+                    ).getOrElse { error ->
+                        Timber.w(error, "比价会话源准备失败")
+                        publishComparison(base, COMPARE_ACCOUNT_COUNT, null, running = false)
+                        return
+                    }
             var best: PenguinLifeWasherSession? = null
             var bestPrice: BigDecimal? = null
             for (index in 1..COMPARE_ACCOUNT_COUNT) {
                 coroutineContext.ensureActive()
-                val candidate = tryPriceCandidate(base)
-                if (candidate != null && (bestPrice == null || candidate.price < bestPrice)) {
-                    best = candidate.session
-                    bestPrice = candidate.price
+                val candidate = tryAutoCandidate(source, base)
+                if (candidate == null) {
+                    publishComparison(base, index, best)
+                    continue
+                }
+                if (bestPrice == null || candidate.provisionalPrice < bestPrice) {
+                    val confirmed = tryConfirmedCandidate(candidate)
+                    if (confirmed != null && (bestPrice == null || confirmed.price < bestPrice)) {
+                        best = confirmed.session
+                        bestPrice = confirmed.price
+                    }
                 }
                 publishComparison(base, index, best)
             }
@@ -381,24 +401,27 @@ internal class PenguinLifeWasherSessionCoordinator
             publishComparison(base, COMPARE_ACCOUNT_COUNT, withPayMethod, running = false)
         }
 
-        /**
-         * 单个候选的领取与测价；任一失败只跳过该候选，返回 null。
-         * 取消异常不在此捕获，直接结束整个比价任务。
-         */
-        private suspend fun tryPriceCandidate(base: PenguinLifeWasherSession): PricedCandidate? {
-            val token = acquireCandidateToken(base) ?: return null
-            return previewCandidate(base, token)
+        /** 单个候选：领取 token、网关 auto 测价并算预估净价；失败只跳过该候选。 */
+        private suspend fun tryAutoCandidate(
+            source: WasherPayTokenSource,
+            base: PenguinLifeWasherSession,
+        ): AutoCandidate? {
+            val token = acquireCandidateToken(source)
+            val auto = token?.let { value -> tryAutoPreview(base, value) }
+            return auto?.let { value ->
+                washerProvisionalNetPrice(value.preview)?.let { provisional ->
+                    AutoCandidate(
+                        session = value.session,
+                        preview = value.preview,
+                        provisionalPrice = provisional,
+                    )
+                }
+            }
         }
 
-        /** 领取单个候选会话；失败仅记录并返回 null。 */
-        private suspend fun acquireCandidateToken(base: PenguinLifeWasherSession): String? {
-            val result =
-                payTokenProvider.acquirePayToken(
-                    goodsId = base.goodsId,
-                    imei = base.imei.takeIf { it.isNotBlank() },
-                    orgId = base.device.orgId,
-                    deviceName = base.deviceName,
-                )
+        /** 从会话源领取一个候选 token；失败仅记录并返回 null。 */
+        private suspend fun acquireCandidateToken(source: WasherPayTokenSource): String? {
+            val result = source.acquireToken()
             val token = result.getOrNull()
             if (token == null) {
                 Timber.w(result.exceptionOrNull(), "比价候选领取会话失败")
@@ -406,14 +429,14 @@ internal class PenguinLifeWasherSessionCoordinator
             return token
         }
 
-        /** 单个候选测价；测价失败或价格缺失仅记录并返回 null。 */
-        private suspend fun previewCandidate(
+        /** 候选 auto 测价（含 401 重领）；失败仅记录并返回 null。 */
+        private suspend fun tryAutoPreview(
             base: PenguinLifeWasherSession,
             token: String,
-        ): PricedCandidate? {
-            val candidate =
+        ): AutoPreview? {
+            val result =
                 try {
-                    ensurePreview(
+                    autoPreviewWithReissue(
                         base.copy(
                             payToken = token,
                             preview = null,
@@ -424,11 +447,23 @@ internal class PenguinLifeWasherSessionCoordinator
                     Timber.w(error, "比价候选测价失败")
                     null
                 } ?: return null
-            val price = candidate.preview?.realPrice?.toBigDecimalOrNull()
+            return AutoPreview(session = result.first, preview = result.second)
+        }
+
+        /** 新最优候选跑 manual 确认，返回与下单一致的净价；失败返回 null。 */
+        private suspend fun tryConfirmedCandidate(candidate: AutoCandidate): ConfirmedCandidate? {
+            val preview =
+                try {
+                    reselectIfInterception(candidate.session, candidate.preview)
+                } catch (error: PricingFailure) {
+                    Timber.w(error, "比价候选确认失败")
+                    null
+                } ?: return null
+            val price = preview.realPrice?.toBigDecimalOrNull()
             if (price == null) {
-                Timber.w("比价候选价格缺失: %s", candidate.preview?.realPrice)
+                Timber.w("比价确认价格缺失: %s", preview.realPrice)
             }
-            return price?.let { PricedCandidate(session = candidate, price = it) }
+            return price?.let { ConfirmedCandidate(candidate.session.copy(preview = preview), it) }
         }
 
         /** 比价进度与当前最优：选择未变且未进入支付时才写回。 */
@@ -526,9 +561,9 @@ internal class PenguinLifeWasherSessionCoordinator
             if (base.payToken != null || !enabled) {
                 return base
             }
-            val token =
+            val source =
                 payTokenProvider
-                    .acquirePayToken(
+                    .prepareTokenSource(
                         goodsId = base.goodsId,
                         imei = base.imei.takeIf { it.isNotBlank() },
                         orgId = base.device.orgId,
@@ -538,6 +573,12 @@ internal class PenguinLifeWasherSessionCoordinator
                             error.message ?: PenguinLifeWasherSessionCopy.PREVIEW_FAILED,
                         )
                     }
+            val token =
+                source.acquireToken().getOrElse { error ->
+                    throw PricingFailure(
+                        error.message ?: PenguinLifeWasherSessionCopy.PREVIEW_FAILED,
+                    )
+                }
             return base.copy(payToken = token)
         }
 
@@ -1089,7 +1130,7 @@ internal class PenguinLifeWasherSessionCoordinator
             const val COMBINED_TRADE_TYPE = 2
 
             /** 截取模式每次进页串行比价的候选账号数。 */
-            const val COMPARE_ACCOUNT_COUNT = 10
+            const val COMPARE_ACCOUNT_COUNT = 5
 
             const val PROMOTION_SELECTION_MANUAL = "0"
             const val POLL_DELAY_MILLIS = 1_000L
@@ -1126,8 +1167,21 @@ private fun PenguinLifeWasherSession.sameSelectionAs(other: PenguinLifeWasherSes
         selectedSkuId == other.selectedSkuId &&
         selectedAttachSkuIds == other.selectedAttachSkuIds
 
-/** 比价成功的候选：已确认净价的 session 与价格。 */
-private data class PricedCandidate(
+/** 候选 auto 测价结果：含 401 重领后的 session 与 auto preview。 */
+private data class AutoPreview(
+    val session: PenguinLifeWasherSession,
+    val preview: PenguinLifeWasherPreview,
+)
+
+/** 候选 auto 预估结果：预估净价只用于决定是否跑 manual。 */
+private data class AutoCandidate(
+    val session: PenguinLifeWasherSession,
+    val preview: PenguinLifeWasherPreview,
+    val provisionalPrice: BigDecimal,
+)
+
+/** manual 确认后的候选；price 为展示与下单使用的净价。 */
+private data class ConfirmedCandidate(
     val session: PenguinLifeWasherSession,
     val price: BigDecimal,
 )

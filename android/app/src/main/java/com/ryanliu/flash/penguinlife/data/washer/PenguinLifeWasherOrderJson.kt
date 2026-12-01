@@ -1,6 +1,7 @@
 package com.ryanliu.flash.penguinlife.data.washer
 
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeJson
+import java.math.BigDecimal
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -79,6 +80,23 @@ internal fun buildWasherCreatePromotionsJson(
 private fun WasherPromotionOption.isSelectedForOrder(): Boolean =
     isUsed || (promotionType == POINTS_PROMOTION_TYPE && isAvailable)
 
+/**
+ * auto preview 的预估净价：券后价减去可用 type-8 积分抵扣。
+ * 仅用于决定是否对该候选跑 manual 确认；最终价格仍以 manual preview 为准。
+ */
+internal fun washerProvisionalNetPrice(preview: PenguinLifeWasherPreview): BigDecimal? {
+    val price = preview.realPrice?.toBigDecimalOrNull() ?: return null
+    val points =
+        parseWasherPromotionOptions(preview.promotionsJson)
+            .firstOrNull { option ->
+                option.promotionType == POINTS_PROMOTION_TYPE && option.isAvailable
+            }
+    val deduct =
+        points?.promotionDetail?.discountPrice?.let { value -> BigDecimal.valueOf(value) }
+            ?: BigDecimal.ZERO
+    return (price - deduct).max(BigDecimal.ZERO)
+}
+
 private fun parseWasherPromotionOptions(promotionsJson: String?): List<WasherPromotionOption> =
     runCatching {
         PenguinLifeJson
@@ -134,6 +152,13 @@ private data class WasherPromotionOption(
     val orgId: Long = 0,
     val isAvailable: Boolean = false,
     val isUsed: Boolean = false,
+    val promotionDetail: WasherPromotionDetail? = null,
+)
+
+/** 优惠项详情；仅比价预估使用其中的积分抵扣金额。 */
+@Serializable
+private data class WasherPromotionDetail(
+    val discountPrice: Double? = null,
 )
 
 private const val OLD_PROMOTION_ID = "3482"

@@ -71,8 +71,8 @@ internal class XinghuoWasherPayTokenProviderTest {
     @Test
     fun acquire_sessionExpired_relogsOnceAndRetries() =
         runTest {
-            enqueueJson("""{"code":401,"msg":"登录已失效"}""")
             enqueueJson(machineListNqtJson)
+            enqueueJson("""{"code":401,"msg":"登录已失效"}""")
             enqueueJson(selectJson)
 
             val result = acquire(goodsId = GOODS_ID_5, imei = IMEI_5)
@@ -162,12 +162,16 @@ internal class XinghuoWasherPayTokenProviderTest {
         goodsId: String,
         imei: String?,
     ): Result<String> =
-        provider.acquirePayToken(
-            goodsId = goodsId,
-            imei = imei,
-            orgId = ORG_ID,
-            deviceName = DEVICE_NAME,
-        )
+        provider
+            .prepareTokenSource(
+                goodsId = goodsId,
+                imei = imei,
+                orgId = ORG_ID,
+                deviceName = DEVICE_NAME,
+            ).fold(
+                onSuccess = { source -> source.acquireToken() },
+                onFailure = { error -> Result.failure(error) },
+            )
 
     private fun enqueueJson(body: String) {
         server.enqueue(

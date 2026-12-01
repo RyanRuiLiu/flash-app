@@ -1,6 +1,7 @@
 package com.ryanliu.flash.xinghuo.data
 
 import com.ryanliu.flash.core.washerpay.WasherPayTokenProvider
+import com.ryanliu.flash.core.washerpay.WasherPayTokenSource
 import com.ryanliu.flash.xinghuo.remote.XinghuoEnvelope
 import com.ryanliu.flash.xinghuo.remote.XinghuoMachineBindRequest
 import com.ryanliu.flash.xinghuo.remote.XinghuoMachineBoundDto
@@ -13,11 +14,12 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.serialization.SerializationException
 
 /**
- * 截取模式支付链 token 提供者：从星火常用设备中选择目标机并领取会话 token。
+ * 截取模式支付链 token 提供者：解析目标机绑定条目并逐个领取池会话 token。
  *
  * 目标机未绑定或绑定形态不可用（非 NQT/IMEI）时，以设备 IMEI 自动绑定
  * （绑定接口幂等：已绑条目为服务端更新，无重复条目），零预绑定亦可下单。
- * 星火会话失效（信封 401）时以已存账密自动重登一次后重试；失败 message 均为用户文案。
+ * 条目解析只做一次，后续领取仅调 machine/select；星火会话失效（信封 401）
+ * 时以已存账密自动重登一次后重试；失败 message 均为用户文案。
  */
 @Singleton
 class XinghuoWasherPayTokenProvider
@@ -28,14 +30,14 @@ class XinghuoWasherPayTokenProvider
     ) : WasherPayTokenProvider {
         override fun isInterceptionEnabled(): Boolean = repository.settings.value.enabled
 
-        override suspend fun acquirePayToken(
+        override suspend fun prepareTokenSource(
             goodsId: String,
             imei: String?,
             orgId: String?,
             deviceName: String?,
-        ): Result<String> =
+        ): Result<WasherPayTokenSource> =
             try {
-                Result.success(runAcquisition(goodsId, imei, orgId, deviceName))
+                Result.success(buildTokenSource(goodsId, imei, orgId, deviceName))
             } catch (error: CancellationException) {
                 throw error
             } catch (error: IllegalStateException) {
@@ -46,21 +48,38 @@ class XinghuoWasherPayTokenProvider
                 Result.failure(IllegalStateException(error.xinghuoUserMessage()))
             }
 
-        private suspend fun runAcquisition(
+        /** 解析目标机绑定条目一次，返回可重复领取会话的源。 */
+        private suspend fun buildTokenSource(
             goodsId: String,
             imei: String?,
             orgId: String?,
             deviceName: String?,
-        ): String {
+        ): WasherPayTokenSource {
             val boundEntryId =
                 findBoundEntryId(goodsId)
                     ?: bindMachine(goodsId, imei, orgId, deviceName).id
-            val session =
-                authorized { remote.machineSelect(boundEntryId) }
-                    .requireData(XinghuoMachineSessionDto.serializer())
-            return session.token.takeIf { it.isNotBlank() }
-                ?: throw IllegalStateException(SESSION_EMPTY_MESSAGE)
+            return WasherPayTokenSource { acquireSessionToken(boundEntryId) }
         }
+
+        /** 以绑定条目领取一个池会话 token。 */
+        private suspend fun acquireSessionToken(entryId: Long): Result<String> =
+            try {
+                val session =
+                    authorized { remote.machineSelect(entryId) }
+                        .requireData(XinghuoMachineSessionDto.serializer())
+                val token =
+                    session.token.takeIf { it.isNotBlank() }
+                        ?: throw IllegalStateException(SESSION_EMPTY_MESSAGE)
+                Result.success(token)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: IllegalStateException) {
+                Result.failure(error)
+            } catch (error: SerializationException) {
+                Result.failure(IllegalStateException(error.xinghuoUserMessage()))
+            } catch (error: IllegalArgumentException) {
+                Result.failure(IllegalStateException(error.xinghuoUserMessage()))
+            }
 
         /** 清单中目标机且绑定形态可用（NQT/IMEI）的条目 id；不存在返回 null。 */
         private suspend fun findBoundEntryId(goodsId: String): Long? =
