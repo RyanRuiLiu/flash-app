@@ -110,16 +110,17 @@ class ShowerLiveDataSource
             return waiter
         }
 
-        /** 网络可用时：重置退避并请求 Coordinator Ensure。 */
-        fun onNetworkAvailable() {
+        /**
+         * 默认网络变更：TCP 连接不跨网络存活，旧会话作废。
+         * 重置退避并经 Coordinator 收敛重建；重建失败由既有指数退避重连收敛。
+         */
+        fun onDefaultNetworkChanged() {
             if (!shouldStayConnected()) {
-                return
-            }
-            if (socketRef.get() != null && hasCompletedLiveRefresh) {
                 return
             }
             cancelReconnect()
             backoffMs.set(RECONNECT_BACKOFF_INITIAL_MS)
+            closeCurrent(clearLiveSnapshot = false)
             sessionEnsureHandler.get()?.invoke()
         }
 

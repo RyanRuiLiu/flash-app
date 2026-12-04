@@ -69,8 +69,8 @@ interface ShowerRepository {
     /** 实时会话控制：前后台切换。 */
     fun setAppForeground(foreground: Boolean)
 
-    /** 实时会话控制：网络恢复。 */
-    fun onNetworkAvailable()
+    /** 实时会话控制：默认网络变更（传输路径变更，实时连接作废重建）。 */
+    fun onDefaultNetworkChanged()
 
     /** 开启连接策略并强制重连，返回引导完成信号；与 [awaitLiveBootstrap] 配对。 */
     fun beginLiveBootstrap(): CompletableDeferred<Result<Unit>>

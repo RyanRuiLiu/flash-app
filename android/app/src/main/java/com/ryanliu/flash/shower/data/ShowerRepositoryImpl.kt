@@ -151,8 +151,8 @@ class ShowerRepositoryImpl
             liveDataSource.setAppForeground(foreground)
         }
 
-        override fun onNetworkAvailable() {
-            liveDataSource.onNetworkAvailable()
+        override fun onDefaultNetworkChanged() {
+            liveDataSource.onDefaultNetworkChanged()
         }
 
         override fun beginLiveBootstrap(): CompletableDeferred<Result<Unit>> {

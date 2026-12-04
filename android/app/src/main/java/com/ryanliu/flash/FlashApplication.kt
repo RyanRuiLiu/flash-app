@@ -30,7 +30,7 @@ class FlashApplication : Application() {
     @Inject
     lateinit var showerAppForegroundWatcher: ShowerAppForegroundWatcher
 
-    /** 注入即注册全局网络回调：丢失→恢复跃迁发布到 restored，驱动主页卡片与浴室自愈。 */
+    /** 注入即注册全局网络回调：默认网络状态经实时查询校准发布，驱动主页卡片与浴室自愈。 */
     @Inject
     lateinit var networkWatcher: NetworkWatcher
 }

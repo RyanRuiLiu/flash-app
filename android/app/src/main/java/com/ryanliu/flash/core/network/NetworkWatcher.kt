@@ -5,7 +5,6 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import dagger.hilt.android.qualifiers.ApplicationContext
-import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -16,17 +15,17 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * 全局网络可用性事件源：默认网络「失去互联网 → 重新可用」跃迁时发射（含重放 1）。
+ * 全局网络状态源：以系统默认网络的实时查询为准，网络回调仅作重算触发。
  *
- * 注入即注册（进程级一次）。监听两个维度：
- * - 默认网络丢失/可用（onLost / onAvailable）；
- * - 默认网络 `NET_CAPABILITY_VALIDATED` 能力位——WiFi 已连接但无互联网的僵尸期
- *   不产生默认网络跃迁，仅能力位变化。
- *
- * 任一维度经历「不可用 → 可用」跃迁即发射；replay 1 补救无订阅期间错过的
- * 恢复事件（App 已关闭时发生的恢复，下次打开首页补刷一次）。
- * 发射依赖系统契约：onAvailable 之后必然回调 onCapabilitiesChanged，恢复判定
- * 全在能力位回调内完成（onAvailable 仅刷新系统内部状态，无需覆写）。
+ * NetworkCallback 经系统异步派发，切换期间新旧网络的回调顺序无保证；
+ * 每次回调到达都重查 `activeNetwork` 与其 `NET_CAPABILITY_VALIDATED` 能力位，
+ * 据此更新状态源，跃迁判定不依赖回调到达顺序：
+ * - [isNetworkValidated]：当前默认网络是否已通过互联网验证（WiFi 已连未验证的
+ *   僵尸期按不可用处理）；
+ * - [defaultNetwork]：当前默认网络对象（null 表示无默认网络），对象变更即默认
+ *   网络切换，无论验证位是否经历不可用；
+ * - [restored]：不可用 → 可用跃迁（重放最近一次，补救无订阅期间错过的恢复，
+ *   App 已关闭时发生的恢复在下次订阅时补发）。
  * 消费方各自合并抖动：刷新入口已有进行中守卫，不做防抖。
  */
 @Singleton
@@ -35,65 +34,69 @@ class NetworkWatcher
     constructor(
         @ApplicationContext context: Context,
     ) {
-        private val hasNetworkLost = AtomicBoolean(false)
-        private val hasNetworkInvalid = AtomicBoolean(false)
-        private val networkValidatedState = MutableStateFlow(initialValidated(context))
+        private val manager = context.getSystemService(ConnectivityManager::class.java)
+        private val networkValidatedState = MutableStateFlow(computeValidated())
+        private val defaultNetworkState = MutableStateFlow(manager?.activeNetwork)
         private val restoredFlow =
             MutableSharedFlow<Unit>(replay = RESTORED_REPLAY, extraBufferCapacity = RESTORED_BUFFER)
 
         /** 当前默认网络是否已通过互联网验证。 */
         val isNetworkValidated: StateFlow<Boolean> = networkValidatedState.asStateFlow()
 
-        /** 网络恢复事件（失去互联网→重新可用跃迁；重放最近一次）。 */
+        /** 当前默认网络；null 表示无默认网络。 */
+        val defaultNetwork: StateFlow<Network?> = defaultNetworkState.asStateFlow()
+
+        /** 网络恢复事件（不可用→可用跃迁；重放最近一次）。 */
         val restored: SharedFlow<Unit> = restoredFlow.asSharedFlow()
 
         init {
-            val manager = context.getSystemService(ConnectivityManager::class.java)
             manager?.registerDefaultNetworkCallback(
                 object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) {
+                        refresh()
+                    }
+
                     override fun onLost(network: Network) {
-                        markUnavailable()
+                        refresh()
                     }
 
                     override fun onCapabilitiesChanged(
                         network: Network,
                         networkCapabilities: NetworkCapabilities,
                     ) {
-                        val validated =
-                            networkCapabilities
-                                .hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-                        networkValidatedState.value = validated
-                        if (!validated) {
-                            markUnavailable()
-                        } else if (markAvailableIfWasUnavailable()) {
-                            restoredFlow.tryEmit(Unit)
-                        }
+                        refresh()
                     }
                 },
             )
         }
 
-        private fun markUnavailable() {
-            hasNetworkLost.set(true)
-            hasNetworkInvalid.set(true)
-            networkValidatedState.value = false
+        /** 重查系统默认网络实况并更新状态源；不可用→可用跃迁发射 [restored]。 */
+        private fun refresh() {
+            val network = manager?.activeNetwork
+            defaultNetworkState.value = network
+            val validated =
+                network
+                    ?.let { manager.getNetworkCapabilities(it) }
+                    ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+            // 回调来自系统 binder 线程池：跃迁判定须原子，避免并发重算漏发恢复事件。
+            synchronized(this) {
+                val previous = networkValidatedState.value
+                networkValidatedState.value = validated
+                if (validated && !previous) {
+                    restoredFlow.tryEmit(Unit)
+                }
+            }
         }
 
-        private fun markAvailableIfWasUnavailable(): Boolean =
-            hasNetworkLost.getAndSet(false) or hasNetworkInvalid.getAndSet(false)
+        /** 构造期同步初值：无默认网络或未验证按不可用处理。 */
+        private fun computeValidated(): Boolean =
+            manager
+                ?.activeNetwork
+                ?.let { manager.getNetworkCapabilities(it) }
+                ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
 
         private companion object {
             const val RESTORED_REPLAY = 1
             const val RESTORED_BUFFER = 1
-
-            /** 注册回调前的同步初值：无默认网络或未验证按不可用处理。 */
-            fun initialValidated(context: Context): Boolean =
-                context.getSystemService(ConnectivityManager::class.java)?.let { manager ->
-                    manager.activeNetwork?.let { network ->
-                        manager.getNetworkCapabilities(network)?.hasCapability(
-                            NetworkCapabilities.NET_CAPABILITY_VALIDATED,
-                        ) ?: false
-                    } ?: false
-                } ?: false
         }
     }

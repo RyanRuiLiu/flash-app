@@ -78,7 +78,7 @@ internal class ShowerStatusRefreshCoordinatorTest {
 
         override fun setAppForeground(foreground: Boolean) = Unit
 
-        override fun onNetworkAvailable() = Unit
+        override fun onDefaultNetworkChanged() = Unit
 
         override fun beginLiveBootstrap(): CompletableDeferred<Result<Unit>> {
             bootstrapCalls.incrementAndGet()

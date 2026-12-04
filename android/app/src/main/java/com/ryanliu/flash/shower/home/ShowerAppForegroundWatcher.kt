@@ -1,5 +1,6 @@
 package com.ryanliu.flash.shower.home
 
+import android.net.Network
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -11,7 +12,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-/** 前后台切换驱动 WSS 会话；网络恢复经全局 NetworkWatcher 转发。进程注入即生效。 */
+/** 前后台切换驱动 WSS 会话；默认网络变更经全局 NetworkWatcher 转发。进程注入即生效。 */
 @Singleton
 class ShowerAppForegroundWatcher
     @Inject
@@ -33,8 +34,13 @@ class ShowerAppForegroundWatcher
                 },
             )
             scope.launch {
-                networkWatcher.restored.collect {
-                    repository.onNetworkAvailable()
+                // 默认网络对象变更即传输路径变更：以当前值作基线，变更后转发重建。
+                var previous: Network? = networkWatcher.defaultNetwork.value
+                networkWatcher.defaultNetwork.collect { current ->
+                    if (current != null && current != previous) {
+                        repository.onDefaultNetworkChanged()
+                    }
+                    previous = current
                 }
             }
         }
