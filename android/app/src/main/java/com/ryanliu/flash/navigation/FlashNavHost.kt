@@ -91,7 +91,11 @@ fun FlashNavHost() {
             PenguinLifeScanScreen(
                 onBack = { navController.performIfResumed { popBackStack() } },
                 onOpenWasher = { goodsId, deviceName ->
-                    navController.performIfResumed { navigate(Washer(goodsId, deviceName)) }
+                    navController.performIfResumed {
+                        navigate(Washer(goodsId, deviceName)) {
+                            popUpTo<Scan> { inclusive = true }
+                        }
+                    }
                 },
             )
         }
