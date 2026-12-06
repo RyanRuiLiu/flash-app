@@ -55,7 +55,7 @@ internal class PenguinLifeWasherSessionCoordinator
         private val paymentGateway: PenguinLifeWasherPaymentGateway,
         private val lastSkuStore: PenguinLifeWasherLastSkuStore,
         private val payTokenProvider: WasherPayTokenProvider,
-        internal val interceptionStore: PenguinLifeWasherInterceptionStore,
+        internal val runningOrderStore: PenguinLifeWasherRunningOrderStore,
     ) {
         private val mutableState =
             MutableStateFlow<PenguinLifeWasherSessionState>(
@@ -924,9 +924,10 @@ internal class PenguinLifeWasherSessionCoordinator
                     null
                 }
             val withOrder = session.copy(createdOrder = created, washerOrder = washerOrder)
-            // 建单成功即登记截取单：支付/启动任一环节中断（离场、杀进程），主页卡仍可
-            // 凭池会话查询该单状态；未支付单由服务端自动过期，卡片刷新按终态剔除。
-            registerInterceptionOrder(withOrder)
+            // 建单成功即登记运行订单：支付/启动任一环节中断（离场、杀进程），主页卡仍可
+            // 按订单号查询该单状态；星火单凭池会话，非星火单用本人会话；未支付单由服务端
+            // 自动过期，卡片刷新按终态剔除。
+            registerRunningOrder(withOrder)
             return withOrder
         }
 
@@ -1147,17 +1148,15 @@ internal class PenguinLifeWasherSessionCoordinator
             loadDetail(session)
         }
 
-        /** 建单成功即登记截取单（orderId 为洗衣机子单），供主页卡凭池会话查询剩余时间。 */
-        private suspend fun registerInterceptionOrder(session: PenguinLifeWasherSession) {
-            val payToken =
-                session.payToken ?: return
+        /** 建单成功即登记运行订单（orderId 为洗衣机子单），供主页卡按订单号查询剩余时间。 */
+        private suspend fun registerRunningOrder(session: PenguinLifeWasherSession) {
             val orderId =
                 session.detailOrderId ?: return
-            interceptionStore.register(
-                PenguinLifeWasherInterceptionEntry(
+            runningOrderStore.register(
+                PenguinLifeWasherRunningOrderEntry(
                     orderId = orderId,
                     goodsId = session.goodsId,
-                    payToken = payToken,
+                    payToken = session.payToken,
                     createdAt = System.currentTimeMillis(),
                 ),
             )

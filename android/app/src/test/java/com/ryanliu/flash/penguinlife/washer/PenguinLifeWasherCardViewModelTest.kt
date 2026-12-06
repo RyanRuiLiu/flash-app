@@ -9,7 +9,7 @@ import com.ryanliu.flash.penguinlife.core.PenguinLifeSessionHolder
 import com.ryanliu.flash.penguinlife.data.washer.FakeCatalog
 import com.ryanliu.flash.penguinlife.data.washer.FakeDeviceRepository
 import com.ryanliu.flash.penguinlife.data.washer.FakeOrderRepository
-import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherInterceptionStore
+import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherRunningOrderStore
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherScannedEntry
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherScannedStore
 import com.ryanliu.flash.penguinlife.session.PenguinLifeLocalSessionStore
@@ -73,12 +73,12 @@ internal class PenguinLifeWasherCardViewModelTest {
                     ),
                 secretCipher = PassThroughCipher(),
             )
-        val interceptionStore =
-            PenguinLifeWasherInterceptionStore(
+        val runningOrderStore =
+            PenguinLifeWasherRunningOrderStore(
                 dataStore =
                     PreferenceDataStoreFactory.create(
                         scope = kotlinx.coroutines.CoroutineScope(testDispatcher),
-                        produceFile = { tempFolder.newFile("card_interception.preferences_pb") },
+                        produceFile = { tempFolder.newFile("card_running_order.preferences_pb") },
                     ),
                 secretCipher = PassThroughCipher(),
             )
@@ -88,7 +88,7 @@ internal class PenguinLifeWasherCardViewModelTest {
                 deviceRepository = FakeDeviceRepository(),
                 orderRepository = orderRepository,
                 sessionStore = sessionStore,
-                interceptionStore = interceptionStore,
+                runningOrderStore = runningOrderStore,
                 scannedStore = scannedStore,
                 networkWatcher = NetworkWatcher(context),
             )

@@ -19,11 +19,11 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * 截取订单登记表回归测试：登记、剔除、密文往返与损坏回落。
+ * 运行订单登记表回归测试：登记、剔除、可空池会话、密文往返与损坏回落。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
-internal class PenguinLifeWasherInterceptionStoreTest {
+internal class PenguinLifeWasherRunningOrderStoreTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
 
@@ -32,10 +32,10 @@ internal class PenguinLifeWasherInterceptionStoreTest {
             .PassThroughCipher()
 
     private fun buildStore() =
-        PenguinLifeWasherInterceptionStore(
+        PenguinLifeWasherRunningOrderStore(
             dataStore =
                 PreferenceDataStoreFactory.create(
-                    produceFile = { tempFolder.newFile("interception_test.preferences_pb") },
+                    produceFile = { tempFolder.newFile("running_order_test.preferences_pb") },
                 ),
             secretCipher = cipher,
         )
@@ -46,6 +46,15 @@ internal class PenguinLifeWasherInterceptionStoreTest {
             val store = buildStore()
             store.register(ENTRY)
             assertEquals(listOf(ENTRY), store.entries.first())
+        }
+
+    @Test
+    fun register_nullPayToken_roundTrips() =
+        runTest {
+            val store = buildStore()
+            val native = ENTRY.copy(payToken = null)
+            store.register(native)
+            assertEquals(listOf(native), store.entries.first())
         }
 
     @Test
@@ -93,7 +102,7 @@ internal class PenguinLifeWasherInterceptionStoreTest {
 
     private companion object {
         val ENTRY =
-            PenguinLifeWasherInterceptionEntry(
+            PenguinLifeWasherRunningOrderEntry(
                 orderId = "0120261116005951081609",
                 goodsId = "1101169507",
                 payToken = "pool-token",

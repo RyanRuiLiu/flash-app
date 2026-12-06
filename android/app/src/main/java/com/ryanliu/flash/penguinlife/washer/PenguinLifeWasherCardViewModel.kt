@@ -8,11 +8,11 @@ import com.ryanliu.flash.penguinlife.data.PenguinLifeWasherStatusEntry
 import com.ryanliu.flash.penguinlife.data.penguinLifeBusinessMessageOrNull
 import com.ryanliu.flash.penguinlife.data.toWasherStatusEntry
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherDevices
-import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherInterceptionStore
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherOrderRepository
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherOrderStatus
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherPreset
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherRunningOrder
+import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherRunningOrderStore
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherScannedEntry
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherScannedStore
 import com.ryanliu.flash.penguinlife.data.washer.toWasherRunningOrder
@@ -55,7 +55,7 @@ internal class PenguinLifeWasherCardViewModel
         private val deviceRepository: PenguinLifeDeviceRepository,
         private val orderRepository: PenguinLifeWasherOrderRepository,
         private val sessionStore: PenguinLifeLocalSessionStore,
-        private val interceptionStore: PenguinLifeWasherInterceptionStore,
+        private val runningOrderStore: PenguinLifeWasherRunningOrderStore,
         private val scannedStore: PenguinLifeWasherScannedStore,
         private val networkWatcher: NetworkWatcher,
     ) : ViewModel() {
@@ -215,9 +215,9 @@ internal class PenguinLifeWasherCardViewModel
                             }.awaitAll()
                     }.associateBy { order -> order.goodsId }
                 }
-            val intercepted = refreshInterceptionOrders(goodsIds)
-            // 同设备并存时截取单优先（物理上同一台机器不会同时运行两单）。
-            runningOrders.value = own + intercepted
+            val registered = refreshRegisteredOrders(goodsIds)
+            // 同设备并存时登记单优先（物理上同一台机器不会同时运行两单）。
+            runningOrders.value = own + registered
             return result.isSuccess
         }
 
@@ -264,11 +264,11 @@ internal class PenguinLifeWasherCardViewModel
             }
         }
 
-        /** 截取单：逐笔凭登记的池会话查询运行态与故障；已完成/已失效/token 失效即移除登记。 */
-        private suspend fun refreshInterceptionOrders(
+        /** 登记订单：逐笔按订单号查询运行态与故障（星火用池会话，非星火用本人会话）；终态或会话失效即移除登记。 */
+        private suspend fun refreshRegisteredOrders(
             goodsIds: Set<String>,
         ): Map<String, PenguinLifeWasherRunningOrder> {
-            val entries = interceptionStore.entries.first()
+            val entries = runningOrderStore.entries.first()
             if (entries.isEmpty()) {
                 return emptyMap()
             }
@@ -291,7 +291,7 @@ internal class PenguinLifeWasherCardViewModel
                                 }.fold(
                                     onSuccess = { order ->
                                         if (order == null) {
-                                            interceptionStore.remove(entry.orderId)
+                                            runningOrderStore.remove(entry.orderId)
                                         }
                                         order?.let { entry.goodsId to it }
                                     },
@@ -301,10 +301,10 @@ internal class PenguinLifeWasherCardViewModel
                                         val transport =
                                             error.penguinLifeBusinessMessageOrNull() == null
                                         if (transport) {
-                                            Timber.w(error, "截取订单状态查询失败，保留登记待重试")
+                                            Timber.w(error, "登记订单状态查询失败，保留登记待重试")
                                         } else {
-                                            Timber.w(error, "截取订单判定失效，移除登记")
-                                            interceptionStore.remove(entry.orderId)
+                                            Timber.w(error, "登记订单判定失效，移除登记")
+                                            runningOrderStore.remove(entry.orderId)
                                         }
                                         null
                                     },

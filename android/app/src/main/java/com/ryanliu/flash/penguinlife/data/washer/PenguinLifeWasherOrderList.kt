@@ -96,7 +96,7 @@ internal fun PenguinLifeWasherOrderListItem.toWasherRunningOrder(
     )
 }
 
-/** 从订单详情快照映射正在使用的洗衣机订单（截取单登记路径）；状态不是使用中时返回 null。 */
+/** 从订单详情快照映射正在使用的洗衣机订单（登记订单路径）；状态不是使用中时返回 null。 */
 internal fun PenguinLifeWasherOrderSnapshot.toWasherRunningOrder(
     goodsId: String,
 ): PenguinLifeWasherRunningOrder? {

@@ -13,6 +13,7 @@ import com.ryanliu.flash.penguinlife.payment.PenguinLifeWasherPaymentGateway
 import com.ryanliu.flash.penguinlife.payment.PenguinLifeWasherPaymentResult
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeError
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -106,20 +107,23 @@ internal class PenguinLifeWasherSessionCoordinatorTest {
             paymentGateway = gateway,
             lastSkuStore = FakeLastSkuStore(),
             payTokenProvider = provider,
-            interceptionStore = buildInterceptionStore(),
+            runningOrderStore = buildRunningOrderStore(CoroutineScope(coroutineContext)),
         )
 
-    private fun buildInterceptionStore(): PenguinLifeWasherInterceptionStore =
-        PenguinLifeWasherInterceptionStore(
+    private fun buildRunningOrderStore(
+        scope: CoroutineScope = CoroutineScope(Dispatchers.IO),
+    ): PenguinLifeWasherRunningOrderStore =
+        PenguinLifeWasherRunningOrderStore(
             dataStore =
                 PreferenceDataStoreFactory.create(
+                    scope = scope,
                     produceFile = { tempFolder.newFile("coord_test.preferences_pb") },
                 ),
             secretCipher = PassThroughCipher(),
         )
 
-    private suspend fun PenguinLifeWasherSessionCoordinator.interceptionOrderIds(): List<String> =
-        interceptionStore.entries.first().map { entry -> entry.orderId }
+    private suspend fun PenguinLifeWasherSessionCoordinator.runningOrderIds(): List<String> =
+        runningOrderStore.entries.first().map { entry -> entry.orderId }
 
     @Test
     fun interception_previewRejected_reissuesTokenAndReprices() =
@@ -197,7 +201,7 @@ internal class PenguinLifeWasherSessionCoordinatorTest {
                     paymentGateway = gateway,
                     lastSkuStore = FakeLastSkuStore(),
                     payTokenProvider = provider,
-                    interceptionStore = buildInterceptionStore(),
+                    runningOrderStore = buildRunningOrderStore(),
                 )
             coordinator.start(GOODS_ID, imei = "", deviceName = "4号-左")
             kotlinx.coroutines.runBlocking { kotlinx.coroutines.delay(500) }
@@ -225,8 +229,8 @@ internal class PenguinLifeWasherSessionCoordinatorTest {
             val state = coordinator.state.value as PenguinLifeWasherSessionState.Running
             assertEquals("order-1", state.session.detailOrderId)
             assertEquals(1, gateway.payCalls)
-            // 建单成功即登记截取单（建单时点），支付链完成不影响登记。
-            assertEquals(listOf("order-1"), coordinator.interceptionOrderIds())
+            // 建单成功即登记运行订单（建单时点），支付链完成不影响登记。
+            assertEquals(listOf("order-1"), coordinator.runningOrderIds())
         }
     }
 
