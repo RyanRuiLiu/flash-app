@@ -1,7 +1,9 @@
 package com.ryanliu.flash.penguinlife.data
 
 import kotlin.coroutines.cancellation.CancellationException
-import timber.log.Timber
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("PenguinLifeDispenseAdmission")
 
 /** 设备会话准入成功后的事实数据（details + skus + 店铺轮廓 + 入口预同步）。 */
 data class PenguinLifeDeviceSessionFacts(
@@ -64,7 +66,7 @@ internal suspend fun resolveOutlineCoordinates(
             }
         },
         onFailure = { error ->
-            Timber.w(error, "店铺轮廓获取失败，回退零坐标")
+            log.warn("店铺轮廓获取失败，回退零坐标", error)
             PenguinLifeAdmissionConstants.FALLBACK_COORDINATE to
                 PenguinLifeAdmissionConstants.FALLBACK_COORDINATE
         },

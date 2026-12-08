@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import com.ryanliu.flash.core.logging.OperationTrace
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -13,6 +14,9 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("NetworkWatcher")
 
 /**
  * 全局网络状态源：以系统默认网络的实时查询为准，网络回调仅作重算触发。
@@ -73,7 +77,6 @@ class NetworkWatcher
         /** 重查系统默认网络实况并更新状态源；不可用→可用跃迁发射 [restored]。 */
         private fun refresh() {
             val network = manager?.activeNetwork
-            defaultNetworkState.value = network
             val validated =
                 network
                     ?.let { manager.getNetworkCapabilities(it) }
@@ -81,9 +84,36 @@ class NetworkWatcher
             // 回调来自系统 binder 线程池：跃迁判定须原子，避免并发重算漏发恢复事件。
             synchronized(this) {
                 val previous = networkValidatedState.value
+                val previousNetwork = defaultNetworkState.value
+                defaultNetworkState.value = network
                 networkValidatedState.value = validated
-                if (validated && !previous) {
+                if (previous && !validated) {
+                    OperationTrace.event(
+                        logger = log,
+                        action = "network-lost",
+                        category = "network",
+                        outcome = null,
+                        message = "default network unavailable",
+                    )
+                }
+                if (!previous && validated) {
+                    OperationTrace.event(
+                        logger = log,
+                        action = "network-restored",
+                        category = "network",
+                        outcome = null,
+                        message = "default network validated",
+                    )
                     restoredFlow.tryEmit(Unit)
+                }
+                if (previousNetwork != null && network != null && previousNetwork != network) {
+                    OperationTrace.event(
+                        logger = log,
+                        action = "network-default-changed",
+                        category = "network",
+                        outcome = null,
+                        message = "default network changed",
+                    )
                 }
             }
         }

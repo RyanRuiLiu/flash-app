@@ -1,6 +1,8 @@
 package com.ryanliu.flash.penguinlife.scan
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -26,6 +28,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,7 +49,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.ui.theme.Tokens
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("PenguinLifeScanScreen")
 
 private const val PAGE_TITLE = "扫一扫"
 
@@ -117,37 +124,19 @@ private fun rememberScanPermissionUi(): PenguinLifeScanPermissionUi {
     var needsSettings = rememberSaveable { mutableStateOf(false) }
     var hasAutoRequested by rememberSaveable { mutableStateOf(false) }
 
-    fun refresh(): Boolean {
-        val check =
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.CAMERA,
-            ) == PackageManager.PERMISSION_GRANTED
-        granted.value = check
-        if (check) {
-            needsSettings.value = false
-        }
-        return check
-    }
+    fun refresh(): Boolean = refreshCameraPermission(context, granted, needsSettings)
 
     val permissionLauncher =
         rememberLauncherForActivityResult(
             contract = ActivityResultContracts.RequestPermission(),
         ) { check ->
-            granted.value = check
-            if (check) {
-                needsSettings.value = false
-            } else {
-                // 系统不再展示对话框时（多次拒绝 / 不再询问），只能去设置页。
-                needsSettings.value =
-                    activity == null ||
-                    !ActivityCompat.shouldShowRequestPermissionRationale(
-                        activity,
-                        Manifest.permission.CAMERA,
-                    )
-            }
+            applyPermissionResult(
+                granted = check,
+                state = granted,
+                needsSettings = needsSettings,
+                activity = activity,
+            )
         }
-
     DisposableEffect(lifecycleOwner) {
         val observer =
             LifecycleEventObserver { _, event ->
@@ -161,16 +150,90 @@ private fun rememberScanPermissionUi(): PenguinLifeScanPermissionUi {
     LaunchedEffect(Unit) {
         if (!granted.value && !needsSettings.value && !hasAutoRequested) {
             hasAutoRequested = true
+            logPermissionRequest()
             permissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
     return PenguinLifeScanPermissionUi(
         granted = granted,
         needsSettings = needsSettings,
-        requestPermission = { permissionLauncher.launch(Manifest.permission.CAMERA) },
+        requestPermission = {
+            logPermissionRequest()
+            permissionLauncher.launch(Manifest.permission.CAMERA)
+        },
         openAppSettings = {
+            logPermissionSettings()
             context.startActivity(appDetailsSettingsIntent(context.packageName))
         },
+    )
+}
+
+private fun applyPermissionResult(
+    granted: Boolean,
+    state: MutableState<Boolean>,
+    needsSettings: MutableState<Boolean>,
+    activity: Activity?,
+) {
+    state.value = granted
+    if (granted) {
+        needsSettings.value = false
+    } else {
+        // 系统不再展示对话框时（多次拒绝 / 不再询问），只能去设置页。
+        needsSettings.value =
+            activity == null ||
+            !ActivityCompat.shouldShowRequestPermissionRationale(
+                activity,
+                Manifest.permission.CAMERA,
+            )
+    }
+    logPermissionResult(granted)
+}
+
+private fun refreshCameraPermission(
+    context: Context,
+    granted: MutableState<Boolean>,
+    needsSettings: MutableState<Boolean>,
+): Boolean {
+    val check =
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CAMERA,
+        ) == PackageManager.PERMISSION_GRANTED
+    granted.value = check
+    if (check) {
+        needsSettings.value = false
+    }
+    return check
+}
+
+private fun logPermissionResult(granted: Boolean) {
+    OperationTrace.event(
+        logger = log,
+        action = "scan-permission",
+        category = "process",
+        outcome = if (granted) "success" else "failure",
+        message = "camera permission result granted={}",
+        granted,
+    )
+}
+
+private fun logPermissionRequest() {
+    OperationTrace.event(
+        logger = log,
+        action = "scan-permission-request",
+        category = "process",
+        outcome = null,
+        message = "camera permission requested",
+    )
+}
+
+private fun logPermissionSettings() {
+    OperationTrace.event(
+        logger = log,
+        action = "scan-permission-settings",
+        category = "process",
+        outcome = null,
+        message = "camera permission settings opened",
     )
 }
 

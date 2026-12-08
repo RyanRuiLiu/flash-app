@@ -5,17 +5,25 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.Lifecycle
+import androidx.navigation.NavController
+import androidx.navigation.NavDestination
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.home.HomeScreen
 import com.ryanliu.flash.penguinlife.scan.PenguinLifeScanScreen
 import com.ryanliu.flash.penguinlife.washer.PenguinLifeWasherScreen
 import com.ryanliu.flash.settings.SettingsScreen
 import kotlinx.serialization.Serializable
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("FlashNavHost")
 
 /**
  * 首页目的地。
@@ -63,6 +71,7 @@ private fun NavHostController.performIfResumed(action: NavHostController.() -> U
 @Composable
 fun FlashNavHost() {
     val navController = rememberNavController()
+    NavLoggingEffect(navController)
     NavHost(
         navController = navController,
         startDestination = Home,
@@ -115,3 +124,42 @@ fun FlashNavHost() {
 /** 详情页进场：自右滑入。 */
 private fun detailEnter() =
     slideInHorizontally(animationSpec = tween(durationMillis = 200)) { fullWidth -> fullWidth }
+
+/** 目的地进入/退出事件；集中记录，页面内不重复记录导航。 */
+@Composable
+private fun NavLoggingEffect(navController: NavHostController) {
+    DisposableEffect(navController) {
+        var previous: NavDestination? = null
+        val listener =
+            NavController.OnDestinationChangedListener { _, destination, _ ->
+                previous?.let { exited ->
+                    OperationTrace.event(
+                        logger = log,
+                        action = "nav-${exited.navName()}",
+                        category = "process",
+                        outcome = null,
+                        message = "destination exited",
+                    )
+                }
+                OperationTrace.event(
+                    logger = log,
+                    action = "nav-${destination.navName()}",
+                    category = "process",
+                    outcome = null,
+                    message = "destination entered",
+                )
+                previous = destination
+            }
+        navController.addOnDestinationChangedListener(listener)
+        onDispose { navController.removeOnDestinationChangedListener(listener) }
+    }
+}
+
+private fun NavDestination.navName(): String =
+    when {
+        hasRoute<Home>() -> "home"
+        hasRoute<Settings>() -> "settings"
+        hasRoute<Scan>() -> "scan"
+        hasRoute<Washer>() -> "washer"
+        else -> "unknown"
+    }

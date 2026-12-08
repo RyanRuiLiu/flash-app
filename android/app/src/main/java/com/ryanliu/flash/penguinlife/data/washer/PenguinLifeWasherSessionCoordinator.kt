@@ -3,6 +3,7 @@
 package com.ryanliu.flash.penguinlife.data.washer
 
 import android.app.Activity
+import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.core.washerpay.WasherPayTokenProvider
 import com.ryanliu.flash.core.washerpay.WasherPayTokenSource
 import com.ryanliu.flash.penguinlife.data.PenguinLifeDeviceRepository
@@ -30,7 +31,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import timber.log.Timber
+import kotlinx.coroutines.withContext
+import org.slf4j.LoggerFactory
+import org.slf4j.MDC
+
+private val log = LoggerFactory.getLogger("PenguinLifeWasherSessionCoordinator")
 
 private class PaymentAbort : RuntimeException()
 
@@ -84,36 +89,45 @@ internal class PenguinLifeWasherSessionCoordinator
                 )
             loadJob =
                 scope.launch {
-                    try {
-                        val parts = loadDeviceParts(goodsId)
-                        // 预选上次选中的洗衣类型（全局）；无记录时取第一个可扫码机型。
-                        val lastSkuName = lastSkuStore.lastSkuName.first()
-                        val defaultSku =
-                            parts.skus.firstOrNull { sku ->
-                                sku.name == lastSkuName && sku.scanAvailable
-                            } ?: parts.skus.firstOrNull { sku -> sku.scanAvailable }
-                                ?: parts.skus.firstOrNull()
-                        val session =
-                            PenguinLifeWasherSession(
-                                goodsId = goodsId,
-                                deviceName = parts.device.name ?: deviceName,
-                                imei = parts.device.imei ?: imei,
-                                device = parts.device,
-                                skus = parts.skus,
-                                attachItems = parts.attachItems,
-                                selectedSkuId = defaultSku?.skuId,
-                            )
-                        // 取消后的旧任务不得覆盖新任务的加载态（goodsId 已被新任务改写）。
-                        val current = mutableState.value
-                        if (current is PenguinLifeWasherSessionState.LoadingDevice &&
-                            current.goodsId == goodsId
-                        ) {
-                            mutableState.value =
-                                PenguinLifeWasherSessionState.SelectingSku(session)
-                            launchPriceJob()
+                    withContext(OperationTrace.context("washer-load")) {
+                        log.info("washer load start goodsId={}", goodsId)
+                        try {
+                            val parts = loadDeviceParts(goodsId)
+                            // 预选上次选中的洗衣类型（全局）；无记录时取第一个可扫码机型。
+                            val lastSkuName = lastSkuStore.lastSkuName.first()
+                            val defaultSku =
+                                parts.skus.firstOrNull { sku ->
+                                    sku.name == lastSkuName && sku.scanAvailable
+                                } ?: parts.skus.firstOrNull { sku -> sku.scanAvailable }
+                                    ?: parts.skus.firstOrNull()
+                            val session =
+                                PenguinLifeWasherSession(
+                                    goodsId = goodsId,
+                                    deviceName = parts.device.name ?: deviceName,
+                                    imei = parts.device.imei ?: imei,
+                                    device = parts.device,
+                                    skus = parts.skus,
+                                    attachItems = parts.attachItems,
+                                    selectedSkuId = defaultSku?.skuId,
+                                )
+                            // 取消后的旧任务不得覆盖新任务的加载态（goodsId 已被新任务改写）。
+                            val current = mutableState.value
+                            if (current is PenguinLifeWasherSessionState.LoadingDevice &&
+                                current.goodsId == goodsId
+                            ) {
+                                mutableState.value =
+                                    PenguinLifeWasherSessionState.SelectingSku(session)
+                                OperationTrace.outcome(
+                                    log,
+                                    "success",
+                                    "washer load ready goodsId={}",
+                                    goodsId,
+                                )
+                                launchPriceJob()
+                            }
+                        } catch (_: PaymentAbort) {
+                            // 失败状态已由 abort()/orAbort() 写入。
                         }
-                    } catch (_: PaymentAbort) {
-                        // 失败状态已由 abort()/orAbort() 写入。
                     }
                 }
         }
@@ -168,7 +182,14 @@ internal class PenguinLifeWasherSessionCoordinator
                     ?: return
             // 选择变化即放弃未支付旧单（服务端自动过期，不会扣款）：确保按新选择重新建单。
             current.session.createdOrder?.let { abandoned ->
-                Timber.w("洗衣机选择变更放弃已建订单: %s", abandoned.tradeNo)
+                OperationTrace.event(
+                    log,
+                    "washer-order-abandon",
+                    "process",
+                    null,
+                    "washer order abandoned tradeNo={}",
+                    abandoned.tradeNo,
+                )
             }
             val session =
                 current.session.copy(
@@ -186,6 +207,14 @@ internal class PenguinLifeWasherSessionCoordinator
                 )
             mutableState.value = PenguinLifeWasherSessionState.SelectingSku(session)
             sku.name?.let { name -> scope.launch { lastSkuStore.store(name) } }
+            OperationTrace.event(
+                log,
+                "washer-select-sku",
+                "process",
+                "success",
+                "washer sku selected skuId={}",
+                skuId,
+            )
             launchPriceJob()
         }
 
@@ -224,17 +253,21 @@ internal class PenguinLifeWasherSessionCoordinator
                         payMethod = null,
                     )
                 mutableState.value = PenguinLifeWasherSessionState.SelectingSku(session)
+                OperationTrace.event(
+                    log,
+                    "washer-toggle-attach",
+                    "process",
+                    "success",
+                    "washer attach item toggled attachSkuId={} selected={}",
+                    attachSkuId,
+                    attachSkuId in selected,
+                )
                 launchPriceJob()
             }
         }
 
         /** 确认下单；已有订单时转为继续支付，绝不重复建单。 */
         fun confirmAndPay(activity: Activity? = null) {
-            Timber.w(
-                "洗衣机确认下单入口: phase=%s paymentJobActive=%s",
-                mutableState.value::class.simpleName,
-                paymentJob?.isActive == true,
-            )
             if (paymentJob?.isActive == true) {
                 return
             }
@@ -287,12 +320,16 @@ internal class PenguinLifeWasherSessionCoordinator
             markSubmitting(session, PenguinLifeWasherSessionCopy.FETCHING_PRICE)
             priceJob =
                 scope.launch {
-                    try {
-                        val priced = ensurePriced(session)
-                        publishRetryPrice(session, priced)
-                    } catch (error: PricingFailure) {
-                        Timber.w(error, "重新获取价格失败")
-                        failPriceRetry(session, error.userMessage)
+                    withContext(OperationTrace.context("washer-price-retry")) {
+                        log.info("washer price retry start")
+                        try {
+                            val priced = ensurePriced(session)
+                            publishRetryPrice(session, priced)
+                            OperationTrace.outcome(log, "success", "washer price retry ready")
+                        } catch (error: PricingFailure) {
+                            failPriceRetry(session, error.userMessage)
+                            OperationTrace.failure(log, error, "washer price retry failed")
+                        }
                     }
                 }
         }
@@ -363,7 +400,7 @@ internal class PenguinLifeWasherSessionCoordinator
                 return
             }
             val session = retryableSession() ?: return
-            launchPayment { retry(session, activity) }
+            launchPayment(action = "washer-retry-pay") { retry(session, activity) }
         }
 
         private fun retryableSession(): PenguinLifeWasherSession? =
@@ -371,14 +408,49 @@ internal class PenguinLifeWasherSessionCoordinator
                 ?.session
                 ?.takeIf { current -> current.createdOrder != null }
 
-        private fun launchPayment(block: suspend () -> Unit) {
+        @Suppress("TooGenericExceptionCaught")
+        private fun launchPayment(
+            action: String = "washer-payment",
+            block: suspend () -> Unit,
+        ) {
             val job =
                 scope.launch {
-                    paymentMutex.withLock {
-                        try {
-                            block()
-                        } catch (_: PaymentAbort) {
-                            // 失败状态已由 abort()/orAbort() 写入。
+                    withContext(OperationTrace.context(action)) {
+                        log.info("{} start", action)
+                        var aborted = false
+                        paymentMutex.withLock {
+                            try {
+                                block()
+                            } catch (_: PaymentAbort) {
+                                // 失败结果已由 fail() 记录。
+                                aborted = true
+                            } catch (error: CancellationException) {
+                                throw error
+                            } catch (error: Throwable) {
+                                OperationTrace.failure(log, error, "washer payment crashed")
+                                throw error
+                            }
+                        }
+                        if (!aborted) {
+                            when (mutableState.value) {
+                                is PenguinLifeWasherSessionState.Running,
+                                is PenguinLifeWasherSessionState.Completed,
+                                -> {
+                                    OperationTrace.outcome(
+                                        log,
+                                        "success",
+                                        "washer payment completed",
+                                    )
+                                }
+
+                                else -> {
+                                    OperationTrace.outcome(
+                                        log,
+                                        "unknown",
+                                        "washer payment ended without running state",
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -435,18 +507,23 @@ internal class PenguinLifeWasherSessionCoordinator
                 current.errorMessage == null &&
                     payTokenProvider.isInterceptionEnabled() &&
                     session.payToken == null
+            val action = if (search) "washer-price-search" else "washer-price-refresh"
             priceJob =
                 scope.launch {
-                    if (search) {
-                        searchBestPrice(session)
-                        return@launch
-                    }
-                    try {
-                        val priced = ensurePriced(session)
-                        publishPrice(session, priced = priced, loading = false)
-                    } catch (error: PricingFailure) {
-                        Timber.w(error, "后台测价失败")
-                        publishPrice(session, priced = null, loading = false)
+                    withContext(OperationTrace.context(action)) {
+                        log.info("{} start", action)
+                        if (search) {
+                            searchBestPrice(session)
+                            return@withContext
+                        }
+                        try {
+                            val priced = ensurePriced(session)
+                            publishPrice(session, priced = priced, loading = false)
+                            OperationTrace.outcome(log, "success", "washer price refresh ready")
+                        } catch (error: PricingFailure) {
+                            publishPrice(session, priced = null, loading = false)
+                            OperationTrace.failure(log, error, "washer price refresh failed")
+                        }
                     }
                 }
         }
@@ -466,7 +543,7 @@ internal class PenguinLifeWasherSessionCoordinator
                         orgId = base.device.orgId,
                         deviceName = base.deviceName,
                     ).getOrElse { error ->
-                        Timber.w(error, "比价会话源准备失败")
+                        OperationTrace.failure(log, error, "washer price search source failed")
                         publishComparison(
                             base,
                             COMPARE_ACCOUNT_COUNT,
@@ -489,6 +566,7 @@ internal class PenguinLifeWasherSessionCoordinator
                         running = index < COMPARE_ACCOUNT_COUNT,
                         failed = index == COMPARE_ACCOUNT_COUNT && best == null,
                     )
+                    logPriceCandidate(index = index, success = false)
                     continue
                 }
                 if (bestPrice == null || candidate.provisionalPrice < bestPrice) {
@@ -505,8 +583,23 @@ internal class PenguinLifeWasherSessionCoordinator
                     running = index < COMPARE_ACCOUNT_COUNT,
                     failed = index == COMPARE_ACCOUNT_COUNT && best == null,
                 )
+                logPriceCandidate(index = index, success = true)
             }
             finishComparison(base, best)
+        }
+
+        private fun logPriceCandidate(
+            index: Int,
+            success: Boolean,
+        ) {
+            OperationTrace.subEvent(
+                log,
+                "washer-price-candidate",
+                if (success) "success" else "failure",
+                "washer price candidate index={} total={}",
+                index,
+                COMPARE_ACCOUNT_COUNT,
+            )
         }
 
         /** 比价收尾：无最优标记失败；有最优先恢复就绪态，再后台补支付渠道。 */
@@ -522,6 +615,7 @@ internal class PenguinLifeWasherSessionCoordinator
                     running = false,
                     failed = true,
                 )
+                OperationTrace.failure(log, null, "washer price search found no candidate")
                 return
             }
             // 比价已结束：先恢复就绪态，再后台补支付渠道（失败留给确认路径重试）。
@@ -530,10 +624,11 @@ internal class PenguinLifeWasherSessionCoordinator
                 try {
                     ensurePayMethod(best)
                 } catch (error: PricingFailure) {
-                    Timber.w(error, "比价完成后获取支付渠道失败")
+                    log.warn("比价完成后获取支付渠道失败", error)
                     best
                 }
             publishComparison(base, COMPARE_ACCOUNT_COUNT, withPayMethod, running = false)
+            OperationTrace.outcome(log, "success", "washer price search completed")
         }
 
         /** 单个候选：领取 token、网关 auto 测价并算预估净价；失败只跳过该候选。 */
@@ -559,7 +654,7 @@ internal class PenguinLifeWasherSessionCoordinator
             val result = source.acquireToken()
             val token = result.getOrNull()
             if (token == null) {
-                Timber.w(result.exceptionOrNull(), "比价候选领取会话失败")
+                log.warn("比价候选领取会话失败", result.exceptionOrNull())
             }
             return token
         }
@@ -579,7 +674,7 @@ internal class PenguinLifeWasherSessionCoordinator
                         ),
                     )
                 } catch (error: PricingFailure) {
-                    Timber.w(error, "比价候选测价失败")
+                    log.warn("比价候选测价失败", error)
                     null
                 } ?: return null
             return AutoPreview(session = result.first, preview = result.second)
@@ -591,12 +686,12 @@ internal class PenguinLifeWasherSessionCoordinator
                 try {
                     reselectIfInterception(candidate.session, candidate.preview)
                 } catch (error: PricingFailure) {
-                    Timber.w(error, "比价候选确认失败")
+                    log.warn("比价候选确认失败", error)
                     null
                 } ?: return null
             val price = preview.realPrice?.toBigDecimalOrNull()
             if (price == null) {
-                Timber.w("比价确认价格缺失: %s", preview.realPrice)
+                log.warn("比价确认价格缺失: {}", preview.realPrice)
             }
             return price?.let { ConfirmedCandidate(candidate.session.copy(preview = preview), it) }
         }
@@ -635,6 +730,13 @@ internal class PenguinLifeWasherSessionCoordinator
             if (!current.compareRunning) {
                 return
             }
+            OperationTrace.event(
+                log,
+                "washer-price-cancel",
+                "process",
+                null,
+                "washer price comparison cancelled",
+            )
             mutableState.value =
                 current.copy(
                     compareRunning = false,
@@ -892,6 +994,7 @@ internal class PenguinLifeWasherSessionCoordinator
                 } else {
                     buildWasherForbiddenPromotions(session.device.orgId)
                 }
+            OperationTrace.subEvent(log, "washer-create-order", null, "washer order creating")
             val created =
                 orderRepository
                     .createOrder(
@@ -907,6 +1010,7 @@ internal class PenguinLifeWasherSessionCoordinator
                         session.copy(payToken = null, preview = null, payMethod = null),
                         PenguinLifeWasherSessionCopy.CREATE_FAILED,
                     )
+            logOrderCreated(created.tradeNo)
             val washerOrder =
                 if (created.combineNo != null) {
                     val withCreated = session.copy(createdOrder = created)
@@ -931,6 +1035,16 @@ internal class PenguinLifeWasherSessionCoordinator
             return withOrder
         }
 
+        private fun logOrderCreated(tradeNo: String?) {
+            OperationTrace.subEvent(
+                log,
+                "washer-create-order",
+                "success",
+                "washer order created tradeNo={}",
+                tradeNo,
+            )
+        }
+
         private suspend fun prepayAndPay(
             session: PenguinLifeWasherSession,
             activity: Activity?,
@@ -945,12 +1059,24 @@ internal class PenguinLifeWasherSessionCoordinator
             if (payMethod == PenguinLifeWasherPayMethod.Balance) {
                 mutableState.value =
                     PenguinLifeWasherSessionState.PayingBalance(session)
+                OperationTrace.subEvent(
+                    log,
+                    "washer-pay-balance",
+                    null,
+                    "balance payment started",
+                )
                 orderRepository
                     .payWithBalance(orderNo, payToken = session.payToken)
                     .orAbort(
                         session,
                         PenguinLifeWasherSessionCopy.PAY_FAILED,
                     )
+                OperationTrace.subEvent(
+                    log,
+                    "washer-pay-balance",
+                    "success",
+                    "balance payment completed",
+                )
                 startAndLoad(session)
                 return
             }
@@ -1111,18 +1237,37 @@ internal class PenguinLifeWasherSessionCoordinator
                         PenguinLifeWasherSessionCopy.PAY_FAILED,
                     )
             mutableState.value = PenguinLifeWasherSessionState.PollingPayStatus(session)
-            if (!pollUntilTrue(PAY_STATUS_ATTEMPTS, POLL_DELAY_MILLIS) {
+            OperationTrace.subEvent(
+                log,
+                "washer-pay-status",
+                null,
+                "payment status polling started",
+            )
+            val paid =
+                pollUntilTrue(PAY_STATUS_ATTEMPTS, POLL_DELAY_MILLIS) {
                     orderRepository
                         .payStatus(orderNo, payType = payType, payToken = session.payToken)
-                        .onFailure { error -> Timber.w(error, "支付状态轮询失败") }
+                        .onFailure { error -> log.warn("支付状态轮询失败", error) }
                         .getOrNull()
                 }
-            ) {
+            if (!paid) {
+                OperationTrace.subEvent(
+                    log,
+                    "washer-pay-status",
+                    "failure",
+                    "payment status polling timed out",
+                )
                 abort(
                     session,
                     PenguinLifeWasherSessionCopy.PAY_STATUS_TIMEOUT,
                 )
             }
+            OperationTrace.subEvent(
+                log,
+                "washer-pay-status",
+                "success",
+                "payment status confirmed",
+            )
         }
 
         private suspend fun startAndLoad(session: PenguinLifeWasherSession) {
@@ -1133,18 +1278,27 @@ internal class PenguinLifeWasherSessionCoordinator
                         session,
                         PenguinLifeWasherSessionCopy.START_FAILED,
                     )
-            if (!pollUntilTrue(START_ATTEMPTS, POLL_DELAY_MILLIS) {
+            OperationTrace.subEvent(log, "washer-start", null, "device start polling started")
+            val started =
+                pollUntilTrue(START_ATTEMPTS, POLL_DELAY_MILLIS) {
                     orderRepository
                         .deviceIsStart(startOrderNo, payToken = session.payToken)
-                        .onFailure { error -> Timber.w(error, "设备启动轮询失败") }
+                        .onFailure { error -> log.warn("设备启动轮询失败", error) }
                         .getOrNull()
                 }
-            ) {
+            if (!started) {
+                OperationTrace.subEvent(
+                    log,
+                    "washer-start",
+                    "failure",
+                    "device start polling timed out",
+                )
                 abort(
                     session,
                     PenguinLifeWasherSessionCopy.START_FAILED,
                 )
             }
+            OperationTrace.subEvent(log, "washer-start", "success", "device started")
             loadDetail(session)
         }
 
@@ -1160,9 +1314,17 @@ internal class PenguinLifeWasherSessionCoordinator
                     createdAt = System.currentTimeMillis(),
                 ),
             )
+            OperationTrace.subEvent(
+                log,
+                "washer-register-order",
+                "success",
+                "running order registered orderId={}",
+                orderId,
+            )
         }
 
         private suspend fun checkHealth(session: PenguinLifeWasherSession) {
+            OperationTrace.subEvent(log, "washer-health", null, "device health checking")
             val health =
                 orderRepository
                     .checkDevice(session.goodsId)
@@ -1175,17 +1337,26 @@ internal class PenguinLifeWasherSessionCoordinator
             }
             val msgId = health.msgId
             if (msgId.isNullOrBlank()) {
+                OperationTrace.subEvent(log, "washer-health", "success", "device health confirmed")
                 return
             }
-            if (!pollUntilTrue(START_ATTEMPTS, POLL_DELAY_MILLIS) {
+            val synced =
+                pollUntilTrue(START_ATTEMPTS, POLL_DELAY_MILLIS) {
                     orderRepository
                         .syncMachine(msgId)
-                        .onFailure { error -> Timber.w(error, "设备同步轮询失败") }
+                        .onFailure { error -> log.warn("设备同步轮询失败", error) }
                         .getOrNull()
                 }
-            ) {
+            if (!synced) {
+                OperationTrace.subEvent(
+                    log,
+                    "washer-health",
+                    "failure",
+                    "device sync polling timed out",
+                )
                 abort(session, PenguinLifeWasherSessionCopy.HEALTH_TIMEOUT)
             }
+            OperationTrace.subEvent(log, "washer-health", "success", "device health confirmed")
         }
 
         private suspend fun loadDetail(session: PenguinLifeWasherSession) {
@@ -1199,7 +1370,13 @@ internal class PenguinLifeWasherSessionCoordinator
                             error.penguinLifeBusinessMessageOrNull()?.takeIf { it.isNotBlank() }
                                 ?: PenguinLifeWasherSessionCopy.DETAIL_FAILED
                         // 运行态详情加载失败不回选程序页（防误重复下单）：保持 Running + Toast。
-                        Timber.w(error, "洗衣机订单详情加载失败")
+                        OperationTrace.subEvent(
+                            log,
+                            "washer-load-detail",
+                            "failure",
+                            "washer detail load failed: {}",
+                            error.message,
+                        )
                         mutableState.value =
                             PenguinLifeWasherSessionState.Running(
                                 session = session,
@@ -1209,6 +1386,13 @@ internal class PenguinLifeWasherSessionCoordinator
                         return
                     }
             val updated = session.copy(washerOrder = detail)
+            OperationTrace.subEvent(
+                log,
+                "washer-load-detail",
+                "success",
+                "washer detail loaded status={}",
+                detail.orderStatus,
+            )
             if (detail.orderStatus == PenguinLifeWasherOrderStatus.COMPLETED) {
                 mutableState.value = PenguinLifeWasherSessionState.Completed(updated, detail)
             } else {
@@ -1223,8 +1407,20 @@ internal class PenguinLifeWasherSessionCoordinator
         private fun fail(
             session: PenguinLifeWasherSession?,
             message: String,
+            error: Throwable? = null,
         ) {
-            Timber.w("洗衣机流程中止: %s", message)
+            if (MDC.get("trace.id") != null) {
+                OperationTrace.failure(log, error, "washer flow aborted: {}", message)
+            } else {
+                OperationTrace.event(
+                    log,
+                    "washer-flow",
+                    "process",
+                    "failure",
+                    "washer flow aborted: {}",
+                    message,
+                )
+            }
             mutableState.value =
                 if (session == null) {
                     PenguinLifeWasherSessionState.Failed(
@@ -1242,8 +1438,9 @@ internal class PenguinLifeWasherSessionCoordinator
         private fun abort(
             session: PenguinLifeWasherSession?,
             message: String,
+            error: Throwable? = null,
         ): Nothing {
-            fail(session, message)
+            fail(session, message, error)
             throw PaymentAbort()
         }
 
@@ -1252,16 +1449,12 @@ internal class PenguinLifeWasherSessionCoordinator
             fallback: String,
         ): T =
             getOrElse { error ->
-                Timber.w(error, "洗衣机流程异常中止")
-                abort(
-                    session = session,
-                    // 业务失败透传服务端原因；传输/解析失败用当前步骤的语境文案。
-                    message =
-                        error
-                            .penguinLifeBusinessMessageOrNull()
-                            ?.takeIf { it.isNotBlank() }
-                            ?: fallback,
-                )
+                val message =
+                    error
+                        .penguinLifeBusinessMessageOrNull()
+                        ?.takeIf { it.isNotBlank() }
+                        ?: fallback
+                abort(session = session, message = message, error = error)
             }
 
         private companion object {
@@ -1334,7 +1527,7 @@ private suspend fun resolveLocation(
     val outline =
         orderRepository
             .fetchShopOutline(orgId, session.goodsId)
-            .onFailure { error -> Timber.w(error, "门店轮廓获取失败，回退零坐标") }
+            .onFailure { error -> log.warn("门店轮廓获取失败，回退零坐标", error) }
             .getOrNull()
     val lat = outline?.lat
     val lng = outline?.lng

@@ -4,10 +4,14 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.ryanliu.flash.core.logging.OperationTrace
 import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("PenguinLifeWaterFilterStore")
 
 /** 喝水记录卡设备筛选偏好（跨启动记忆；null 为「全部」）。 */
 class PenguinLifeWaterFilterStore(
@@ -29,10 +33,23 @@ class PenguinLifeWaterFilterStore(
                     preferences[key] = goodsId
                 }
             }
+            OperationTrace.subEvent(
+                log,
+                "storage-write",
+                "success",
+                "water filter stored goodsId={}",
+                goodsId,
+            )
         } catch (error: CancellationException) {
             throw error
-        } catch (_: IOException) {
-            // 落盘失败静默：内存态仍有效。
+        } catch (error: IOException) {
+            OperationTrace.subEvent(
+                log,
+                "storage-write",
+                "failure",
+                "water filter store failed: {}",
+                error.message,
+            )
         }
     }
 }

@@ -1,5 +1,6 @@
 package com.ryanliu.flash.xinghuo.data
 
+import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.core.washerpay.WasherPayTokenProvider
 import com.ryanliu.flash.core.washerpay.WasherPayTokenSource
 import com.ryanliu.flash.xinghuo.remote.XinghuoEnvelope
@@ -12,6 +13,9 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.serialization.SerializationException
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("XinghuoWasherPayTokenProvider")
 
 /**
  * 截取模式支付链 token 提供者：解析目标机绑定条目并逐个领取池会话 token。
@@ -70,6 +74,13 @@ class XinghuoWasherPayTokenProvider
                 val token =
                     session.token.takeIf { it.isNotBlank() }
                         ?: throw IllegalStateException(SESSION_EMPTY_MESSAGE)
+                OperationTrace.subEvent(
+                    log,
+                    "xinghuo-machine-select",
+                    "success",
+                    "xinghuo machine session acquired entryId={}",
+                    entryId,
+                )
                 Result.success(token)
             } catch (error: CancellationException) {
                 throw error
@@ -89,6 +100,16 @@ class XinghuoWasherPayTokenProvider
                 .firstOrNull { item ->
                     item.machineId == goodsId && item.codeType in BINDABLE_CODE_TYPES
                 }?.id
+                .also { entryId ->
+                    OperationTrace.subEvent(
+                        log,
+                        "xinghuo-machine-list",
+                        if (entryId != null) "success" else null,
+                        "xinghuo machine list goodsId={} boundEntryId={}",
+                        goodsId,
+                        entryId,
+                    )
+                }
 
         /** 以 IMEI 形态绑定目标机（已绑条目为服务端幂等更新），返回绑定条目。 */
         private suspend fun bindMachine(
@@ -118,6 +139,16 @@ class XinghuoWasherPayTokenProvider
                     ),
                 )
             }.requireData(XinghuoMachineBoundDto.serializer())
+                .also { bound ->
+                    OperationTrace.subEvent(
+                        log,
+                        "xinghuo-machine-bind",
+                        "success",
+                        "xinghuo machine bound goodsId={} entryId={}",
+                        goodsId,
+                        bound.id,
+                    )
+                }
         }
 
         /** 信封 401 时以已存账密重登一次后重试；业务失败以服务端文案抛出。 */

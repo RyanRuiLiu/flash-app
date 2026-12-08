@@ -1,5 +1,6 @@
 package com.ryanliu.flash.shower.home
 
+import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.shower.data.SHOWER_COMMAND_OK_MESSAGE
 import com.ryanliu.flash.shower.data.ShowerCredentialPair
 import com.ryanliu.flash.shower.data.ShowerDoor
@@ -19,8 +20,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import timber.log.Timber
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("ShowerSessionCommandCoordinator")
 
 /**
  * 分配/结算命令编排：in-flight 粒度为喷头格。
@@ -73,25 +77,11 @@ class ShowerSessionCommandCoordinator
                 )
             when (action) {
                 is ShowerDoorClickAction.Assign -> {
-                    markPending(door.doorNo, action.pair.studentId)
-                    scope.launch {
-                        try {
-                            postAssign(doorId = door.doorNo, pair = action.pair)
-                        } finally {
-                            clearPending(door.doorNo, action.pair.studentId)
-                        }
-                    }
+                    launchAssign(doorNo = door.doorNo, pair = action.pair)
                 }
 
                 is ShowerDoorClickAction.Settle -> {
-                    markPending(door.doorNo, studentId = null)
-                    scope.launch {
-                        try {
-                            postSettle(pair = action.pair)
-                        } finally {
-                            clearPending(door.doorNo, studentId = null)
-                        }
-                    }
+                    launchSettle(doorNo = door.doorNo, pair = action.pair)
                 }
 
                 ShowerDoorClickAction.ShowUnconfiguredToast -> {
@@ -103,6 +93,79 @@ class ShowerSessionCommandCoordinator
                 }
 
                 ShowerDoorClickAction.None -> {}
+            }
+        }
+
+        private fun launchAssign(
+            doorNo: Int,
+            pair: ShowerCredentialPair,
+        ) {
+            markPending(doorNo, pair.studentId)
+            scope.launch {
+                try {
+                    withContext(OperationTrace.context("shower-assign")) {
+                        log.info("shower assign start doorNo={}", doorNo)
+                        val result = repository.assignDoor(doorId = doorNo, pair = pair)
+                        emitCommandResult(result)
+                        result.fold(
+                            onSuccess = {
+                                awaitAssignConfirmed(doorNo = doorNo, studentId = pair.studentId)
+                                OperationTrace.outcome(
+                                    log,
+                                    "success",
+                                    "shower assign confirmed doorNo={}",
+                                    doorNo,
+                                )
+                            },
+                            onFailure = { error ->
+                                OperationTrace.failure(
+                                    log,
+                                    error,
+                                    "shower assign failed doorNo={}",
+                                    doorNo,
+                                )
+                            },
+                        )
+                    }
+                } finally {
+                    clearPending(doorNo, pair.studentId)
+                }
+            }
+        }
+
+        private fun launchSettle(
+            doorNo: Int,
+            pair: ShowerCredentialPair,
+        ) {
+            markPending(doorNo, studentId = null)
+            scope.launch {
+                try {
+                    withContext(OperationTrace.context("shower-settle")) {
+                        log.info("shower settle start doorNo={}", doorNo)
+                        val result = repository.settleDoor(pair = pair)
+                        emitCommandResult(result)
+                        result.fold(
+                            onSuccess = {
+                                OperationTrace.outcome(
+                                    log,
+                                    "success",
+                                    "shower settle finished doorNo={}",
+                                    doorNo,
+                                )
+                            },
+                            onFailure = { error ->
+                                OperationTrace.failure(
+                                    log,
+                                    error,
+                                    "shower settle failed doorNo={}",
+                                    doorNo,
+                                )
+                            },
+                        )
+                    }
+                } finally {
+                    clearPending(doorNo, studentId = null)
+                }
             }
         }
 
@@ -123,17 +186,6 @@ class ShowerSessionCommandCoordinator
             pendingDoorNosState.update { current -> current - doorNo }
             if (studentId != null) {
                 pendingAssignStudentIds.update { current -> current - studentId }
-            }
-        }
-
-        private suspend fun postAssign(
-            doorId: Int,
-            pair: ShowerCredentialPair,
-        ) {
-            val result = repository.assignDoor(doorId = doorId, pair = pair)
-            emitCommandResult(result)
-            if (result.isSuccess) {
-                awaitAssignConfirmed(doorNo = doorId, studentId = pair.studentId)
             }
         }
 
@@ -158,17 +210,12 @@ class ShowerSessionCommandCoordinator
             }
         }
 
-        private suspend fun postSettle(pair: ShowerCredentialPair) {
-            emitCommandResult(repository.settleDoor(pair = pair))
-        }
-
         private fun emitCommandResult(result: Result<String>) {
             result.fold(
                 onSuccess = { serverMessage ->
                     messageBus.post(serverMessage.ifBlank { SHOWER_COMMAND_OK_MESSAGE })
                 },
                 onFailure = { error ->
-                    Timber.w(error, "浴室指令失败")
                     messageBus.post(showerFailureMessage(error))
                 },
             )
@@ -197,32 +244,65 @@ class ShowerSessionCommandCoordinator
                 } else {
                     ShowerWaterAction.OPEN
                 }
-            markWaterPending(door.doorNo)
+            setWaterPending(door.doorNo, pending = true)
             scope.launch {
                 try {
-                    val commandResult =
-                        when (action) {
-                            ShowerWaterAction.CLOSE -> repository.waterClose(door.doorNo)
-                            ShowerWaterAction.OPEN -> repository.waterOpen(door.doorNo)
-                        }
-                    commandResult.fold(
-                        onSuccess = {
-                            refreshWaterBoardStatuses()
-                            messageBus.post(
-                                waterActionResultText(
-                                    action = action,
-                                    status = waterBoardStatusesState.value[door.doorNo],
-                                ),
-                            )
-                        },
-                        onFailure = { error ->
-                            Timber.w(error, "水控指令失败")
-                            messageBus.post(showerFailureMessage(error))
-                        },
-                    )
+                    executeWaterCommand(door = door, action = action)
                 } finally {
-                    clearWaterPending(door.doorNo)
+                    setWaterPending(door.doorNo, pending = false)
                 }
+            }
+        }
+
+        private suspend fun executeWaterCommand(
+            door: ShowerDoor,
+            action: ShowerWaterAction,
+        ) {
+            val actionName =
+                if (action == ShowerWaterAction.CLOSE) {
+                    "shower-water-close"
+                } else {
+                    "shower-water-open"
+                }
+            withContext(OperationTrace.context(actionName)) {
+                log.info(
+                    "shower water command start doorNo={} action={}",
+                    door.doorNo,
+                    action,
+                )
+                val commandResult =
+                    when (action) {
+                        ShowerWaterAction.CLOSE -> repository.waterClose(door.doorNo)
+                        ShowerWaterAction.OPEN -> repository.waterOpen(door.doorNo)
+                    }
+                commandResult.fold(
+                    onSuccess = {
+                        refreshWaterBoardStatuses()
+                        messageBus.post(
+                            waterActionResultText(
+                                action = action,
+                                status = waterBoardStatusesState.value[door.doorNo],
+                            ),
+                        )
+                        OperationTrace.outcome(
+                            log,
+                            "success",
+                            "shower water command succeeded doorNo={} action={}",
+                            door.doorNo,
+                            action,
+                        )
+                    },
+                    onFailure = { error ->
+                        messageBus.post(showerFailureMessage(error))
+                        OperationTrace.failure(
+                            log,
+                            error,
+                            "shower water command failed doorNo={} action={}",
+                            door.doorNo,
+                            action,
+                        )
+                    },
+                )
             }
         }
 
@@ -233,16 +313,17 @@ class ShowerSessionCommandCoordinator
                 .onSuccess { statuses ->
                     waterBoardStatusesState.value = statuses
                 }.onFailure { error ->
-                    Timber.w(error, "水控板状态刷新失败")
+                    log.warn("水控板状态刷新失败", error)
                 }
         }
 
-        private fun markWaterPending(doorNo: Int) {
-            waterPendingDoorNosState.update { current -> current + doorNo }
-        }
-
-        private fun clearWaterPending(doorNo: Int) {
-            waterPendingDoorNosState.update { current -> current - doorNo }
+        private fun setWaterPending(
+            doorNo: Int,
+            pending: Boolean,
+        ) {
+            waterPendingDoorNosState.update { current ->
+                if (pending) current + doorNo else current - doorNo
+            }
         }
 
         private companion object {

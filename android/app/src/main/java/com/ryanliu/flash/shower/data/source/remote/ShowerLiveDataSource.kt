@@ -1,5 +1,6 @@
 package com.ryanliu.flash.shower.data.source.remote
 
+import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.shower.data.ShowerDoor
 import com.ryanliu.flash.shower.data.ShowerLiveStateStore
 import com.ryanliu.flash.shower.di.ShowerCoroutineScope
@@ -21,6 +22,9 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("ShowerLiveDataSource")
 
 /**
  * 浴室 WSS 实时会话。
@@ -76,6 +80,13 @@ class ShowerLiveDataSource
             if (!connected) {
                 cancelReconnect()
                 closeCurrent(clearLiveSnapshot = true)
+                OperationTrace.event(
+                    logger = log,
+                    action = "shower-wss-disconnect",
+                    category = "network",
+                    outcome = null,
+                    message = "wss disconnected by policy",
+                )
             }
         }
 
@@ -118,6 +129,13 @@ class ShowerLiveDataSource
             if (!shouldStayConnected()) {
                 return
             }
+            OperationTrace.event(
+                logger = log,
+                action = "shower-wss-reconnect",
+                category = "network",
+                outcome = null,
+                message = "wss reconnect requested by default network change",
+            )
             cancelReconnect()
             backoffMs.set(RECONNECT_BACKOFF_INITIAL_MS)
             closeCurrent(clearLiveSnapshot = false)
@@ -133,12 +151,26 @@ class ShowerLiveDataSource
                 Result.failure(IllegalStateException("已进入后台")),
             )
             publishSocketPaused()
+            OperationTrace.event(
+                logger = log,
+                action = "shower-wss-disconnect",
+                category = "network",
+                outcome = null,
+                message = "wss paused while app in background",
+            )
         }
 
         private fun openSocket() {
             if (!shouldStayConnected()) {
                 return
             }
+            OperationTrace.event(
+                logger = log,
+                action = "shower-wss-connect",
+                category = "network",
+                outcome = null,
+                message = "wss connecting",
+            )
             val gen = generation.incrementAndGet()
             publishTransportConnecting()
             val request = Request.Builder().url(wssUrl).build()
@@ -156,6 +188,13 @@ class ShowerLiveDataSource
                                 }
                                 // 不向该连接发送任何帧：服务端据此探测断连。
                                 publishSocketOpenAwaitingLiveBootstrap()
+                                OperationTrace.event(
+                                    logger = log,
+                                    action = "shower-wss-connect",
+                                    category = "network",
+                                    outcome = "success",
+                                    message = "wss connected",
+                                )
                                 refreshInitialState(gen)
                             }
 
@@ -193,6 +232,15 @@ class ShowerLiveDataSource
                                 if (gen != generation.get()) {
                                     return
                                 }
+                                OperationTrace.event(
+                                    logger = log,
+                                    action = "shower-wss-connect",
+                                    category = "network",
+                                    outcome = "failure",
+                                    message = "wss failure: {}",
+                                    t.message,
+                                    t,
+                                )
                                 failWaiters(t)
                                 onSocketGone(gen)
                             }
@@ -211,32 +259,48 @@ class ShowerLiveDataSource
         // 或代次已变更时整体作废：推送为更新的事实，后到的 REST 不得覆盖。
         private fun refreshInitialState(gen: Int) {
             scope.launch {
-                if (gen != generation.get() || !shouldStayConnected() || hasCompletedLiveRefresh) {
-                    return@launch
-                }
-                val devicesResult = remoteDataSource.getJson(ShowerApiConfig.PATH_DEVICES)
-                val doorsResult = remoteDataSource.getJson(ShowerApiConfig.PATH_DOORS)
-                if (gen != generation.get() || !shouldStayConnected() || hasCompletedLiveRefresh) {
-                    return@launch
-                }
-                val online =
-                    devicesResult.getOrNull()?.let { raw ->
-                        ShowerLiveMapping.parseDeviceOnline(raw, ShowerApiConfig.DEVICE_ID)
+                OperationTrace.run(
+                    log,
+                    "shower-initial-state",
+                    "network",
+                    freshTrace = true,
+                ) {
+                    if (gen != generation.get() || !shouldStayConnected() ||
+                        hasCompletedLiveRefresh
+                    ) {
+                        OperationTrace.outcome(log, "unknown", "shower initial state skipped")
+                        return@run
                     }
-                val fetchedDoors =
-                    doorsResult.getOrNull()?.let { raw ->
-                        ShowerLiveMapping.parseDoorsResponse(raw)
+                    val devicesResult = remoteDataSource.getJson(ShowerApiConfig.PATH_DEVICES)
+                    val doorsResult = remoteDataSource.getJson(ShowerApiConfig.PATH_DOORS)
+                    if (gen != generation.get() ||
+                        !shouldStayConnected() ||
+                        hasCompletedLiveRefresh
+                    ) {
+                        OperationTrace.outcome(log, "unknown", "shower initial state skipped")
+                        return@run
                     }
-                if (online == null && fetchedDoors == null) {
-                    return@launch
+                    val online =
+                        devicesResult.getOrNull()?.let { raw ->
+                            ShowerLiveMapping.parseDeviceOnline(raw, ShowerApiConfig.DEVICE_ID)
+                        }
+                    val fetchedDoors =
+                        doorsResult.getOrNull()?.let { raw ->
+                            ShowerLiveMapping.parseDoorsResponse(raw)
+                        }
+                    if (online == null && fetchedDoors == null) {
+                        failure(null, "shower initial state unavailable")
+                        return@run
+                    }
+                    if (online != null) {
+                        deviceOnline = online
+                    }
+                    if (fetchedDoors != null) {
+                        doors = fetchedDoors
+                    }
+                    finalizeLiveBootstrapAndReleaseSnapshotWaiters()
+                    success("shower initial state loaded")
                 }
-                if (online != null) {
-                    deviceOnline = online
-                }
-                if (fetchedDoors != null) {
-                    doors = fetchedDoors
-                }
-                finalizeLiveBootstrapAndReleaseSnapshotWaiters()
             }
         }
 
@@ -274,6 +338,13 @@ class ShowerLiveDataSource
             }
             socketRef.set(null)
             if (shouldStayConnected()) {
+                OperationTrace.event(
+                    logger = log,
+                    action = "shower-wss-disconnect",
+                    category = "network",
+                    outcome = null,
+                    message = "wss connection lost",
+                )
                 markLiveSessionFailedWithoutToast()
                 hasCompletedLiveRefresh = false
                 stateStore.publishLiveState(
@@ -328,6 +399,14 @@ class ShowerLiveDataSource
                 return
             }
             cancelReconnect()
+            OperationTrace.event(
+                logger = log,
+                action = "shower-wss-reconnect",
+                category = "network",
+                outcome = null,
+                message = "wss reconnect scheduled after {} ms",
+                delayMs,
+            )
             val job =
                 scope.launch {
                     delay(delayMs)
@@ -384,6 +463,13 @@ class ShowerLiveDataSource
             )
             publishState(isSocketConnected = true)
             snapshotWaiters.getAndSet(null)?.complete(Result.success(Unit))
+            OperationTrace.event(
+                logger = log,
+                action = "shower-wss-bootstrap",
+                category = "network",
+                outcome = "success",
+                message = "wss live bootstrap completed",
+            )
         }
 
         private fun publishSocketOpenAwaitingLiveBootstrap() {

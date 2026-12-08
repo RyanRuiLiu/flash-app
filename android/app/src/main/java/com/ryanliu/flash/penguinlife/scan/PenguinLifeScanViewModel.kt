@@ -2,6 +2,7 @@ package com.ryanliu.flash.penguinlife.scan
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.penguinlife.PenguinLifeDispenseController
 import com.ryanliu.flash.penguinlife.data.PenguinLifeDevice
 import com.ryanliu.flash.penguinlife.data.PenguinLifeDevicePreferences
@@ -20,6 +21,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("PenguinLifeScanViewModel")
 
 /** 扫码页界面状态源：权限 / 取景提示 / 识别→放行。 */
 @HiltViewModel
@@ -34,6 +38,7 @@ internal class PenguinLifeScanViewModel
         private var liveTipClearJob: Job? = null
         private var lastAcceptedValue: String? = null
         private var lastAcceptedAtMs: Long = 0L
+        private var lastDedupLogAtMs: Long = 0L
 
         /** 识别在途守卫：识别期间帧回调直接忽略（单槽语义，防速扫双开阀）。 */
         private var resolveInFlight = false
@@ -65,6 +70,13 @@ internal class PenguinLifeScanViewModel
             val payload = PenguinLifeScanQrParser.parse(rawValue)
             if (payload == null) {
                 showLiveTip(PenguinLifeScanScreenCopy.UNSUPPORTED_QR)
+                OperationTrace.event(
+                    logger = log,
+                    action = "scan-decode",
+                    category = "process",
+                    outcome = "failure",
+                    message = "unsupported qr payload",
+                )
                 return
             }
             val now = System.currentTimeMillis()
@@ -76,6 +88,16 @@ internal class PenguinLifeScanViewModel
                     ) ||
                     resolveInFlight
             if (skip) {
+                if (now - lastDedupLogAtMs >= DEDUP_WINDOW_MS) {
+                    lastDedupLogAtMs = now
+                    OperationTrace.event(
+                        logger = log,
+                        action = "scan-dedup",
+                        category = "process",
+                        outcome = null,
+                        message = "duplicate qr ignored",
+                    )
+                }
                 return
             }
             lastAcceptedValue = payload.value
@@ -87,7 +109,9 @@ internal class PenguinLifeScanViewModel
         private fun resolvePayload(payload: PenguinLifeScanQrPayload) {
             viewModelScope.launch {
                 try {
-                    resolvePayloadBody(payload)
+                    OperationTrace.run(log, "scan-resolve") {
+                        resolvePayloadBody(payload)
+                    }
                 } finally {
                     resolveInFlight = false
                 }
@@ -102,6 +126,7 @@ internal class PenguinLifeScanViewModel
                 ).fold(
                     onFailure = { error ->
                         showLiveTip(error.penguinLifeUserMessage())
+                        OperationTrace.failure(log, error, "scan resolve failed")
                     },
                     onSuccess = { scanV2 ->
                         when {
@@ -130,6 +155,7 @@ internal class PenguinLifeScanViewModel
                                     usePointsDiscount = currentUsePointsDiscount(),
                                 )
                                 _pendingOutcome.value = PenguinLifeScanOutcome.NavigateHome
+                                logWaterResolved(scanV2.goodsId)
                             }
 
                             scanV2.categoryCode == WASHER_CATEGORY_CODE -> {
@@ -145,10 +171,12 @@ internal class PenguinLifeScanViewModel
                                         deviceName =
                                             preset?.name ?: washerDisplayName(scanV2.categoryName),
                                     )
+                                logWasherResolved(scanV2.goodsId)
                             }
 
                             else -> {
                                 showLiveTip(UNSUPPORTED_DEVICE_TYPE)
+                                logUnsupportedDevice(scanV2.goodsId)
                             }
                         }
                     },
@@ -181,6 +209,33 @@ internal class PenguinLifeScanViewModel
             const val LIVE_TIP_VISIBLE_MS = 2_500L
         }
     }
+
+private fun logWaterResolved(goodsId: String) {
+    OperationTrace.outcome(
+        log,
+        "success",
+        "scan resolved water dispenser goodsId={}",
+        goodsId,
+    )
+}
+
+private fun logWasherResolved(goodsId: String) {
+    OperationTrace.outcome(
+        log,
+        "success",
+        "scan resolved washer goodsId={}",
+        goodsId,
+    )
+}
+
+private fun logUnsupportedDevice(goodsId: String) {
+    OperationTrace.failure(
+        log,
+        null,
+        "unsupported device type goodsId={}",
+        goodsId,
+    )
+}
 
 /** 扫码放行结果；由页面导航一次消费。 */
 internal sealed interface PenguinLifeScanOutcome {

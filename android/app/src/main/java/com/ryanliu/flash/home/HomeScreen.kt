@@ -33,6 +33,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.ryanliu.flash.R
+import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.penguinlife.PenguinLifeBalanceCard
 import com.ryanliu.flash.penguinlife.PenguinLifeBalanceCardViewModel
 import com.ryanliu.flash.penguinlife.PenguinLifeDeviceControlCard
@@ -44,6 +45,9 @@ import com.ryanliu.flash.shower.home.ShowerStatusCard
 import com.ryanliu.flash.shower.home.ShowerStatusCardViewModel
 import com.ryanliu.flash.ui.theme.Tokens
 import kotlinx.coroutines.flow.Flow
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("HomeScreen")
 
 /**
  * 首页：功能卡片列表，卡片可由多个数据源共同提供。
@@ -76,18 +80,36 @@ fun HomeScreen(
             )
         },
     ) { innerPadding ->
-        val refreshAll = {
+        val refreshAll: (String) -> Unit = { trigger ->
+            OperationTrace.event(
+                logger = log,
+                action = "home-refresh",
+                category = "process",
+                outcome = null,
+                message = "home refresh requested by {}",
+                trigger,
+            )
             balanceViewModel.refreshOnEntry()
             waterViewModel.refreshOnEntry()
             washerCardViewModel.refreshOnEntry()
             showerViewModel.refresh()
         }
-        HomeForegroundRefreshEffect(refreshAll)
-        HomeNetworkRefreshEffect(networkViewModel.restored, refreshAll)
+        LaunchedEffect(Unit) {
+            OperationTrace.event(
+                logger = log,
+                action = "home-refresh",
+                category = "process",
+                outcome = null,
+                message = "home refresh requested by {}",
+                "entry",
+            )
+        }
+        HomeForegroundRefreshEffect { refreshAll("foreground") }
+        HomeNetworkRefreshEffect(networkViewModel.restored) { refreshAll("network-restored") }
         HomePullToRefreshContent(
             onNavigateToScan = onNavigateToScan,
             onOpenWasher = onOpenWasher,
-            onRefresh = refreshAll,
+            onRefresh = { refreshAll("pull") },
             modifier = Modifier.padding(innerPadding),
         )
     }

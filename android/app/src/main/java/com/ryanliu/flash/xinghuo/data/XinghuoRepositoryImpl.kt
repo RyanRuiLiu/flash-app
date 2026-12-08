@@ -1,5 +1,6 @@
 package com.ryanliu.flash.xinghuo.data
 
+import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.xinghuo.core.XinghuoSession
 import com.ryanliu.flash.xinghuo.core.XinghuoSessionHolder
 import com.ryanliu.flash.xinghuo.data.source.local.XinghuoLocalDataSource
@@ -15,6 +16,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("XinghuoRepositoryImpl")
 
 /** 星火助手仓库实现：本地登录信息 SSOT 与远端登录、会话续期。 */
 @Singleton
@@ -70,14 +74,34 @@ class XinghuoRepositoryImpl
             local.clearAuth()
         }
 
-        override suspend fun ensureSessionToken(): Result<String> =
-            sessionHolder.session.token
-                .takeIf { it.isNotBlank() }
-                ?.let { Result.success(it) }
-                ?: local.storedCredentials()?.let { (account, password) ->
-                    login(account, password).map { sessionHolder.session.token }
+        override suspend fun ensureSessionToken(): Result<String> {
+            val current = sessionHolder.session.token
+            val credentials = if (current.isBlank()) local.storedCredentials() else null
+            return when {
+                current.isNotBlank() -> {
+                    Result.success(current)
                 }
-                ?: Result.failure(IllegalStateException(NOT_LOGGED_IN_MESSAGE))
+
+                credentials == null -> {
+                    Result.failure(IllegalStateException(NOT_LOGGED_IN_MESSAGE))
+                }
+
+                else -> {
+                    OperationTrace.run(log, "xinghuo-token-refresh") {
+                        val result =
+                            login(credentials.first, credentials.second)
+                                .map { sessionHolder.session.token }
+                        result.fold(
+                            onSuccess = { success("xinghuo token refreshed") },
+                            onFailure = { error ->
+                                failure(error, "xinghuo token refresh failed")
+                            },
+                        )
+                        result
+                    }
+                }
+            }
+        }
 
         private fun XinghuoEnvelope.decodeToken(): String =
             (data as? JsonObject)?.get(XinghuoApiConfig.FIELD_TOKEN)?.asStringOrNull().orEmpty()

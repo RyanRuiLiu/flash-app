@@ -1,5 +1,6 @@
 package com.ryanliu.flash.shower.home
 
+import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.shower.data.ShowerRepository
 import com.ryanliu.flash.shower.data.showerFailureMessage
 import com.ryanliu.flash.shower.di.ShowerCoroutineScope
@@ -12,7 +13,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.yield
-import timber.log.Timber
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("ShowerStatusRefreshCoordinator")
 
 /** 浴室状态 WSS 会话协调：Mutex 单飞；soft / ensure / hard 三级。 */
 @Singleton
@@ -41,7 +44,14 @@ class ShowerStatusRefreshCoordinator
                 return
             }
             try {
-                val result = executeRefresh()
+                val result =
+                    OperationTrace.run(log, "shower-refresh") {
+                        val outcome = executeRefresh()
+                        outcome
+                            .onSuccess { success("shower refresh completed") }
+                            .onFailure { error -> failure(error, "shower refresh failed") }
+                        outcome
+                    }
                 ownership.deferred.complete(result)
             } finally {
                 if (!ownership.deferred.isCompleted) {
@@ -79,7 +89,7 @@ class ShowerStatusRefreshCoordinator
                     }
                 val result = repository.awaitLiveBootstrap(snapshotWaiter)
                 result.exceptionOrNull()?.let { error ->
-                    Timber.w(error, "浴室会话引导失败")
+                    log.warn("浴室会话引导失败", error)
                     // 失败信息由状态槽承载（加载失败文案），不再走 Toast 通道。
                     repository.applyLiveRefreshOutcome(result = result)
                 }

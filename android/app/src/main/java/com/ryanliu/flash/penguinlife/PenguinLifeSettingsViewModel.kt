@@ -2,6 +2,7 @@ package com.ryanliu.flash.penguinlife
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.penguinlife.core.PenguinLifeSession
 import com.ryanliu.flash.penguinlife.core.PenguinLifeSessionHolder
 import com.ryanliu.flash.penguinlife.data.PenguinLifeDevicePreferences
@@ -23,7 +24,9 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import timber.log.Timber
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("PenguinLifeSettingsViewModel")
 
 /** 设置页胖乖生活分区的界面状态。 */
 data class PenguinLifeSettingsUiState(
@@ -75,13 +78,16 @@ class PenguinLifeSettingsViewModel
         /** 切换积分抵扣开关。 */
         fun setUsePointsDiscount(value: Boolean) {
             viewModelScope.launch {
-                try {
-                    devicePreferences.setUsePointsDiscount(value)
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: IOException) {
-                    Timber.w(error, "积分抵扣开关保存失败")
-                    showMessage("设置保存失败，请重试")
+                OperationTrace.run(log, "penguinlife-points-toggle") {
+                    try {
+                        devicePreferences.setUsePointsDiscount(value)
+                        success("points discount set to {}", value)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: IOException) {
+                        showMessage("设置保存失败，请重试")
+                        failure(error, "points discount save failed")
+                    }
                 }
             }
         }
@@ -96,17 +102,22 @@ class PenguinLifeSettingsViewModel
                 return
             }
             viewModelScope.launch {
-                _uiState.update { it.copy(isSendingCode = true) }
-                sessionRepository
-                    .sendLoginCode(phone)
-                    .fold(
-                        onSuccess = { startCooldown() },
-                        onFailure = { error ->
-                            Timber.w(error, "发送验证码失败")
-                            showMessage(error.penguinLifeUserMessage())
-                        },
-                    )
-                _uiState.update { it.copy(isSendingCode = false) }
+                OperationTrace.run(log, "penguinlife-send-code") {
+                    _uiState.update { it.copy(isSendingCode = true) }
+                    sessionRepository
+                        .sendLoginCode(phone)
+                        .fold(
+                            onSuccess = {
+                                startCooldown()
+                                success("login code sent")
+                            },
+                            onFailure = { error ->
+                                showMessage(error.penguinLifeUserMessage())
+                                failure(error, "send login code failed")
+                            },
+                        )
+                    _uiState.update { it.copy(isSendingCode = false) }
+                }
             }
         }
 
@@ -119,19 +130,22 @@ class PenguinLifeSettingsViewModel
                 return
             }
             viewModelScope.launch {
-                _uiState.update { it.copy(isLoggingIn = true) }
-                sessionRepository
-                    .login(phone, verify)
-                    .fold(
-                        onSuccess = {
-                            _uiState.update { it.copy(session = sessionHolder.session) }
-                        },
-                        onFailure = { error ->
-                            Timber.w(error, "验证码登录失败")
-                            showMessage(error.penguinLifeUserMessage())
-                        },
-                    )
-                _uiState.update { it.copy(isLoggingIn = false) }
+                OperationTrace.run(log, "penguinlife-login") {
+                    _uiState.update { it.copy(isLoggingIn = true) }
+                    sessionRepository
+                        .login(phone, verify)
+                        .fold(
+                            onSuccess = {
+                                _uiState.update { it.copy(session = sessionHolder.session) }
+                                success("login completed")
+                            },
+                            onFailure = { error ->
+                                showMessage(error.penguinLifeUserMessage())
+                                failure(error, "login failed")
+                            },
+                        )
+                    _uiState.update { it.copy(isLoggingIn = false) }
+                }
             }
         }
 
@@ -143,19 +157,22 @@ class PenguinLifeSettingsViewModel
                 return
             }
             viewModelScope.launch {
-                _uiState.update { it.copy(isImporting = true) }
-                sessionRepository
-                    .importSession(token.trim())
-                    .fold(
-                        onSuccess = {
-                            _uiState.update { it.copy(session = sessionHolder.session) }
-                        },
-                        onFailure = { error ->
-                            Timber.w(error, "token 导入失败")
-                            showMessage(error.penguinLifeUserMessage())
-                        },
-                    )
-                _uiState.update { it.copy(isImporting = false) }
+                OperationTrace.run(log, "penguinlife-import-token") {
+                    _uiState.update { it.copy(isImporting = true) }
+                    sessionRepository
+                        .importSession(token.trim())
+                        .fold(
+                            onSuccess = {
+                                _uiState.update { it.copy(session = sessionHolder.session) }
+                                success("token imported")
+                            },
+                            onFailure = { error ->
+                                showMessage(error.penguinLifeUserMessage())
+                                failure(error, "token import failed")
+                            },
+                        )
+                    _uiState.update { it.copy(isImporting = false) }
+                }
             }
         }
 
@@ -172,45 +189,64 @@ class PenguinLifeSettingsViewModel
         /** 确认：注销服务端会话并清除本地；token 已作废，登录输入清空。 */
         fun confirmLogout() {
             viewModelScope.launch {
-                val releaseError =
-                    sessionRepository
-                        .logout()
-                        .onFailure { error -> Timber.w(error, "服务端注销失败") }
-                        .exceptionOrNull()
-                try {
-                    waterRepository.clearCaches()
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: IOException) {
-                    Timber.w(error, "退出登录后清理缓存失败")
+                OperationTrace.run(log, "penguinlife-logout") {
+                    val releaseError =
+                        sessionRepository
+                            .logout()
+                            .onFailure { error ->
+                                OperationTrace.subEvent(
+                                    log,
+                                    "penguinlife-logout-release",
+                                    "failure",
+                                    "server logout failed: {}",
+                                    error.message,
+                                )
+                            }.exceptionOrNull()
+                    try {
+                        waterRepository.clearCaches()
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: IOException) {
+                        OperationTrace.subEvent(
+                            log,
+                            "penguinlife-cache-clear",
+                            "failure",
+                            "logout cache clear failed: {}",
+                            error.message,
+                        )
+                    }
+                    showMessage(
+                        if (releaseError != null) {
+                            releaseError.penguinLifeUserMessage() + "，已清除本地登录信息"
+                        } else {
+                            "已退出登录"
+                        },
+                    )
+                    _uiState.value = PenguinLifeSettingsUiState()
+                    success("logout completed")
                 }
-                showMessage(
-                    if (releaseError != null) {
-                        releaseError.penguinLifeUserMessage() + "，已清除本地登录信息"
-                    } else {
-                        "已退出登录"
-                    },
-                )
-                _uiState.value = PenguinLifeSettingsUiState()
             }
         }
 
         /** 确认：仅清除本地登录信息；服务端 token 仍有效，Token 登录框预填原 token。 */
         fun confirmClearLocalSession() {
             viewModelScope.launch {
-                val token = _uiState.value.session.token
-                try {
-                    sessionRepository.clearLocalSession()
-                    waterRepository.clearCaches()
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: IOException) {
-                    Timber.w(error, "清除本地登录信息失败")
-                    showMessage("清除失败，请重试")
-                    return@launch
+                OperationTrace.run(log, "penguinlife-clear-session") {
+                    val token = _uiState.value.session.token
+                    try {
+                        sessionRepository.clearLocalSession()
+                        waterRepository.clearCaches()
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: IOException) {
+                        showMessage("清除失败，请重试")
+                        failure(error, "local session clear failed")
+                        return@run
+                    }
+                    showMessage("已清除本地登录信息")
+                    _uiState.value = PenguinLifeSettingsUiState(tokenInput = token)
+                    success("local session cleared")
                 }
-                showMessage("已清除本地登录信息")
-                _uiState.value = PenguinLifeSettingsUiState(tokenInput = token)
             }
         }
 

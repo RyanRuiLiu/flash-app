@@ -18,7 +18,9 @@ import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherPreviewDto
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.serialization.builtins.ListSerializer
-import timber.log.Timber
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("PenguinLifeWasherOrderRepositoryImpl")
 
 /** 洗衣机订单/支付 HTTP 命令。 */
 @Suppress("TooManyFunctions")
@@ -319,7 +321,7 @@ internal class PenguinLifeWasherOrderRepositoryImpl
                     } else {
                         null
                     }
-                }.onFailure { error -> Timber.w(error, "故障查询获取失败") }
+                }.onFailure { error -> log.warn("故障查询获取失败", error) }
                 .getOrNull()
 
         private companion object {

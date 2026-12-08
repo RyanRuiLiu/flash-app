@@ -4,6 +4,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.ryanliu.flash.core.logging.OperationTrace
 import java.io.IOException
 import java.util.Collections
 import kotlin.coroutines.cancellation.CancellationException
@@ -12,7 +13,9 @@ import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import timber.log.Timber
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("PenguinLifeWaterDetailCache")
 
 /** 饮水订单详情缓存：内存 LRU + 磁盘持久化（跨进程）。 */
 class PenguinLifeWaterDetailCache(
@@ -38,11 +41,26 @@ class PenguinLifeWaterDetailCache(
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: IOException) {
-                    Timber.w(error, "饮水详情缓存读取失败，按空缓存继续")
+                    OperationTrace.event(
+                        logger = log,
+                        action = "storage-read",
+                        category = "database",
+                        outcome = "failure",
+                        message = "water detail cache read failed, using empty cache",
+                        error,
+                    )
                     null
                 }
             raw?.let { persisted -> restore(persisted) }
             loaded = true
+            OperationTrace.event(
+                logger = log,
+                action = "storage-read",
+                category = "database",
+                outcome = "success",
+                message = "water detail cache loaded entries={}",
+                cache.size,
+            )
         }
     }
 
@@ -55,9 +73,26 @@ class PenguinLifeWaterDetailCache(
                 runCatching {
                     val detail = Json.parseToJsonElement(json) as? JsonObject ?: return@runCatching
                     synchronized(cache) { cache[orderId] = detail }
-                }.onFailure { error -> Timber.w(error, "饮水详情缓存单条恢复失败，忽略") }
+                }.onFailure { error ->
+                    OperationTrace.subEvent(
+                        log,
+                        "storage-corrupt",
+                        "failure",
+                        "water detail cache entry corrupt orderId={}: {}",
+                        orderId,
+                        error.message,
+                    )
+                }
             }
-        }.onFailure { error -> Timber.w(error, "饮水详情缓存恢复失败，忽略") }
+        }.onFailure { error ->
+            OperationTrace.subEvent(
+                log,
+                "storage-corrupt",
+                "failure",
+                "water detail cache restore failed: {}",
+                error.message,
+            )
+        }
     }
 
     fun get(orderId: String): JsonObject? = cache[orderId]
@@ -77,10 +112,23 @@ class PenguinLifeWaterDetailCache(
                         snapshot.mapValues { it.value.toString() },
                     )
             }
+            OperationTrace.subEvent(
+                log,
+                "storage-write",
+                "success",
+                "water detail cache stored orderId={}",
+                orderId,
+            )
         } catch (error: CancellationException) {
             throw error
         } catch (error: IOException) {
-            Timber.w(error, "饮水详情缓存落盘失败")
+            OperationTrace.subEvent(
+                log,
+                "storage-write",
+                "failure",
+                "water detail cache store failed: {}",
+                error.message,
+            )
         }
     }
 
@@ -89,10 +137,17 @@ class PenguinLifeWaterDetailCache(
         cache.clear()
         try {
             dataStore.edit { preferences -> preferences.remove(cacheKey) }
+            OperationTrace.subEvent(log, "storage-delete", "success", "water detail cache cleared")
         } catch (error: CancellationException) {
             throw error
         } catch (error: IOException) {
-            Timber.w(error, "饮水详情缓存清盘失败")
+            OperationTrace.subEvent(
+                log,
+                "storage-delete",
+                "failure",
+                "water detail cache clear failed: {}",
+                error.message,
+            )
         }
     }
 

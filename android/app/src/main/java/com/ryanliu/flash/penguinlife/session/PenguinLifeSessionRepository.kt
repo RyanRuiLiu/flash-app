@@ -12,7 +12,9 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import timber.log.Timber
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("PenguinLifeSessionRepository")
 
 /**
  * 会话业务规则：登录（短信验证码）、登出、token 导入。
@@ -116,10 +118,10 @@ class PenguinLifeSessionRepository(
         } catch (error: CancellationException) {
             throw error
         } catch (error: IOException) {
-            Timber.w(error, "退出登录清理本地会话落盘失败，仅清内存会话")
+            log.warn("退出登录清理本地会话落盘失败，仅清内存会话", error)
             sessionHolder.set(PenguinLifeSession())
         } catch (error: GeneralSecurityException) {
-            Timber.w(error, "退出登录清理本地会话落盘失败，仅清内存会话")
+            log.warn("退出登录清理本地会话落盘失败，仅清内存会话", error)
             sessionHolder.set(PenguinLifeSession())
         }
     }

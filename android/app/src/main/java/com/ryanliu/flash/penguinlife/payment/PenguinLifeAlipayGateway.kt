@@ -2,12 +2,15 @@ package com.ryanliu.flash.penguinlife.payment
 
 import android.app.Activity
 import com.alipay.sdk.app.PayTask
+import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.penguinlife.data.NETWORK_FAILURE_MESSAGE
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import timber.log.Timber
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("PenguinLifeAlipayGateway")
 
 /** 支付宝 SDK 网关；`payV2` 必须在 IO 线程调用。 */
 @Singleton
@@ -28,15 +31,52 @@ internal class PenguinLifeAlipayGateway
                 if (orderInfo.isBlank()) {
                     return@withContext PenguinLifeWasherPaymentResult.Failed("支付参数为空")
                 }
+                OperationTrace.subEvent(log, "alipay-pay", null, "alipay payment started")
                 val result =
                     runCatching { PayTask(target).payV2(orderInfo, true) }
                         .getOrElse { error ->
-                            Timber.w(error, "支付宝 SDK 调用失败")
+                            OperationTrace.subEvent(
+                                log,
+                                "alipay-pay",
+                                "failure",
+                                "alipay sdk failed: {}",
+                                error.message,
+                            )
                             return@withContext PenguinLifeWasherPaymentResult.Failed(
                                 NETWORK_FAILURE_MESSAGE,
                             )
                         }
-                parseAlipayMapResult(result)
+                val paymentResult = parseAlipayMapResult(result)
+                when (paymentResult) {
+                    PenguinLifeWasherPaymentResult.Success -> {
+                        OperationTrace.subEvent(
+                            log,
+                            "alipay-pay",
+                            "success",
+                            "alipay payment succeeded",
+                        )
+                    }
+
+                    PenguinLifeWasherPaymentResult.Cancelled -> {
+                        OperationTrace.subEvent(
+                            log,
+                            "alipay-pay",
+                            "unknown",
+                            "alipay payment cancelled",
+                        )
+                    }
+
+                    is PenguinLifeWasherPaymentResult.Failed -> {
+                        OperationTrace.subEvent(
+                            log,
+                            "alipay-pay",
+                            "failure",
+                            "alipay payment failed: {}",
+                            paymentResult.message,
+                        )
+                    }
+                }
+                paymentResult
             }
     }
 

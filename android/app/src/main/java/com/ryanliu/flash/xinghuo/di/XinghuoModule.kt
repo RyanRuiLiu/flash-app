@@ -5,7 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStoreFile
-import com.ryanliu.flash.BuildConfig
+import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.core.security.FlashKeystoreSecretCipher
 import com.ryanliu.flash.core.security.FlashSecretCipher
 import com.ryanliu.flash.core.washerpay.WasherPayTokenProvider
@@ -39,8 +39,11 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
+import org.slf4j.LoggerFactory
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
-import timber.log.Timber
+
+private val log = LoggerFactory.getLogger("XinghuoModule")
+private val httpLog = LoggerFactory.getLogger("XinghuoHttp")
 
 /** 星火助手进程级协程作用域限定符。 */
 @Qualifier
@@ -75,7 +78,14 @@ internal object XinghuoModule {
             SupervisorJob() +
                 Dispatchers.Default +
                 CoroutineExceptionHandler { _, error ->
-                    Timber.e(error, "星火助手应用级协程未捕获异常")
+                    OperationTrace.event(
+                        logger = log,
+                        action = "app-coroutine-error",
+                        category = "process",
+                        outcome = "failure",
+                        message = "星火助手应用级协程未捕获异常",
+                        error,
+                    )
                 },
         )
 
@@ -116,10 +126,24 @@ internal object XinghuoModule {
             } catch (error: CancellationException) {
                 throw error
             } catch (error: IllegalStateException) {
-                Timber.e(error, "星火助手登录信息数据流终止，后续请求按内存会话发出")
+                OperationTrace.event(
+                    logger = log,
+                    action = "storage-read",
+                    category = "database",
+                    outcome = "failure",
+                    message = "xinghuo login info data flow terminated, using in-memory session",
+                    error,
+                )
                 sessionHolder.markHydrated()
             } catch (error: IOException) {
-                Timber.e(error, "星火助手登录信息数据流终止，后续请求按内存会话发出")
+                OperationTrace.event(
+                    logger = log,
+                    action = "storage-read",
+                    category = "database",
+                    outcome = "failure",
+                    message = "xinghuo login info data flow terminated, using in-memory session",
+                    error,
+                )
                 sessionHolder.markHydrated()
             }
         }
@@ -139,13 +163,11 @@ internal object XinghuoModule {
                 .callTimeout(COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
                 .retryOnConnectionFailure(false)
                 .addInterceptor(XinghuoAuthInterceptor(sessionHolder))
-        if (BuildConfig.DEBUG) {
-            val logging =
-                HttpLoggingInterceptor().apply {
-                    level = HttpLoggingInterceptor.Level.BODY
-                }
-            builder.addInterceptor(logging)
-        }
+        builder.addInterceptor(
+            HttpLoggingInterceptor { message -> httpLog.info(message) }.apply {
+                level = HttpLoggingInterceptor.Level.BASIC
+            },
+        )
         return builder.build()
     }
 

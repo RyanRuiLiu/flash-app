@@ -25,7 +25,9 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import timber.log.Timber
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("ShowerRepositoryImpl")
 
 /** 浴室状态仓库实现：本地凭据 + 实时状态存储 + 远端命令与会话控制。 */
 @Singleton
@@ -169,7 +171,7 @@ class ShowerRepositoryImpl
                 }
             } catch (error: TimeoutCancellationException) {
                 // 引导超时统一映射；文案仍走 showerFailureMessage 的「网络异常，请稍后重试」回落。
-                Timber.w(error, "浴室引导等待超时")
+                log.warn("浴室引导等待超时", error)
                 Result.failure(TimeoutException())
             }
 

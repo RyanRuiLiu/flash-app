@@ -2,6 +2,7 @@ package com.ryanliu.flash.penguinlife
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.core.network.NetworkWatcher
 import com.ryanliu.flash.penguinlife.data.PenguinLifeBalanceRepository
 import com.ryanliu.flash.penguinlife.data.PenguinLifeBalanceSnapshot
@@ -13,7 +14,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import timber.log.Timber
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("PenguinLifeBalanceCardViewModel")
 
 /** 账户余额卡片界面状态。 */
 data class PenguinLifeBalanceCardUiState(
@@ -79,22 +82,26 @@ class PenguinLifeBalanceCardViewModel
             }
             refreshJob =
                 viewModelScope.launch {
-                    _uiState.value = _uiState.value.copy(isLoading = true, refreshFailed = false)
-                    balanceRepository
-                        .fetchBalance()
-                        .fold(
-                            onSuccess = { balance ->
-                                _uiState.value = _uiState.value.copy(balance = balance)
-                            },
-                            onFailure = { error ->
-                                Timber.w(error, "余额刷新失败")
-                                // 失败清旧余额：卡片以「—」呈现，不保留过期数据。
-                                _uiState.value =
-                                    _uiState.value.copy(balance = null, refreshFailed = true)
-                            },
-                        )
-                    _uiState.value =
-                        _uiState.value.copy(isLoading = false, hasCompletedRefresh = true)
+                    OperationTrace.run(log, "balance-refresh") {
+                        _uiState.value =
+                            _uiState.value.copy(isLoading = true, refreshFailed = false)
+                        balanceRepository
+                            .fetchBalance()
+                            .fold(
+                                onSuccess = { balance ->
+                                    _uiState.value = _uiState.value.copy(balance = balance)
+                                    success("balance refreshed")
+                                },
+                                onFailure = { error ->
+                                    // 失败清旧余额：卡片以「—」呈现，不保留过期数据。
+                                    _uiState.value =
+                                        _uiState.value.copy(balance = null, refreshFailed = true)
+                                    failure(error, "balance refresh failed")
+                                },
+                            )
+                        _uiState.value =
+                            _uiState.value.copy(isLoading = false, hasCompletedRefresh = true)
+                    }
                 }
         }
     }

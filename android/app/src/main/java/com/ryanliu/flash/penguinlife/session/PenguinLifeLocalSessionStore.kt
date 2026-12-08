@@ -4,13 +4,16 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.core.security.FlashSecretCipher
 import com.ryanliu.flash.penguinlife.core.PenguinLifeSession
 import com.ryanliu.flash.penguinlife.core.PenguinLifeSessionHolder
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import timber.log.Timber
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("PenguinLifeLocalSessionStore")
 
 /** 会话本地存储的键。 */
 private val TOKEN_KEY = stringPreferencesKey("token")
@@ -34,6 +37,7 @@ class PenguinLifeLocalSessionStore(
     private val secretCipher: FlashSecretCipher,
 ) {
     private val sessionStateFlow = MutableStateFlow(sessionHolder.session)
+    private var hydrationLogged = false
 
     /** 当前会话的响应式流：登录态变化实时发布。 */
     val session: StateFlow<PenguinLifeSession> = sessionStateFlow.asStateFlow()
@@ -44,7 +48,12 @@ class PenguinLifeLocalSessionStore(
     suspend fun syncHolder(stored: Preferences) {
         when (val decoded = stored.decodeSession()) {
             is SessionDecode.Corrupt -> {
-                Timber.w("会话密文损坏，清空本地会话")
+                OperationTrace.subEvent(
+                    log,
+                    "storage-corrupt",
+                    "failure",
+                    "session cipher corrupt, clearing local session",
+                )
                 clearSession()
             }
 
@@ -53,6 +62,17 @@ class PenguinLifeLocalSessionStore(
             }
         }
         sessionHolder.markHydrated()
+        if (!hydrationLogged) {
+            hydrationLogged = true
+            OperationTrace.event(
+                logger = log,
+                action = "storage-read",
+                category = "database",
+                outcome = "success",
+                message = "session hydrated loggedIn={}",
+                sessionHolder.session.isLoggedIn,
+            )
+        }
     }
 
     suspend fun saveSession(session: PenguinLifeSession) {
@@ -61,10 +81,14 @@ class PenguinLifeLocalSessionStore(
             preferences[PHONE_KEY] = encryptField(session.phone)
         }
         publishSession(session)
+        if (session.token.isNotBlank()) {
+            OperationTrace.subEvent(log, "storage-write", "success", "session stored")
+        }
     }
 
     suspend fun clearSession() {
         saveSession(PenguinLifeSession())
+        OperationTrace.subEvent(log, "storage-delete", "success", "session cleared")
     }
 
     private fun publishSession(session: PenguinLifeSession) {

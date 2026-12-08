@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStoreFile
+import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.core.security.FlashKeystoreSecretCipher
 import com.ryanliu.flash.core.security.FlashSecretCipher
 import com.ryanliu.flash.shower.data.ShowerCredentialsHolder
@@ -34,7 +35,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
-import timber.log.Timber
+import okhttp3.logging.HttpLoggingInterceptor
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("ShowerModule")
+private val httpLog = LoggerFactory.getLogger("ShowerHttp")
 
 /** 浴室模块进程级协程作用域限定符。 */
 @Qualifier
@@ -79,7 +84,14 @@ internal object ShowerModule {
             SupervisorJob() +
                 Dispatchers.Default +
                 CoroutineExceptionHandler { _, error ->
-                    Timber.e(error, "浴室应用级协程未捕获异常")
+                    OperationTrace.event(
+                        logger = log,
+                        action = "app-coroutine-error",
+                        category = "process",
+                        outcome = "failure",
+                        message = "浴室应用级协程未捕获异常",
+                        error,
+                    )
                 },
         )
 
@@ -120,10 +132,28 @@ internal object ShowerModule {
             } catch (error: CancellationException) {
                 throw error
             } catch (error: IllegalStateException) {
-                Timber.e(error, "浴室凭据数据流终止，后续请求按内存凭据发出")
+                OperationTrace.event(
+                    logger = log,
+                    action = "storage-read",
+                    category = "database",
+                    outcome = "failure",
+                    message =
+                        "shower credentials data flow terminated, " +
+                            "using in-memory credentials",
+                    error,
+                )
                 credentialsHolder.markHydrated()
             } catch (error: IOException) {
-                Timber.e(error, "浴室凭据数据流终止，后续请求按内存凭据发出")
+                OperationTrace.event(
+                    logger = log,
+                    action = "storage-read",
+                    category = "database",
+                    outcome = "failure",
+                    message =
+                        "shower credentials data flow terminated, " +
+                            "using in-memory credentials",
+                    error,
+                )
                 credentialsHolder.markHydrated()
             }
         }
@@ -163,7 +193,11 @@ internal object ShowerModule {
             .writeTimeout(ShowerApiConfig.COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .callTimeout(ShowerApiConfig.COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .addInterceptor(ShowerAuthInterceptor(credentialsHolder))
-            .build()
+            .addInterceptor(
+                HttpLoggingInterceptor { message -> httpLog.info(message) }.apply {
+                    level = HttpLoggingInterceptor.Level.BASIC
+                },
+            ).build()
 
     @Provides
     @Singleton

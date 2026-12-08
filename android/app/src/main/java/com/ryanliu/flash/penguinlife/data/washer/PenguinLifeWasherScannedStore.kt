@@ -4,6 +4,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.core.security.FlashSecretCipher
 import java.io.IOException
 import javax.inject.Inject
@@ -15,7 +16,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
-import timber.log.Timber
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("PenguinLifeWasherScannedStore")
 
 /**
  * 扫码添加的洗衣机登记：支付成功后常驻主页卡（重启保留），订单终结即剔除。
@@ -46,7 +49,14 @@ class PenguinLifeWasherScannedStore
                 .map { stored -> decode(stored) }
                 .catch { error ->
                     if (error is IllegalStateException || error is IOException) {
-                        Timber.e(error, "扫码洗衣机登记数据流终止，按空表继续")
+                        OperationTrace.event(
+                            logger = log,
+                            action = "storage-read",
+                            category = "database",
+                            outcome = "failure",
+                            message = "scanned washer data flow terminated, using empty list",
+                            error,
+                        )
                         emit(emptyList())
                     } else {
                         throw error
@@ -70,12 +80,31 @@ class PenguinLifeWasherScannedStore
                         }
                     stored[KEY] = encode(next)
                 }
+                OperationTrace.subEvent(
+                    log,
+                    "storage-write",
+                    "success",
+                    "scanned washer registered goodsId={}",
+                    entry.goodsId,
+                )
             } catch (error: CancellationException) {
                 throw error
             } catch (error: IOException) {
-                Timber.w(error, "扫码洗衣机登记落盘失败，跳过")
+                OperationTrace.subEvent(
+                    log,
+                    "storage-write",
+                    "failure",
+                    "scanned washer register failed: {}",
+                    error.message,
+                )
             } catch (error: IllegalStateException) {
-                Timber.w(error, "扫码洗衣机登记落盘失败，跳过")
+                OperationTrace.subEvent(
+                    log,
+                    "storage-write",
+                    "failure",
+                    "scanned washer register failed: {}",
+                    error.message,
+                )
             }
         }
 
@@ -86,12 +115,31 @@ class PenguinLifeWasherScannedStore
                     stored[KEY] =
                         encode(decode(stored).filterNot { item -> item.goodsId == goodsId })
                 }
+                OperationTrace.subEvent(
+                    log,
+                    "storage-delete",
+                    "success",
+                    "scanned washer removed goodsId={}",
+                    goodsId,
+                )
             } catch (error: CancellationException) {
                 throw error
             } catch (error: IOException) {
-                Timber.w(error, "扫码洗衣机登记移除落盘失败，下次刷新重剔")
+                OperationTrace.subEvent(
+                    log,
+                    "storage-delete",
+                    "failure",
+                    "scanned washer remove failed: {}",
+                    error.message,
+                )
             } catch (error: IllegalStateException) {
-                Timber.w(error, "扫码洗衣机登记移除落盘失败，下次刷新重剔")
+                OperationTrace.subEvent(
+                    log,
+                    "storage-delete",
+                    "failure",
+                    "scanned washer remove failed: {}",
+                    error.message,
+                )
             }
         }
 
@@ -105,7 +153,13 @@ class PenguinLifeWasherScannedStore
                             secretCipher.decrypt(raw),
                         )
                     }.onFailure { error ->
-                        Timber.w(error, "扫码洗衣机登记密文损坏，按空表处理")
+                        OperationTrace.subEvent(
+                            log,
+                            "storage-corrupt",
+                            "failure",
+                            "scanned washer cipher corrupt, using empty list: {}",
+                            error.message,
+                        )
                     }.getOrDefault(emptyList())
                 }
                 ?: emptyList()

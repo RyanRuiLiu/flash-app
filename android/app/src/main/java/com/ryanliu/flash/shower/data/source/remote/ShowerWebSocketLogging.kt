@@ -1,10 +1,11 @@
 package com.ryanliu.flash.shower.data.source.remote
 
-import timber.log.Timber
+import org.slf4j.LoggerFactory
 
-/** WSS 帧日志：包一层 WebSocketListener / WebSocket，帧正文完整输出；输出经 Timber，仅装树的 debug 构建可见。 */
+/** WSS 帧日志：包一层 WebSocketListener / WebSocket，帧正文按 DEBUG 输出；默认级别下不落盘。 */
 internal object ShowerWebSocketLogging {
     const val LOG_TAG: String = "OkHttp-WSS"
+    private val log = LoggerFactory.getLogger(LOG_TAG)
 
     fun wrapListener(
         delegate: okhttp3.WebSocketListener,
@@ -17,7 +18,7 @@ internal object ShowerWebSocketLogging {
     ): okhttp3.WebSocket = LoggingWebSocket(socket, logger)
 
     private val defaultLogger: (String) -> Unit = { message ->
-        Timber.tag(LOG_TAG).d(message)
+        log.debug(message)
     }
 }
 

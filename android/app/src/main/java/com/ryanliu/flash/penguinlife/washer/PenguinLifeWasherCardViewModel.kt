@@ -2,6 +2,7 @@ package com.ryanliu.flash.penguinlife.washer
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.core.network.NetworkWatcher
 import com.ryanliu.flash.penguinlife.data.PenguinLifeDeviceRepository
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWasherStatusEntry
@@ -35,7 +36,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import timber.log.Timber
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("PenguinLifeWasherCardViewModel")
 
 /** 首页洗衣机卡 UI 状态（metric 行数据源）。 */
 internal data class PenguinLifeWasherCardUiState(
@@ -139,29 +142,32 @@ internal class PenguinLifeWasherCardViewModel
             }
             refreshJob =
                 viewModelScope.launch {
-                    val scanned = scannedStore.entries.first()
-                    val goodsIds =
-                        (
-                            presetDevices.map { preset -> preset.goodsId } +
-                                scanned.map { entry -> entry.goodsId }
-                        ).toSet()
-                    coroutineScope {
-                        val orders =
-                            async {
-                                if (sessionStore.session.value.isLoggedIn) {
-                                    refreshRunningOrders(goodsIds)
-                                } else {
-                                    runningOrders.value = emptyMap()
-                                    false
+                    OperationTrace.run(log, "washer-card-refresh") {
+                        val scanned = scannedStore.entries.first()
+                        val goodsIds =
+                            (
+                                presetDevices.map { preset -> preset.goodsId } +
+                                    scanned.map { entry -> entry.goodsId }
+                            ).toSet()
+                        coroutineScope {
+                            val orders =
+                                async {
+                                    if (sessionStore.session.value.isLoggedIn) {
+                                        refreshRunningOrders(goodsIds)
+                                    } else {
+                                        runningOrders.value = emptyMap()
+                                        false
+                                    }
                                 }
+                            val entries = async { refreshDeviceEntries(goodsIds) }
+                            // 订单清单成功（本人会话有效）才做扫码登记剔除，防会话失效误删。
+                            val listSucceeded = orders.await()
+                            entries.await()
+                            if (listSucceeded) {
+                                pruneScannedDevices(scanned)
                             }
-                        val entries = async { refreshDeviceEntries(goodsIds) }
-                        // 订单清单成功（本人会话有效）才做扫码登记剔除，防会话失效误删。
-                        val listSucceeded = orders.await()
-                        entries.await()
-                        if (listSucceeded) {
-                            pruneScannedDevices(scanned)
                         }
+                        success("washer card refreshed")
                     }
                 }
         }
@@ -177,7 +183,7 @@ internal class PenguinLifeWasherCardViewModel
                                     deviceRepository
                                         .fetchWasherDevice(goodsId)
                                         .onFailure { error ->
-                                            Timber.w(error, "设备短状态获取失败")
+                                            log.warn("设备短状态获取失败", error)
                                         }.getOrNull()
                                         ?.toWasherStatusEntry()
                             }
@@ -196,7 +202,7 @@ internal class PenguinLifeWasherCardViewModel
                 )
             val own =
                 if (result.isFailure) {
-                    Timber.w(result.exceptionOrNull(), "运行订单刷新失败，运行单已清空")
+                    log.warn("运行订单刷新失败，运行单已清空", result.exceptionOrNull())
                     emptyMap()
                 } else {
                     coroutineScope {
@@ -245,7 +251,7 @@ internal class PenguinLifeWasherCardViewModel
                             if (error.penguinLifeBusinessMessageOrNull() != null) {
                                 removeIfUnchanged(entry)
                             } else {
-                                Timber.w(error, "扫码洗衣机订单查询失败，保留登记待重试")
+                                log.warn("扫码洗衣机订单查询失败，保留登记待重试", error)
                             }
                         },
                     )
@@ -301,9 +307,9 @@ internal class PenguinLifeWasherCardViewModel
                                         val transport =
                                             error.penguinLifeBusinessMessageOrNull() == null
                                         if (transport) {
-                                            Timber.w(error, "登记订单状态查询失败，保留登记待重试")
+                                            log.warn("登记订单状态查询失败，保留登记待重试", error)
                                         } else {
-                                            Timber.w(error, "登记订单判定失效，移除登记")
+                                            log.warn("登记订单判定失效，移除登记", error)
                                             runningOrderStore.remove(entry.orderId)
                                         }
                                         null

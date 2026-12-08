@@ -3,6 +3,7 @@ package com.ryanliu.flash.shower.data.source.local
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.core.security.FlashSecretCipher
 import com.ryanliu.flash.shower.data.ShowerCredentialPair
 import com.ryanliu.flash.shower.data.ShowerCredentials
@@ -12,7 +13,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
-import timber.log.Timber
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("ShowerLocalDataSource")
 
 /**
  * 浴室状态本地数据源：凭据的 DataStore SSOT。
@@ -26,6 +29,7 @@ class ShowerLocalDataSource(
     private val secretCipher: FlashSecretCipher,
 ) {
     private val credentialsState = MutableStateFlow(credentialsHolder.credentials)
+    private var hydrationLogged = false
 
     /** 当前凭据；构造后经 syncHolder / saveCredentials 立即持有当前值。 */
     val credentials: StateFlow<ShowerCredentials> = credentialsState.asStateFlow()
@@ -33,7 +37,12 @@ class ShowerLocalDataSource(
     suspend fun syncHolder(stored: Preferences) {
         when (val decoded = stored.decodeCredentials()) {
             is CredentialsDecode.Corrupt -> {
-                Timber.w("浴室凭据密文损坏，清空本地凭据")
+                OperationTrace.subEvent(
+                    log,
+                    "storage-corrupt",
+                    "failure",
+                    "shower credentials corrupt, clearing local credentials",
+                )
                 clearCredentials()
             }
 
@@ -42,6 +51,17 @@ class ShowerLocalDataSource(
             }
         }
         credentialsHolder.markHydrated()
+        if (!hydrationLogged) {
+            hydrationLogged = true
+            OperationTrace.event(
+                logger = log,
+                action = "storage-read",
+                category = "database",
+                outcome = "success",
+                message = "shower credentials hydrated configured={}",
+                credentialsHolder.credentials.isConfigured,
+            )
+        }
     }
 
     suspend fun saveCredentials(credentials: ShowerCredentials) {
@@ -51,6 +71,20 @@ class ShowerLocalDataSource(
                 encryptField(PAIRS_JSON.encodeToString(PAIRS_SERIALIZER, credentials.pairs))
         }
         publishCredentials(credentials)
+        val action =
+            if (credentials.apikey.isBlank() && credentials.pairs.isEmpty()) {
+                "storage-delete"
+            } else {
+                "storage-write"
+            }
+        OperationTrace.subEvent(
+            log,
+            action,
+            "success",
+            "shower credentials stored apikeyConfigured={} pairs={}",
+            credentials.apikey.isNotBlank(),
+            credentials.pairs.size,
+        )
     }
 
     suspend fun clearCredentials() {

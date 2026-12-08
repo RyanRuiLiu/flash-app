@@ -8,7 +8,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import timber.log.Timber
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("PenguinLifeWasherOrderJson")
 
 /** 洗衣机 `trade/preview/v4` 与 `trade/create` 的 `items` JSON。 */
 internal fun buildWasherItemsJson(session: PenguinLifeWasherSession): String {
@@ -113,7 +115,7 @@ private fun parseWasherPromotionOptions(promotionsJson: String?): List<WasherPro
                     .orEmpty()
             }
     }.onFailure { error ->
-        Timber.w(error, "促销选项解析失败，按空选项处理")
+        log.warn("促销选项解析失败，按空选项处理", error)
     }.getOrDefault(emptyList())
 
 private fun washerForbiddenEntry(orgId: String?): JsonObject? =

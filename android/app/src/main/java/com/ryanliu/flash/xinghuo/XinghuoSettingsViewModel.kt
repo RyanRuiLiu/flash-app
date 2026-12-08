@@ -2,6 +2,7 @@ package com.ryanliu.flash.xinghuo
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.xinghuo.core.XinghuoSession
 import com.ryanliu.flash.xinghuo.data.XinghuoRepository
 import com.ryanliu.flash.xinghuo.data.xinghuoUserMessage
@@ -19,7 +20,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import timber.log.Timber
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("XinghuoSettingsViewModel")
 
 /** 设置页星火助手分区的界面状态。 */
 data class XinghuoSettingsUiState(
@@ -73,13 +76,16 @@ class XinghuoSettingsViewModel
         /** 切换启用开关（持久化）。 */
         fun onEnabledChange(enabled: Boolean) {
             viewModelScope.launch {
-                try {
-                    repository.setEnabled(enabled)
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: IOException) {
-                    Timber.w(error, "星火助手开关保存失败")
-                    showMessage(ENABLE_SAVE_FAILED_MESSAGE)
+                OperationTrace.run(log, "xinghuo-toggle") {
+                    try {
+                        repository.setEnabled(enabled)
+                        success("xinghuo enabled set to {}", enabled)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: IOException) {
+                        showMessage(ENABLE_SAVE_FAILED_MESSAGE)
+                        failure(error, "xinghuo enable save failed")
+                    }
                 }
             }
         }
@@ -101,34 +107,39 @@ class XinghuoSettingsViewModel
                 return
             }
             viewModelScope.launch {
-                draft.update { current -> current.copy(isLoggingIn = true) }
-                repository
-                    .login(form.accountInput, form.passwordInput)
-                    .fold(
-                        onSuccess = { },
-                        onFailure = { error ->
-                            Timber.w(error, "星火助手登录失败")
-                            showMessage(error.xinghuoUserMessage())
-                        },
-                    )
-                draft.update { current -> current.copy(isLoggingIn = false) }
+                OperationTrace.run(log, "xinghuo-login") {
+                    draft.update { current -> current.copy(isLoggingIn = true) }
+                    repository
+                        .login(form.accountInput, form.passwordInput)
+                        .fold(
+                            onSuccess = { success("xinghuo login completed") },
+                            onFailure = { error ->
+                                showMessage(error.xinghuoUserMessage())
+                                failure(error, "xinghuo login failed")
+                            },
+                        )
+                    draft.update { current -> current.copy(isLoggingIn = false) }
+                }
             }
         }
 
         /** 退出登录：清除本地登录信息，登录表单清空。 */
         fun logout() {
             viewModelScope.launch {
-                try {
-                    repository.logout()
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: IOException) {
-                    Timber.w(error, "星火助手退出登录失败")
-                    showMessage(LOGOUT_FAILED_MESSAGE)
-                    return@launch
+                OperationTrace.run(log, "xinghuo-logout") {
+                    try {
+                        repository.logout()
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: IOException) {
+                        showMessage(LOGOUT_FAILED_MESSAGE)
+                        failure(error, "xinghuo logout failed")
+                        return@run
+                    }
+                    showMessage(LOGOUT_MESSAGE)
+                    draft.value = XinghuoDraft()
+                    success("xinghuo logout completed")
                 }
-                showMessage(LOGOUT_MESSAGE)
-                draft.value = XinghuoDraft()
             }
         }
 

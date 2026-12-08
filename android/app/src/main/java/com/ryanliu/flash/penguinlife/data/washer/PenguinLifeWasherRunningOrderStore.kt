@@ -4,6 +4,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.core.security.FlashSecretCipher
 import java.io.IOException
 import javax.inject.Inject
@@ -16,7 +17,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
-import timber.log.Timber
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("PenguinLifeWasherRunningOrderStore")
 
 /** 建单成功的洗衣机运行订单：星火单带池会话 token，非星火单为 null（使用本人会话）。 */
 @Serializable
@@ -46,7 +49,14 @@ class PenguinLifeWasherRunningOrderStore
                 .map { stored -> decode(stored) }
                 .catch { error ->
                     if (error is IllegalStateException || error is IOException) {
-                        Timber.e(error, "运行订单登记数据流终止，按空表继续")
+                        OperationTrace.event(
+                            logger = log,
+                            action = "storage-read",
+                            category = "database",
+                            outcome = "failure",
+                            message = "running order data flow terminated, using empty list",
+                            error,
+                        )
                         emit(emptyList())
                     } else {
                         throw error
@@ -60,12 +70,31 @@ class PenguinLifeWasherRunningOrderStore
                     val current = decode(stored).filterNot { item -> item.orderId == entry.orderId }
                     stored[KEY] = encode(current + entry)
                 }
+                OperationTrace.subEvent(
+                    log,
+                    "storage-write",
+                    "success",
+                    "running order registered orderId={}",
+                    entry.orderId,
+                )
             } catch (error: CancellationException) {
                 throw error
             } catch (error: IOException) {
-                Timber.w(error, "运行订单登记落盘失败，跳过")
+                OperationTrace.subEvent(
+                    log,
+                    "storage-write",
+                    "failure",
+                    "running order register failed: {}",
+                    error.message,
+                )
             } catch (error: IllegalStateException) {
-                Timber.w(error, "运行订单登记落盘失败，跳过")
+                OperationTrace.subEvent(
+                    log,
+                    "storage-write",
+                    "failure",
+                    "running order register failed: {}",
+                    error.message,
+                )
             }
         }
 
@@ -76,12 +105,31 @@ class PenguinLifeWasherRunningOrderStore
                     stored[KEY] =
                         encode(decode(stored).filterNot { item -> item.orderId == orderId })
                 }
+                OperationTrace.subEvent(
+                    log,
+                    "storage-delete",
+                    "success",
+                    "running order removed orderId={}",
+                    orderId,
+                )
             } catch (error: CancellationException) {
                 throw error
             } catch (error: IOException) {
-                Timber.w(error, "运行订单登记移除落盘失败，下次刷新重剔")
+                OperationTrace.subEvent(
+                    log,
+                    "storage-delete",
+                    "failure",
+                    "running order remove failed: {}",
+                    error.message,
+                )
             } catch (error: IllegalStateException) {
-                Timber.w(error, "运行订单登记移除落盘失败，下次刷新重剔")
+                OperationTrace.subEvent(
+                    log,
+                    "storage-delete",
+                    "failure",
+                    "running order remove failed: {}",
+                    error.message,
+                )
             }
         }
 
@@ -95,7 +143,13 @@ class PenguinLifeWasherRunningOrderStore
                             secretCipher.decrypt(raw),
                         )
                     }.onFailure { error ->
-                        Timber.w(error, "运行订单登记密文损坏，按空表处理")
+                        OperationTrace.subEvent(
+                            log,
+                            "storage-corrupt",
+                            "failure",
+                            "running order cipher corrupt, using empty list: {}",
+                            error.message,
+                        )
                     }.getOrDefault(emptyList())
                 }
                 ?: emptyList()

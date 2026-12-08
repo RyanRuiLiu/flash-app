@@ -2,6 +2,7 @@ package com.ryanliu.flash.shower.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.shower.data.ShowerCredentialPair
 import com.ryanliu.flash.shower.data.ShowerCredentials
 import com.ryanliu.flash.shower.data.ShowerRepository
@@ -19,7 +20,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import timber.log.Timber
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("ShowerSettingsViewModel")
 
 /** 单行账号输入：学号 + 密码。 */
 data class ShowerPairInput(
@@ -177,18 +180,21 @@ class ShowerSettingsViewModel
                 return
             }
             viewModelScope.launch {
-                try {
-                    repository.saveCredentials(
-                        ShowerCredentials(
-                            apikey = apikey,
-                            pairs = repository.credentials.value.pairs,
-                        ),
-                    )
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: IOException) {
-                    Timber.w(error, "浴室 API Key 保存失败")
-                    showMessage(SAVE_FAILED_MESSAGE)
+                OperationTrace.run(log, "shower-settings-login") {
+                    try {
+                        repository.saveCredentials(
+                            ShowerCredentials(
+                                apikey = apikey,
+                                pairs = repository.credentials.value.pairs,
+                            ),
+                        )
+                        success("shower api key saved")
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: IOException) {
+                        showMessage(SAVE_FAILED_MESSAGE)
+                        failure(error, "shower api key save failed")
+                    }
                 }
             }
         }
@@ -196,19 +202,22 @@ class ShowerSettingsViewModel
         /** 退出登录：仅清除已保存 API Key；输入框草稿与账密组保留。 */
         private fun logout() {
             viewModelScope.launch {
-                try {
-                    repository.saveCredentials(
-                        ShowerCredentials(
-                            apikey = "",
-                            pairs = repository.credentials.value.pairs,
-                        ),
-                    )
-                    showMessage(LOGOUT_MESSAGE)
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: IOException) {
-                    Timber.w(error, "浴室退出登录失败")
-                    showMessage(LOGOUT_FAILED_MESSAGE)
+                OperationTrace.run(log, "shower-settings-logout") {
+                    try {
+                        repository.saveCredentials(
+                            ShowerCredentials(
+                                apikey = "",
+                                pairs = repository.credentials.value.pairs,
+                            ),
+                        )
+                        showMessage(LOGOUT_MESSAGE)
+                        success("shower api key cleared")
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: IOException) {
+                        showMessage(LOGOUT_FAILED_MESSAGE)
+                        failure(error, "shower api key clear failed")
+                    }
                 }
             }
         }
@@ -220,22 +229,25 @@ class ShowerSettingsViewModel
                 return
             }
             viewModelScope.launch {
-                draft.update { current -> current.copy(isSaving = true) }
-                try {
-                    repository.saveCredentials(
-                        ShowerCredentials(
-                            apikey = repository.credentials.value.apikey,
-                            pairs = form.completedPairs(),
-                        ),
-                    )
-                    showMessage(SAVE_MESSAGE)
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: IOException) {
-                    Timber.w(error, "浴室凭据保存失败")
-                    showMessage(SAVE_FAILED_MESSAGE)
-                } finally {
-                    draft.update { current -> current.copy(isSaving = false) }
+                OperationTrace.run(log, "shower-settings-save") {
+                    draft.update { current -> current.copy(isSaving = true) }
+                    try {
+                        repository.saveCredentials(
+                            ShowerCredentials(
+                                apikey = repository.credentials.value.apikey,
+                                pairs = form.completedPairs(),
+                            ),
+                        )
+                        showMessage(SAVE_MESSAGE)
+                        success("shower credential pairs saved")
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: IOException) {
+                        showMessage(SAVE_FAILED_MESSAGE)
+                        failure(error, "shower credential pairs save failed")
+                    } finally {
+                        draft.update { current -> current.copy(isSaving = false) }
+                    }
                 }
             }
         }

@@ -2,6 +2,7 @@ package com.ryanliu.flash.shower.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.shower.data.ShowerHoldState
 import com.ryanliu.flash.shower.data.ShowerRepository
 import com.ryanliu.flash.shower.data.ShowerResumeOutcome
@@ -10,7 +11,9 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
-import timber.log.Timber
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("ShowerStatusCardViewModel")
 
 /** 浴室状态主页卡 ViewModel：暴露仓库/命令协调器，收敛刷新入口。 */
 @HiltViewModel
@@ -31,8 +34,13 @@ class ShowerStatusCardViewModel
                 refreshCoordinator.refresh()
             }
             viewModelScope.launch {
-                repository.refreshHoldStatus().onFailure { error ->
-                    Timber.w(error, "延长服务状态刷新失败")
+                OperationTrace.run(log, "shower-hold-refresh") {
+                    repository.refreshHoldStatus().fold(
+                        onSuccess = { success("shower hold status refreshed") },
+                        onFailure = { error ->
+                            failure(error, "shower hold status refresh failed")
+                        },
+                    )
                 }
             }
         }
@@ -42,30 +50,39 @@ class ShowerStatusCardViewModel
             if (!holdToggleInFlight.compareAndSet(false, true)) return
             viewModelScope.launch {
                 try {
-                    repository.refreshHoldStatus().fold(
-                        onSuccess = { state ->
-                            if (state == ShowerHoldState.NONE) {
-                                repository.setHold().fold(
-                                    onSuccess = { next ->
-                                        messageBus.post(enabledMessage(next))
-                                    },
-                                    onFailure = { error ->
-                                        messageBus.post(showerFailureMessage(error))
-                                    },
-                                )
-                            } else {
-                                repository.resumePower().fold(
-                                    onSuccess = { outcome ->
-                                        messageBus.post(resumedMessage(outcome))
-                                    },
-                                    onFailure = { error ->
-                                        messageBus.post(showerFailureMessage(error))
-                                    },
-                                )
-                            }
-                        },
-                        onFailure = { error -> messageBus.post(showerFailureMessage(error)) },
-                    )
+                    OperationTrace.run(log, "shower-hold-toggle") {
+                        repository.refreshHoldStatus().fold(
+                            onSuccess = { state ->
+                                if (state == ShowerHoldState.NONE) {
+                                    repository.setHold().fold(
+                                        onSuccess = { next ->
+                                            messageBus.post(enabledMessage(next))
+                                            success("shower hold enabled")
+                                        },
+                                        onFailure = { error ->
+                                            messageBus.post(showerFailureMessage(error))
+                                            failure(error, "shower hold enable failed")
+                                        },
+                                    )
+                                } else {
+                                    repository.resumePower().fold(
+                                        onSuccess = { outcome ->
+                                            messageBus.post(resumedMessage(outcome))
+                                            success("shower power plan resumed")
+                                        },
+                                        onFailure = { error ->
+                                            messageBus.post(showerFailureMessage(error))
+                                            failure(error, "shower power plan resume failed")
+                                        },
+                                    )
+                                }
+                            },
+                            onFailure = { error ->
+                                messageBus.post(showerFailureMessage(error))
+                                failure(error, "shower hold status refresh failed")
+                            },
+                        )
+                    }
                 } finally {
                     holdToggleInFlight.value = false
                 }

@@ -1,5 +1,6 @@
 package com.ryanliu.flash.penguinlife
 
+import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.penguinlife.data.PenguinLifeAdmissionBlockedException
 import com.ryanliu.flash.penguinlife.data.PenguinLifeDevice
 import com.ryanliu.flash.penguinlife.data.PenguinLifeDeviceRepository
@@ -32,7 +33,10 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import timber.log.Timber
+import kotlinx.coroutines.slf4j.MDCContext
+import kotlinx.coroutines.withContext
+import org.slf4j.LoggerFactory
+import org.slf4j.MDC
 
 /** 设备格相位。 */
 sealed interface PenguinLifeDevicePhase {
@@ -65,6 +69,7 @@ class PenguinLifeDispenseController
 
         /** 出水会话的 skuId（结算轮询用），准入成功即记录、结算完成移除。 */
         private val activeSkuIds = ConcurrentHashMap<String, String>()
+        private val log = LoggerFactory.getLogger(PenguinLifeDispenseController::class.java)
 
         /**
          * 扫一扫槽位：最近一次扫码放行的设备（内存态，杀进程即清；重扫同一台由准入
@@ -95,6 +100,26 @@ class PenguinLifeDispenseController
             phase: PenguinLifeDevicePhase,
         ) {
             _phases.update { it + (goodsId to phase) }
+            if (MDC.get("trace.id") != null) {
+                OperationTrace.subEvent(
+                    log,
+                    "water-phase",
+                    null,
+                    "phase changed goodsId={} phase={}",
+                    goodsId,
+                    phase,
+                )
+            } else {
+                OperationTrace.event(
+                    logger = log,
+                    action = "water-phase",
+                    category = "process",
+                    outcome = null,
+                    message = "phase changed goodsId={} phase={}",
+                    goodsId,
+                    phase,
+                )
+            }
         }
 
         private fun message(text: String) {
@@ -105,8 +130,27 @@ class PenguinLifeDispenseController
             goodsId: String,
             text: String,
         ) {
+            MDC.put("error.message", text)
+            logOutcome("failure", "water operation failed goodsId={} reason={}", goodsId, text)
+            MDC.remove("error.message")
             message(text)
             setPhase(goodsId, PenguinLifeDevicePhase.Idle)
+        }
+
+        /** 一次用户操作一条 trace；字段遵循 ECS，由统一操作边界生成。 */
+        private fun waterOperationContext(action: String): MDCContext =
+            OperationTrace.context(action = action)
+
+        private fun logOutcome(
+            outcome: String,
+            message: String,
+            vararg args: Any?,
+        ) {
+            if (outcome == "success") {
+                OperationTrace.outcome(log, outcome, message, *args)
+            } else {
+                OperationTrace.failure(log, null, message, *args)
+            }
         }
 
         /** 点击空闲设备格：准入 → 开阀 → 出水轮询。 */
@@ -118,9 +162,13 @@ class PenguinLifeDispenseController
                 return
             }
             setPhase(device.goodsId, PenguinLifeDevicePhase.Starting)
+            val operationContext = waterOperationContext(action = "water-open")
             val job =
                 scope.launch {
-                    runStart(device = device, usePointsDiscount = usePointsDiscount)
+                    withContext(operationContext) {
+                        log.info("water open start goodsId={}", device.goodsId)
+                        runStart(device = device, usePointsDiscount = usePointsDiscount)
+                    }
                 }
             jobs[device.goodsId] = job
             job.invokeOnCompletion { jobs.remove(device.goodsId, job) }
@@ -129,17 +177,21 @@ class PenguinLifeDispenseController
         /** 点击出水中设备格：结束用水 → 结算。 */
         fun stop(goodsId: String) {
             val running = jobs[goodsId] ?: return
+            val operationContext = waterOperationContext(action = "water-stop")
             running.cancel()
             val skuId = activeSkuIds.remove(goodsId)
             setPhase(goodsId, PenguinLifeDevicePhase.Stopping)
             val job =
                 scope.launch {
-                    try {
-                        runStop(goodsId = goodsId, skuId = skuId)
-                    } catch (error: CancellationException) {
-                        // 停水任务被取消时结算链中断：相位必须离开 Stopping，否则该格不可恢复。
-                        setPhase(goodsId, PenguinLifeDevicePhase.Idle)
-                        throw error
+                    withContext(operationContext) {
+                        log.info("water stop start goodsId={}", goodsId)
+                        try {
+                            runStop(goodsId = goodsId, skuId = skuId)
+                        } catch (error: CancellationException) {
+                            // 停水任务被取消时结算链中断：相位必须离开 Stopping，否则该格不可恢复。
+                            setPhase(goodsId, PenguinLifeDevicePhase.Idle)
+                            throw error
+                        }
                     }
                 }
             jobs[goodsId] = job
@@ -159,7 +211,7 @@ class PenguinLifeDispenseController
             ).fold(
                 onFailure = { error ->
                     if (error !is PenguinLifeAdmissionBlockedException) {
-                        Timber.w(error, "开阀准入意外失败")
+                        log.warn("开阀准入意外失败", error)
                     }
                     fatal(goodsId, admissionFailureText(error))
                 },
@@ -184,6 +236,7 @@ class PenguinLifeDispenseController
                             UnlockIds(orderNo = fresh.orderNo, msgId = fresh.msgId)
                         }
                     setPhase(goodsId, PenguinLifeDevicePhase.Running)
+                    logOutcome("success", "water open ready goodsId={}", goodsId)
                     pollUntilSettled(
                         goodsId = goodsId,
                         skuId = facts.skuId,
@@ -206,7 +259,7 @@ class PenguinLifeDispenseController
             val unlock =
                 if (prep.isFailure) {
                     val prepError = prep.exceptionOrNull()!!
-                    Timber.w(prepError, "后付静默预检失败")
+                    log.warn("后付静默预检失败", prepError)
                     fatal(facts.goodsId, prepError.penguinLifeUserMessage())
                     null
                 } else {
@@ -215,17 +268,22 @@ class PenguinLifeDispenseController
                         usePointsInPromotions = prep.getOrThrow().usePointsInPromotions,
                     )
                 }
+            unlock?.let {
+                log.info("water unlock prepared orderNo={} msgId={}", it.orderNo, it.msgId)
+            }
             return when {
                 unlock == null -> {
                     null
                 }
 
                 !waterSyncRepository.awaitMsgSyncAck(unlock.msgId) -> {
+                    log.warn("water msg sync timeout msgId={}", unlock.msgId)
                     fatal(facts.goodsId, DEVICE_RESPONSE_TIMEOUT)
                     null
                 }
 
                 else -> {
+                    log.info("water msg sync ack msgId={}", unlock.msgId)
                     unlock
                 }
             }
@@ -249,7 +307,7 @@ class PenguinLifeDispenseController
                     ),
                 ).fold(
                     onFailure = { error ->
-                        Timber.w(error, "开阀失败")
+                        log.warn("开阀失败", error)
                         fatal(facts.goodsId, error.penguinLifeUserMessage())
                         null
                     },
@@ -262,7 +320,7 @@ class PenguinLifeDispenseController
         ) {
             waterSyncRepository.endWater(goodsId).fold(
                 onFailure = { error ->
-                    Timber.w(error, "结束用水失败")
+                    log.warn("结束用水失败", error)
                     fatal(goodsId, error.penguinLifeUserMessage().ifBlank { SETTLE_FAILED })
                 },
                 onSuccess = {
@@ -275,6 +333,7 @@ class PenguinLifeDispenseController
                         )
                     } else {
                         setPhase(goodsId, PenguinLifeDevicePhase.Idle)
+                        logOutcome("success", "water stop finished goodsId={}", goodsId)
                     }
                 },
             )
@@ -292,7 +351,7 @@ class PenguinLifeDispenseController
                     .waterSync(skuId)
                     .fold(
                         onFailure = { error ->
-                            Timber.w(error, "出水轮询失败")
+                            log.warn("出水轮询失败", error)
                             fatal(goodsId, error.penguinLifeUserMessage())
                             settled = true
                         },
@@ -327,6 +386,7 @@ class PenguinLifeDispenseController
 
                 PenguinLifeWaterSyncPollDecision.UsageEnded -> {
                     message(USAGE_ENDED)
+                    logOutcome("success", "water usage ended goodsId={}", goodsId)
                     setPhase(goodsId, PenguinLifeDevicePhase.Idle)
                     true
                 }
@@ -336,6 +396,9 @@ class PenguinLifeDispenseController
                         setPhase(goodsId, PenguinLifeDevicePhase.Stopping)
                     }
                     val settleOrderNo = decision.orderNo.ifBlank { orderNo }
+                    val previousAction = MDC.get("event.action")
+                    MDC.put("event.action", "water-settle")
+                    log.info("water settle start orderNo={}", settleOrderNo)
                     val succeeded =
                         runAfterPaySettlement(
                             waterSyncRepository = waterSyncRepository,
@@ -344,7 +407,18 @@ class PenguinLifeDispenseController
                             onFatalMessage = { text -> fatal(goodsId, text) },
                         )
                     if (succeeded) {
+                        logOutcome(
+                            "success",
+                            "water settle finished goodsId={} orderNo={}",
+                            goodsId,
+                            settleOrderNo,
+                        )
                         setPhase(goodsId, PenguinLifeDevicePhase.Idle)
+                    }
+                    if (previousAction != null) {
+                        MDC.put("event.action", previousAction)
+                    } else {
+                        MDC.remove("event.action")
                     }
                     true
                 }

@@ -3,6 +3,7 @@ package com.ryanliu.flash.xinghuo.data.source.local
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.core.security.FlashSecretCipher
 import com.ryanliu.flash.xinghuo.core.XinghuoSession
 import com.ryanliu.flash.xinghuo.core.XinghuoSessionHolder
@@ -14,7 +15,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
-import timber.log.Timber
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("XinghuoLocalDataSource")
 
 /**
  * 星火助手本地数据源：开关与登录信息的 DataStore SSOT。
@@ -28,6 +31,7 @@ class XinghuoLocalDataSource(
     private val secretCipher: FlashSecretCipher,
 ) {
     private val settingsState = MutableStateFlow(XinghuoSettingsState())
+    private var hydrationLogged = false
 
     /** 当前本地配置与会话；构造后经 syncHolder / saveLogin 立即持有当前值。 */
     val settings: StateFlow<XinghuoSettingsState> = settingsState.asStateFlow()
@@ -35,7 +39,12 @@ class XinghuoLocalDataSource(
     suspend fun syncHolder(stored: Preferences) {
         when (val decoded = stored.decodeAuth()) {
             is AuthDecode.Corrupt -> {
-                Timber.w("星火助手本地登录信息密文损坏，清空本地登录信息")
+                OperationTrace.subEvent(
+                    log,
+                    "storage-corrupt",
+                    "failure",
+                    "xinghuo credentials corrupt, clearing local credentials",
+                )
                 clearAuth()
             }
 
@@ -44,6 +53,17 @@ class XinghuoLocalDataSource(
             }
         }
         sessionHolder.markHydrated()
+        if (!hydrationLogged) {
+            hydrationLogged = true
+            OperationTrace.event(
+                logger = log,
+                action = "storage-read",
+                category = "database",
+                outcome = "success",
+                message = "xinghuo login info hydrated loggedIn={}",
+                sessionHolder.session.isLoggedIn,
+            )
+        }
     }
 
     suspend fun saveEnabled(enabled: Boolean) {
@@ -51,6 +71,13 @@ class XinghuoLocalDataSource(
             prefs[XinghuoPreferenceKeys.ENABLED] = enabled
         }
         settingsState.update { current -> current.copy(enabled = enabled) }
+        OperationTrace.subEvent(
+            log,
+            "storage-write",
+            "success",
+            "xinghuo enabled preference stored value={}",
+            enabled,
+        )
     }
 
     /** 保存登录信息：账号、密码、token 各自加密落盘，并发布进程内会话。 */
@@ -64,6 +91,13 @@ class XinghuoLocalDataSource(
             prefs[XinghuoPreferenceKeys.TOKEN] = encryptField(session.token)
         }
         publish(settingsState.value.enabled, session)
+        val action =
+            if (session.token.isBlank() && session.account.isBlank()) {
+                "storage-delete"
+            } else {
+                "storage-write"
+            }
+        OperationTrace.subEvent(log, action, "success", "xinghuo login info stored")
     }
 
     /** 清除本地登录信息（开关不动）。 */
@@ -86,7 +120,14 @@ class XinghuoLocalDataSource(
         } catch (error: CancellationException) {
             throw error
         } catch (error: IOException) {
-            Timber.w(error, "星火助手凭据读取失败，按未配置继续")
+            OperationTrace.event(
+                logger = log,
+                action = "storage-read",
+                category = "database",
+                outcome = "failure",
+                message = "xinghuo credentials read failed, continuing as unconfigured",
+                error,
+            )
             null
         }
 

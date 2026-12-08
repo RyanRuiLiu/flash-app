@@ -4,7 +4,9 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import timber.log.Timber
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("PenguinLifeWasherOrderList")
 
 /**
  * `order/list` 单项的弱 schema 解析视图（洗衣机待支付/运行订单共用）。
@@ -120,7 +122,7 @@ internal suspend fun PenguinLifeWasherRunningOrder.withServerCompleteTime(
 ): PenguinLifeWasherRunningOrder =
     orderId
         ?.let { orderId -> fetchDetail(orderId) }
-        ?.onFailure { error -> Timber.w(error, "订单详情获取失败，倒计时回退标记时长") }
+        ?.onFailure { error -> log.warn("订单详情获取失败，倒计时回退标记时长", error) }
         ?.getOrNull()
         ?.let { detail -> penguinLifeWasherParseCompleteTime(detail.completeTime) }
         ?.let { completeTime -> copy(completeTimeEpochMs = completeTime) }

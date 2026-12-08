@@ -34,7 +34,11 @@ import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.mlkit.vision.barcode.BarcodeScanner
 import com.ryanliu.flash.R
+import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.ui.theme.Tokens
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("PenguinLifeScanCameraPreview")
 
 /**
  * CameraX [PreviewView] + [MlKitAnalyzer] QR 识别（官方 LifecycleCameraController 路径）。
@@ -192,9 +196,21 @@ private fun ScanPreviewView(
     )
     previewView.value?.let { view ->
         DisposableEffect(view) {
+            var wasStreaming = false
             val observer =
                 Observer<PreviewView.StreamState> { state ->
-                    onStreamStateChanged(state == PreviewView.StreamState.STREAMING)
+                    val streaming = state == PreviewView.StreamState.STREAMING
+                    if (streaming && !wasStreaming) {
+                        OperationTrace.event(
+                            logger = log,
+                            action = "scan-camera",
+                            category = "process",
+                            outcome = null,
+                            message = "camera preview streaming",
+                        )
+                    }
+                    wasStreaming = streaming
+                    onStreamStateChanged(streaming)
                 }
             view.previewStreamState.observe(lifecycleOwner, observer)
             onDispose {

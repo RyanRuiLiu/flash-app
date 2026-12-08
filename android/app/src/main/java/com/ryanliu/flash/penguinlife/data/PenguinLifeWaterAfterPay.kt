@@ -2,7 +2,9 @@ package com.ryanliu.flash.penguinlife.data
 
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.delay
-import timber.log.Timber
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("PenguinLifeWaterAfterPay")
 
 /**
  * 静默后付准备：后付渠道 →（可选）积分风控 → 添加渠道 → 定位检查。
@@ -121,7 +123,7 @@ internal suspend fun runAfterPaySettlement(
         if (error is CancellationException) {
             throw error
         }
-        Timber.w(error, "后付结算失败")
+        log.warn("后付结算失败", error)
         onFatalMessage(Settlement.SETTLE_FAILED)
         return false
     }
@@ -157,7 +159,7 @@ private suspend fun pollOrderSyncUntilPaid(
 ): Boolean {
     repeat(Settlement.ORDER_SYNC_MAX_ATTEMPTS) { attempt ->
         val result = waterSyncRepository.orderSync(orderNo = orderNo, payType = payType)
-        result.exceptionOrNull()?.let { error -> Timber.w(error, "orderSync 轮询失败") }
+        result.exceptionOrNull()?.let { error -> log.warn("orderSync 轮询失败", error) }
         val snapshot = result.getOrNull()
         if (snapshot?.code == Settlement.ORDER_SYNC_SUCCESS_CODE) {
             return true

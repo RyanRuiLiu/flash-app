@@ -2,6 +2,7 @@ package com.ryanliu.flash.penguinlife
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.core.network.NetworkWatcher
 import com.ryanliu.flash.penguinlife.data.PenguinLifeDevice
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterFilterDevices
@@ -23,8 +24,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import timber.log.Timber
+import org.slf4j.LoggerFactory
 
+private val log = LoggerFactory.getLogger("PenguinLifeWaterCardViewModel")
 private const val FILTER_ALL_LABEL = "全部"
 
 /** 喝水记录卡刷新状态。 */
@@ -106,7 +108,14 @@ class PenguinLifeWaterCardViewModel
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: IOException) {
-                        Timber.w(error, "筛选偏好读取失败")
+                        OperationTrace.event(
+                            logger = log,
+                            action = "storage-read",
+                            category = "database",
+                            outcome = "failure",
+                            message = "water filter read failed",
+                            error,
+                        )
                         null
                     }
             }
@@ -142,7 +151,10 @@ class PenguinLifeWaterCardViewModel
             val next = nextWaterFilterGoodsId(filterGoodsId.value, filterDevices)
             filterGoodsId.value = next
             viewModelScope.launch {
-                filterStore.setFilterGoodsId(next)
+                OperationTrace.run(log, "water-filter-cycle") {
+                    filterStore.setFilterGoodsId(next)
+                    success("water filter changed to {}", next ?: FILTER_ALL_LABEL)
+                }
             }
         }
 
@@ -159,25 +171,28 @@ class PenguinLifeWaterCardViewModel
             }
             refreshJob =
                 viewModelScope.launch {
-                    refreshState.value = PenguinLifeWaterRefreshState(isLoading = true)
-                    waterRepository
-                        .refreshWaterOrders()
-                        .fold(
-                            onSuccess = {
-                                refreshState.value =
-                                    PenguinLifeWaterRefreshState(hasCompletedRefresh = true)
-                            },
-                            onFailure = { error ->
-                                Timber.w(error, "喝水统计刷新失败")
-                                // 失败清旧快照：卡片以「—」呈现，不保留过期统计。
-                                waterRepository.resetOrdersSnapshot()
-                                refreshState.value =
-                                    PenguinLifeWaterRefreshState(
-                                        hasCompletedRefresh = true,
-                                        refreshFailed = true,
-                                    )
-                            },
-                        )
+                    OperationTrace.run(log, "water-stats-refresh") {
+                        refreshState.value = PenguinLifeWaterRefreshState(isLoading = true)
+                        waterRepository
+                            .refreshWaterOrders()
+                            .fold(
+                                onSuccess = {
+                                    refreshState.value =
+                                        PenguinLifeWaterRefreshState(hasCompletedRefresh = true)
+                                    success("water stats refreshed")
+                                },
+                                onFailure = { error ->
+                                    // 失败清旧快照：卡片以「—」呈现，不保留过期统计。
+                                    waterRepository.resetOrdersSnapshot()
+                                    refreshState.value =
+                                        PenguinLifeWaterRefreshState(
+                                            hasCompletedRefresh = true,
+                                            refreshFailed = true,
+                                        )
+                                    failure(error, "water stats refresh failed")
+                                },
+                            )
+                    }
                 }
         }
 
