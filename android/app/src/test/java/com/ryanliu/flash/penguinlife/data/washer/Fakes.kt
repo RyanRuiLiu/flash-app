@@ -9,6 +9,10 @@ import com.ryanliu.flash.penguinlife.remote.PenguinLifeError
 
 /** 设备域仓库假实现：洗衣机目录固定（details 即用即返回），其余未触达即失败。 */
 internal class FakeDeviceRepository : PenguinLifeDeviceRepository {
+    /** 非空时设备短状态按该错误失败；用于校验传输/业务失败的刷新语义。 */
+    var washerDeviceFailure: Throwable? = null
+    var washerDeviceCalls = 0
+
     override suspend fun fetchGoodsDetail(goodsId: String): Result<PenguinLifeGoodsDetailSnapshot> =
         Result.failure(IllegalStateException("未触达"))
 
@@ -17,8 +21,11 @@ internal class FakeDeviceRepository : PenguinLifeDeviceRepository {
         idValue: String,
     ): Result<PenguinLifeScanV2Result> = Result.failure(IllegalStateException("未触达"))
 
-    override suspend fun fetchWasherDevice(goodsId: String): Result<PenguinLifeWasherDevice> =
-        Result.success(FakeCatalog.fakeDevice())
+    override suspend fun fetchWasherDevice(goodsId: String): Result<PenguinLifeWasherDevice> {
+        washerDeviceCalls += 1
+        return washerDeviceFailure?.let { error -> Result.failure(error) }
+            ?: Result.success(FakeCatalog.fakeDevice())
+    }
 
     override suspend fun fetchWasherSkus(goodsId: String): Result<List<PenguinLifeWasherSku>> =
         Result.success(listOf(FakeCatalog.fakeSku(), FakeCatalog.fakeSku2()))

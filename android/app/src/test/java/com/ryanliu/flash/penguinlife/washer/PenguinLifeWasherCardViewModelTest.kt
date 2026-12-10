@@ -12,7 +12,9 @@ import com.ryanliu.flash.penguinlife.data.washer.FakeOrderRepository
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherRunningOrderStore
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherScannedEntry
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherScannedStore
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeError
 import com.ryanliu.flash.penguinlife.session.PenguinLifeLocalSessionStore
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -46,6 +48,7 @@ internal class PenguinLifeWasherCardViewModelTest {
     private val testDispatcher = StandardTestDispatcher()
     private lateinit var scannedStore: PenguinLifeWasherScannedStore
     private lateinit var orderRepository: FakeOrderRepository
+    private lateinit var deviceRepository: FakeDeviceRepository
     private lateinit var sessionStore: PenguinLifeLocalSessionStore
     private lateinit var viewModel: PenguinLifeWasherCardViewModel
 
@@ -83,9 +86,10 @@ internal class PenguinLifeWasherCardViewModelTest {
                 secretCipher = PassThroughCipher(),
             )
         orderRepository = FakeOrderRepository()
+        deviceRepository = FakeDeviceRepository()
         viewModel =
             PenguinLifeWasherCardViewModel(
-                deviceRepository = FakeDeviceRepository(),
+                deviceRepository = deviceRepository,
                 orderRepository = orderRepository,
                 sessionStore = sessionStore,
                 runningOrderStore = runningOrderStore,
@@ -178,6 +182,35 @@ internal class PenguinLifeWasherCardViewModelTest {
             advanceUntilIdle()
             // order/list 失败（本人会话不可信）：剔除步骤不执行，登记保留。
             assertEquals(1, scannedStore.entries.first().size)
+        }
+
+    @Test
+    fun refresh_deviceTransportFailure_retriesWholeCard() =
+        runTest {
+            deviceRepository.washerDeviceCalls = 0
+            deviceRepository.washerDeviceFailure = IOException("断网")
+            viewModel.refreshOnEntry()
+            advanceUntilIdle()
+            // 三台预设设备 × 三次尝试：传输失败计入整体失败并由执行器重试。
+            assertEquals(9, deviceRepository.washerDeviceCalls)
+            val state = viewModel.cardState.value
+            assertEquals(3, state.entries.size)
+            assertTrue(state.entries.values.all { entry -> entry == null })
+        }
+
+    @Test
+    fun refresh_deviceBusinessFailure_doesNotRetry() =
+        runTest {
+            deviceRepository.washerDeviceCalls = 0
+            deviceRepository.washerDeviceFailure =
+                PenguinLifeError.Business(code = 200, message = "设备停用")
+            viewModel.refreshOnEntry()
+            advanceUntilIdle()
+            // 业务失败只落空值，不触发整卡重试。
+            assertEquals(3, deviceRepository.washerDeviceCalls)
+            val state = viewModel.cardState.value
+            assertEquals(3, state.entries.size)
+            assertTrue(state.entries.values.all { entry -> entry == null })
         }
 
     private companion object {

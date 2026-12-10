@@ -22,6 +22,7 @@ import com.ryanliu.flash.penguinlife.data.washer.withFaultText
 import com.ryanliu.flash.penguinlife.data.washer.withServerCompleteTime
 import com.ryanliu.flash.penguinlife.session.PenguinLifeLocalSessionStore
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -60,7 +61,7 @@ internal class PenguinLifeWasherCardViewModel
         private val sessionStore: PenguinLifeLocalSessionStore,
         private val runningOrderStore: PenguinLifeWasherRunningOrderStore,
         private val scannedStore: PenguinLifeWasherScannedStore,
-        private val networkWatcher: NetworkWatcher,
+        networkWatcher: NetworkWatcher,
     ) : ViewModel() {
         /** 预设设备清单（开发期配置）。 */
         private val presetDevices: List<PenguinLifeWasherPreset> = PenguinLifeWasherDevices.ALL
@@ -145,7 +146,7 @@ internal class PenguinLifeWasherCardViewModel
                             presetDevices.map { preset -> preset.goodsId } +
                                 scanned.map { entry -> entry.goodsId }
                         ).toSet()
-                    val listResult =
+                    val (listResult, entriesResult) =
                         coroutineScope {
                             val orders =
                                 async {
@@ -156,28 +157,32 @@ internal class PenguinLifeWasherCardViewModel
                                         Result.success(false)
                                     }
                                 }
-                            val entries = async { refreshDeviceEntries(goodsIds) }
-                            val result = orders.await()
-                            entries.await()
-                            result
+                            val devices = async { refreshDeviceEntries(goodsIds) }
+                            orders.await() to devices.await()
                         }
-                    if (listResult.isSuccess) {
+                    val error = listResult.exceptionOrNull() ?: entriesResult.exceptionOrNull()
+                    if (error == null) {
                         if (listResult.getOrDefault(false)) {
                             pruneScannedDevices(scanned)
                         }
                         success("washer card refreshed")
                         Result.success(Unit)
                     } else {
-                        failure(listResult.exceptionOrNull(), "washer card refresh failed")
-                        listResult.map { }
+                        failure(error, "washer card refresh failed")
+                        Result.failure(error)
                     }
                 } finally {
                     isLoading.value = false
                 }
             }
 
-        private suspend fun refreshDeviceEntries(goodsIds: Set<String>) {
+        /**
+         * 设备短状态并发获取；传输失败计入本次刷新失败（执行器据此重试），
+         * 业务失败只落空值，避免单台设备停用拖累整卡重试。
+         */
+        private suspend fun refreshDeviceEntries(goodsIds: Set<String>): Result<Unit> {
             isLoading.value = true
+            val transportError = AtomicReference<Throwable?>(null)
             entries.value =
                 coroutineScope {
                     goodsIds
@@ -187,6 +192,9 @@ internal class PenguinLifeWasherCardViewModel
                                     deviceRepository
                                         .fetchWasherDevice(goodsId)
                                         .onFailure { error ->
+                                            if (error.penguinLifeBusinessMessageOrNull() == null) {
+                                                transportError.compareAndSet(null, error)
+                                            }
                                             log.warn("设备短状态获取失败", error)
                                         }.getOrNull()
                                         ?.toWasherStatusEntry()
@@ -195,6 +203,8 @@ internal class PenguinLifeWasherCardViewModel
                         .toMap()
                 }
             isLoading.value = false
+            val error = transportError.get()
+            return if (error != null) Result.failure(error) else Result.success(Unit)
         }
 
         /** 返回 order/list 是否成功（本人会话有效证明，供剔除步骤防误删）。 */
