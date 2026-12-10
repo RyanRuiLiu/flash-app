@@ -1,5 +1,6 @@
 package com.ryanliu.flash.shower.home
 
+import com.ryanliu.flash.core.network.NetworkEpochSource
 import com.ryanliu.flash.shower.data.ShowerCredentialPair
 import com.ryanliu.flash.shower.data.ShowerCredentials
 import com.ryanliu.flash.shower.data.ShowerDoor
@@ -22,6 +23,11 @@ import org.junit.Test
  */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 internal class ShowerStatusRefreshCoordinatorTest {
+    private val networkEpochSource =
+        object : NetworkEpochSource {
+            override val networkEpoch = MutableStateFlow(0L)
+        }
+
     private class FakeShowerRepository(
         healthy: Boolean,
     ) : ShowerRepository {
@@ -109,7 +115,7 @@ internal class ShowerStatusRefreshCoordinatorTest {
     fun healthySession_succeedsWithoutBootstrap() =
         runTest {
             val repository = FakeShowerRepository(healthy = true)
-            val coordinator = ShowerStatusRefreshCoordinator(repository, this)
+            val coordinator = ShowerStatusRefreshCoordinator(repository, networkEpochSource, this)
             coordinator.refresh()
             // 健康会话直接成功：不触发任何引导。
             assertEquals(0, repository.bootstrapCalls.get())
@@ -119,7 +125,7 @@ internal class ShowerStatusRefreshCoordinatorTest {
     fun concurrentRefreshes_mergeIntoSingleBootstrap() =
         runTest {
             val repository = FakeShowerRepository(healthy = false)
-            val coordinator = ShowerStatusRefreshCoordinator(repository, this)
+            val coordinator = ShowerStatusRefreshCoordinator(repository, networkEpochSource, this)
             val first = async { coordinator.refresh() }
             val second = async { coordinator.refresh() }
             advanceUntilIdle()
@@ -138,7 +144,7 @@ internal class ShowerStatusRefreshCoordinatorTest {
                     override fun beginLiveBootstrap(): CompletableDeferred<Result<Unit>> =
                         CompletableDeferred(Result.failure(java.io.IOException("断")))
                 }
-            val coordinator = ShowerStatusRefreshCoordinator(failing, this)
+            val coordinator = ShowerStatusRefreshCoordinator(failing, networkEpochSource, this)
             coordinator.refresh()
             advanceUntilIdle()
             // 结果经状态槽承载：失败标志置位供 UI 显示加载失败文案。

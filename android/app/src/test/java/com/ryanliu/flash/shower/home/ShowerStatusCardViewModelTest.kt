@@ -1,5 +1,6 @@
 package com.ryanliu.flash.shower.home
 
+import com.ryanliu.flash.core.network.NetworkEpochSource
 import com.ryanliu.flash.shower.data.ShowerCredentialPair
 import com.ryanliu.flash.shower.data.ShowerCredentials
 import com.ryanliu.flash.shower.data.ShowerDoor
@@ -33,6 +34,10 @@ import org.junit.Test
 internal class ShowerStatusCardViewModelTest {
     private val testDispatcher = StandardTestDispatcher()
     private val scope = CoroutineScope(testDispatcher + SupervisorJob())
+    private val networkEpochSource =
+        object : NetworkEpochSource {
+            override val networkEpoch = MutableStateFlow(0L)
+        }
 
     private lateinit var repository: FakeShowerRepository
     private lateinit var messageBus: ShowerHomeMessageBus
@@ -53,7 +58,8 @@ internal class ShowerStatusCardViewModelTest {
                         scope = scope,
                     ),
                 messageBus = messageBus,
-                refreshCoordinator = ShowerStatusRefreshCoordinator(repository, scope),
+                refreshCoordinator =
+                    ShowerStatusRefreshCoordinator(repository, networkEpochSource, scope),
             )
     }
 

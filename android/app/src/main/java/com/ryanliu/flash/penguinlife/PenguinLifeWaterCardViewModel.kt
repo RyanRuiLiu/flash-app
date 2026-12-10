@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.core.network.NetworkWatcher
+import com.ryanliu.flash.core.network.RefreshExecutor
 import com.ryanliu.flash.penguinlife.data.PenguinLifeDevice
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterFilterDevices
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterFilterStore
@@ -57,11 +58,11 @@ class PenguinLifeWaterCardViewModel
         private val waterRepository: PenguinLifeWaterRepository,
         private val localSessionStore: PenguinLifeLocalSessionStore,
         private val filterStore: PenguinLifeWaterFilterStore,
-        private val networkWatcher: NetworkWatcher,
+        networkWatcher: NetworkWatcher,
     ) : ViewModel() {
         private val filterGoodsId = MutableStateFlow<String?>(null)
         private val refreshState = MutableStateFlow(PenguinLifeWaterRefreshState())
-        private var refreshJob: Job? = null
+        private val refreshExecutor = RefreshExecutor(networkWatcher, log)
 
         /** 筛选循环设备清单（开发期配置；不含 28-2左）。 */
         private val filterDevices: List<PenguinLifeDevice> = PenguinLifeWaterFilterDevices.ALL
@@ -120,21 +121,13 @@ class PenguinLifeWaterCardViewModel
                     }
             }
             viewModelScope.launch {
-                // 网络验证恢复跃迁：门等待超时后的兜底重试点（失败态由此自动补载）。
-                networkWatcher.isNetworkValidated.collect { validated ->
-                    if (validated) {
-                        refreshOnEntry()
-                    }
-                }
-            }
-            viewModelScope.launch {
                 // 首条发射即视为跃迁：冷启动已登录时触发首刷。
                 var loggedIn = false
                 localSessionStore.session.collect { session ->
                     val wasLoggedIn = loggedIn
                     loggedIn = session.isLoggedIn
                     if (!wasLoggedIn && loggedIn) {
-                        refresh()
+                        refresh(reason = "login")
                     }
                     if (!loggedIn) {
                         refreshState.value =
@@ -158,43 +151,50 @@ class PenguinLifeWaterCardViewModel
             }
         }
 
-        /** 回前台 / 下拉刷新（登录态）；进行中时跳过本次触发。 */
-        fun refreshOnEntry() {
+        /** 回前台 / 下拉刷新（登录态）；reason 进入刷新执行器日志。 */
+        fun refreshOnEntry(reason: String = "entry") {
             if (localSessionStore.session.value.isLoggedIn) {
-                refresh()
+                refresh(reason = reason)
             }
         }
 
-        private fun refresh() {
-            if (refreshJob?.isActive == true) {
-                return
+        private fun refresh(reason: String) {
+            viewModelScope.launch {
+                refreshExecutor.run(reason = reason) {
+                    refreshOnce()
+                }
             }
-            refreshJob =
-                viewModelScope.launch {
-                    OperationTrace.run(log, "water-stats-refresh") {
-                        refreshState.value = PenguinLifeWaterRefreshState(isLoading = true)
-                        waterRepository
-                            .refreshWaterOrders()
-                            .fold(
-                                onSuccess = {
-                                    refreshState.value =
-                                        PenguinLifeWaterRefreshState(hasCompletedRefresh = true)
-                                    success("water stats refreshed")
-                                },
-                                onFailure = { error ->
-                                    // 失败清旧快照：卡片以「—」呈现，不保留过期统计。
-                                    waterRepository.resetOrdersSnapshot()
-                                    refreshState.value =
-                                        PenguinLifeWaterRefreshState(
-                                            hasCompletedRefresh = true,
-                                            refreshFailed = true,
-                                        )
-                                    failure(error, "water stats refresh failed")
-                                },
-                            )
+        }
+
+        private suspend fun refreshOnce(): Result<Unit> =
+            OperationTrace.run(log, "water-stats-refresh") {
+                refreshState.value = PenguinLifeWaterRefreshState(isLoading = true)
+                val result = waterRepository.refreshWaterOrders()
+                try {
+                    result.fold(
+                        onSuccess = {
+                            refreshState.value =
+                                PenguinLifeWaterRefreshState(hasCompletedRefresh = true)
+                            success("water stats refreshed")
+                        },
+                        onFailure = { error ->
+                            // 失败清旧快照：卡片以「—」呈现，不保留过期统计。
+                            waterRepository.resetOrdersSnapshot()
+                            refreshState.value =
+                                PenguinLifeWaterRefreshState(
+                                    hasCompletedRefresh = true,
+                                    refreshFailed = true,
+                                )
+                            failure(error, "water stats refresh failed")
+                        },
+                    )
+                    result.map { }
+                } finally {
+                    if (refreshState.value.isLoading) {
+                        refreshState.value = refreshState.value.copy(isLoading = false)
                     }
                 }
-        }
+            }
 
         private fun waterFilterLabel(filterGoodsId: String?): String =
             filterDevices

@@ -4,12 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.core.network.NetworkWatcher
+import com.ryanliu.flash.core.network.RefreshExecutor
 import com.ryanliu.flash.penguinlife.data.PenguinLifeBalanceRepository
 import com.ryanliu.flash.penguinlife.data.PenguinLifeBalanceSnapshot
 import com.ryanliu.flash.penguinlife.session.PenguinLifeLocalSessionStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,28 +36,20 @@ class PenguinLifeBalanceCardViewModel
     constructor(
         private val balanceRepository: PenguinLifeBalanceRepository,
         private val localSessionStore: PenguinLifeLocalSessionStore,
-        private val networkWatcher: NetworkWatcher,
+        networkWatcher: NetworkWatcher,
     ) : ViewModel() {
         private val _uiState = MutableStateFlow(PenguinLifeBalanceCardUiState())
-        private var refreshJob: Job? = null
+        private val refreshExecutor = RefreshExecutor(networkWatcher, log)
         val uiState: StateFlow<PenguinLifeBalanceCardUiState> = _uiState.asStateFlow()
 
         init {
-            viewModelScope.launch {
-                // 网络验证恢复跃迁：门等待超时后的兜底重试点（失败态由此自动补载）。
-                networkWatcher.isNetworkValidated.collect { validated ->
-                    if (validated) {
-                        refreshOnEntry()
-                    }
-                }
-            }
             viewModelScope.launch {
                 localSessionStore.session.collect { session ->
                     val wasLoggedIn = _uiState.value.isLoggedIn
                     _uiState.value = _uiState.value.copy(isLoggedIn = session.isLoggedIn)
                     // 未登录 → 登录跃迁时刷新一次；退出登录时清展示。
                     if (!wasLoggedIn && session.isLoggedIn) {
-                        refresh()
+                        refresh(reason = "login")
                     }
                     if (!session.isLoggedIn) {
                         _uiState.value =
@@ -67,41 +59,45 @@ class PenguinLifeBalanceCardViewModel
             }
         }
 
-        /**
-         * 进入首页触发一次刷新（登录态）。
-         */
-        fun refreshOnEntry() {
+        /** 首页触发刷新（登录态）；reason 进入刷新执行器日志。 */
+        fun refreshOnEntry(reason: String = "entry") {
             if (_uiState.value.isLoggedIn) {
-                refresh()
+                refresh(reason = reason)
             }
         }
 
-        private fun refresh() {
-            if (refreshJob?.isActive == true) {
-                return
-            }
-            refreshJob =
-                viewModelScope.launch {
-                    OperationTrace.run(log, "balance-refresh") {
-                        _uiState.value =
-                            _uiState.value.copy(isLoading = true, refreshFailed = false)
-                        balanceRepository
-                            .fetchBalance()
-                            .fold(
-                                onSuccess = { balance ->
-                                    _uiState.value = _uiState.value.copy(balance = balance)
-                                    success("balance refreshed")
-                                },
-                                onFailure = { error ->
-                                    // 失败清旧余额：卡片以「—」呈现，不保留过期数据。
-                                    _uiState.value =
-                                        _uiState.value.copy(balance = null, refreshFailed = true)
-                                    failure(error, "balance refresh failed")
-                                },
-                            )
-                        _uiState.value =
-                            _uiState.value.copy(isLoading = false, hasCompletedRefresh = true)
-                    }
+        private fun refresh(reason: String) {
+            viewModelScope.launch {
+                refreshExecutor.run(reason = reason) {
+                    refreshOnce()
                 }
+            }
         }
+
+        private suspend fun refreshOnce(): Result<Unit> =
+            OperationTrace.run(log, "balance-refresh") {
+                _uiState.value = _uiState.value.copy(isLoading = true, refreshFailed = false)
+                val result = balanceRepository.fetchBalance()
+                try {
+                    result.fold(
+                        onSuccess = { balance ->
+                            _uiState.value = _uiState.value.copy(balance = balance)
+                            success("balance refreshed")
+                        },
+                        onFailure = { error ->
+                            // 失败清旧余额：卡片以「—」呈现，不保留过期数据。
+                            _uiState.value =
+                                _uiState.value.copy(
+                                    balance = null,
+                                    refreshFailed = true,
+                                )
+                            failure(error, "balance refresh failed")
+                        },
+                    )
+                    result.map { }
+                } finally {
+                    _uiState.value =
+                        _uiState.value.copy(isLoading = false, hasCompletedRefresh = true)
+                }
+            }
     }

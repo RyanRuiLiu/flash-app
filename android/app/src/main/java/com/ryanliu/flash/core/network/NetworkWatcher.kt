@@ -24,31 +24,31 @@ private val log = LoggerFactory.getLogger("NetworkWatcher")
  * NetworkCallback 经系统异步派发，切换期间新旧网络的回调顺序无保证；
  * 每次回调到达都重查 `activeNetwork` 与其 `NET_CAPABILITY_VALIDATED` 能力位，
  * 据此更新状态源，跃迁判定不依赖回调到达顺序：
- * - [isNetworkValidated]：当前默认网络是否已通过互联网验证（WiFi 已连未验证的
- *   僵尸期按不可用处理）；
+ * - [networkEpoch]：默认网络对象变化或验证态跃迁即递增，刷新据此判定在途结果是否过期；
  * - [defaultNetwork]：当前默认网络对象（null 表示无默认网络），对象变更即默认
  *   网络切换，无论验证位是否经历不可用；
- * - [restored]：不可用 → 可用跃迁（重放最近一次，补救无订阅期间错过的恢复，
- *   App 已关闭时发生的恢复在下次订阅时补发）。
- * 消费方各自合并抖动：刷新入口已有进行中守卫，不做防抖。
+ * - [restored]：不可用 → 可用跃迁（无默认网络或未通过验证按不可用）；重放最近一次，
+ *   补救无订阅期间错过的恢复，App 已关闭时发生的恢复在下次订阅时补发。
+ * 刷新经统一执行器合并触发并在网络代次变化时重跑，本类不做防抖。
  */
 @Singleton
 class NetworkWatcher
     @Inject
     constructor(
         @ApplicationContext context: Context,
-    ) {
+    ) : NetworkEpochSource {
         private val manager = context.getSystemService(ConnectivityManager::class.java)
         private val networkValidatedState = MutableStateFlow(computeValidated())
         private val defaultNetworkState = MutableStateFlow(manager?.activeNetwork)
+        private val networkEpochState = MutableStateFlow(0L)
         private val restoredFlow =
             MutableSharedFlow<Unit>(replay = RESTORED_REPLAY, extraBufferCapacity = RESTORED_BUFFER)
 
-        /** 当前默认网络是否已通过互联网验证。 */
-        val isNetworkValidated: StateFlow<Boolean> = networkValidatedState.asStateFlow()
-
         /** 当前默认网络；null 表示无默认网络。 */
         val defaultNetwork: StateFlow<Network?> = defaultNetworkState.asStateFlow()
+
+        /** 默认网络代次：网络对象变化或验证态跃迁时递增；刷新据此判定在途结果是否过期。 */
+        override val networkEpoch: StateFlow<Long> = networkEpochState.asStateFlow()
 
         /** 网络恢复事件（不可用→可用跃迁；重放最近一次）。 */
         val restored: SharedFlow<Unit> = restoredFlow.asSharedFlow()
@@ -87,6 +87,9 @@ class NetworkWatcher
                 val previousNetwork = defaultNetworkState.value
                 defaultNetworkState.value = network
                 networkValidatedState.value = validated
+                if (previousNetwork != network || previous != validated) {
+                    networkEpochState.value += 1
+                }
                 if (previous && !validated) {
                     OperationTrace.event(
                         logger = log,

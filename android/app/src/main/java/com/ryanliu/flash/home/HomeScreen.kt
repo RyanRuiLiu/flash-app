@@ -89,9 +89,9 @@ fun HomeScreen(
                 message = "home refresh requested by {}",
                 trigger,
             )
-            balanceViewModel.refreshOnEntry()
-            waterViewModel.refreshOnEntry()
-            washerCardViewModel.refreshOnEntry()
+            balanceViewModel.refreshOnEntry(reason = trigger)
+            waterViewModel.refreshOnEntry(reason = trigger)
+            washerCardViewModel.refreshOnEntry(reason = trigger)
             showerViewModel.refresh()
         }
         LaunchedEffect(Unit) {

@@ -1,6 +1,8 @@
 package com.ryanliu.flash.shower.home
 
 import com.ryanliu.flash.core.logging.OperationTrace
+import com.ryanliu.flash.core.network.NetworkEpochSource
+import com.ryanliu.flash.core.network.RefreshExecutor
 import com.ryanliu.flash.shower.data.ShowerRepository
 import com.ryanliu.flash.shower.data.showerFailureMessage
 import com.ryanliu.flash.shower.di.ShowerCoroutineScope
@@ -17,16 +19,17 @@ import org.slf4j.LoggerFactory
 
 private val log = LoggerFactory.getLogger("ShowerStatusRefreshCoordinator")
 
-/** 浴室状态 WSS 会话协调：Mutex 单飞；soft / ensure / hard 三级。 */
+/** 浴室状态 WSS 会话协调：刷新经统一执行器单飞；引导等待者的创建由 Mutex 串行。 */
 @Singleton
 class ShowerStatusRefreshCoordinator
     @Inject
     constructor(
         private val repository: ShowerRepository,
+        networkEpochSource: NetworkEpochSource,
         @ShowerCoroutineScope private val scope: CoroutineScope,
     ) {
         private val mutex = Mutex()
-        private var shared: CompletableDeferred<Result<Unit>>? = null
+        private val executor = RefreshExecutor(networkEpochSource, log)
 
         init {
             repository.setLiveSessionEnsureHandler {
@@ -37,29 +40,16 @@ class ShowerStatusRefreshCoordinator
         }
 
         /** 主页刷新入口：下拉/回前台/网络恢复统一走本方法。 */
-        suspend fun refresh() {
-            val ownership = claimSharedRefresh()
-            if (!ownership.isOwner) {
-                ownership.deferred.await()
-                return
-            }
-            try {
-                val result =
-                    OperationTrace.run(log, "shower-refresh") {
-                        val outcome = executeRefresh()
-                        outcome
-                            .onSuccess { success("shower refresh completed") }
-                            .onFailure { error -> failure(error, "shower refresh failed") }
-                        outcome
-                    }
-                ownership.deferred.complete(result)
-            } finally {
-                if (!ownership.deferred.isCompleted) {
-                    ownership.deferred.cancel()
+        suspend fun refresh(): Result<Unit> =
+            executor.run(reason = "shower") {
+                OperationTrace.run(log, "shower-refresh") {
+                    val outcome = executeRefresh()
+                    outcome
+                        .onSuccess { success("shower refresh completed") }
+                        .onFailure { error -> failure(error, "shower refresh failed") }
+                    outcome
                 }
-                clearShared(ownership.deferred)
             }
-        }
 
         private suspend fun executeRefresh(): Result<Unit> =
             if (isLiveHealthy()) {
@@ -98,31 +88,6 @@ class ShowerStatusRefreshCoordinator
                 repository.setLiveRefreshInFlight(inFlight = false)
             }
         }
-
-        private suspend fun claimSharedRefresh(): SharedRefreshClaim {
-            mutex.withLock {
-                val existing = shared
-                if (existing != null) {
-                    return SharedRefreshClaim(isOwner = false, deferred = existing)
-                }
-                val created = CompletableDeferred<Result<Unit>>()
-                shared = created
-                return SharedRefreshClaim(isOwner = true, deferred = created)
-            }
-        }
-
-        private suspend fun clearShared(deferred: CompletableDeferred<Result<Unit>>) {
-            mutex.withLock {
-                if (shared === deferred) {
-                    shared = null
-                }
-            }
-        }
-
-        private data class SharedRefreshClaim(
-            val isOwner: Boolean,
-            val deferred: CompletableDeferred<Result<Unit>>,
-        )
 
         private companion object {
             const val IN_FLIGHT_UI_OBSERVE_DELAY_MS = 1L

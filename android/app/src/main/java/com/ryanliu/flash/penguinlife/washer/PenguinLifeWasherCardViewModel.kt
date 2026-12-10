@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.core.network.NetworkWatcher
+import com.ryanliu.flash.core.network.RefreshExecutor
 import com.ryanliu.flash.penguinlife.data.PenguinLifeDeviceRepository
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWasherStatusEntry
 import com.ryanliu.flash.penguinlife.data.penguinLifeBusinessMessageOrNull
@@ -22,7 +23,6 @@ import com.ryanliu.flash.penguinlife.data.washer.withServerCompleteTime
 import com.ryanliu.flash.penguinlife.session.PenguinLifeLocalSessionStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -71,7 +71,7 @@ internal class PenguinLifeWasherCardViewModel
             MutableStateFlow<Map<String, PenguinLifeWasherRunningOrder>>(emptyMap())
         private val isLoading = MutableStateFlow(true)
         private val _messages = MutableSharedFlow<String>(extraBufferCapacity = MESSAGE_BUFFER)
-        private var refreshJob: Job? = null
+        private val refreshExecutor = RefreshExecutor(networkWatcher, log)
 
         /** 一次性用户消息（Toast 通道，不回放）。 */
         val messages: SharedFlow<String> = _messages.asSharedFlow()
@@ -82,15 +82,7 @@ internal class PenguinLifeWasherCardViewModel
         }
 
         init {
-            refreshOnEntry()
-            viewModelScope.launch {
-                // 网络验证恢复跃迁：切换窗口期失败的卡由此自动补载。
-                networkWatcher.isNetworkValidated.collect { validated ->
-                    if (validated) {
-                        refreshOnEntry()
-                    }
-                }
-            }
+            refreshOnEntry(reason = "entry")
             viewModelScope.launch {
                 // 未登录 → 登录跃迁时再刷一次，补齐运行中订单；登出清运行单内存，
                 // 设备短状态保留展示。
@@ -99,7 +91,7 @@ internal class PenguinLifeWasherCardViewModel
                     val wasLoggedIn = loggedIn
                     loggedIn = session.isLoggedIn
                     if (!wasLoggedIn && loggedIn) {
-                        refreshOnEntry()
+                        refreshOnEntry(reason = "login")
                     }
                     if (!loggedIn) {
                         runningOrders.value = emptyMap()
@@ -135,20 +127,25 @@ internal class PenguinLifeWasherCardViewModel
                     PenguinLifeWasherCardUiState(devices = presetDevices),
             )
 
-        /** 回前台 / 下拉刷新；进行中时跳过本次触发。订单与设备状态全部并发。 */
-        fun refreshOnEntry() {
-            if (refreshJob?.isActive == true) {
-                return
+        /** 回前台 / 下拉刷新；reason 进入刷新执行器日志。订单与设备状态全部并发。 */
+        fun refreshOnEntry(reason: String = "entry") {
+            viewModelScope.launch {
+                refreshExecutor.run(reason = reason) {
+                    refreshOnce()
+                }
             }
-            refreshJob =
-                viewModelScope.launch {
-                    OperationTrace.run(log, "washer-card-refresh") {
-                        val scanned = scannedStore.entries.first()
-                        val goodsIds =
-                            (
-                                presetDevices.map { preset -> preset.goodsId } +
-                                    scanned.map { entry -> entry.goodsId }
-                            ).toSet()
+        }
+
+        private suspend fun refreshOnce(): Result<Unit> =
+            OperationTrace.run(log, "washer-card-refresh") {
+                try {
+                    val scanned = scannedStore.entries.first()
+                    val goodsIds =
+                        (
+                            presetDevices.map { preset -> preset.goodsId } +
+                                scanned.map { entry -> entry.goodsId }
+                        ).toSet()
+                    val listResult =
                         coroutineScope {
                             val orders =
                                 async {
@@ -156,21 +153,28 @@ internal class PenguinLifeWasherCardViewModel
                                         refreshRunningOrders(goodsIds)
                                     } else {
                                         runningOrders.value = emptyMap()
-                                        false
+                                        Result.success(false)
                                     }
                                 }
                             val entries = async { refreshDeviceEntries(goodsIds) }
-                            // 订单清单成功（本人会话有效）才做扫码登记剔除，防会话失效误删。
-                            val listSucceeded = orders.await()
+                            val result = orders.await()
                             entries.await()
-                            if (listSucceeded) {
-                                pruneScannedDevices(scanned)
-                            }
+                            result
+                        }
+                    if (listResult.isSuccess) {
+                        if (listResult.getOrDefault(false)) {
+                            pruneScannedDevices(scanned)
                         }
                         success("washer card refreshed")
+                        Result.success(Unit)
+                    } else {
+                        failure(listResult.exceptionOrNull(), "washer card refresh failed")
+                        listResult.map { }
                     }
+                } finally {
+                    isLoading.value = false
                 }
-        }
+            }
 
         private suspend fun refreshDeviceEntries(goodsIds: Set<String>) {
             isLoading.value = true
@@ -194,37 +198,39 @@ internal class PenguinLifeWasherCardViewModel
         }
 
         /** 返回 order/list 是否成功（本人会话有效证明，供剔除步骤防误删）。 */
-        private suspend fun refreshRunningOrders(goodsIds: Set<String>): Boolean {
+        private suspend fun refreshRunningOrders(goodsIds: Set<String>): Result<Boolean> {
             val result =
                 orderRepository.fetchWasherStatusOrders(
                     pageSize = PAGE_SIZE,
                     displayTag = DISPLAY_TAG_WASH_AND_DRY,
                 )
+            if (result.isFailure) {
+                log.warn("运行订单刷新失败，运行单已清空", result.exceptionOrNull())
+                runningOrders.value = refreshRegisteredOrders(goodsIds)
+                return Result.failure(
+                    result.exceptionOrNull() ?: IllegalStateException("washer order list failed"),
+                )
+            }
             val own =
-                if (result.isFailure) {
-                    log.warn("运行订单刷新失败，运行单已清空", result.exceptionOrNull())
-                    emptyMap()
-                } else {
-                    coroutineScope {
-                        result
-                            .getOrDefault(emptyList())
-                            .mapNotNull { item -> item.toWasherRunningOrder(goodsIds) }
-                            .map { order ->
-                                async {
-                                    order
-                                        .withServerCompleteTime { orderId ->
-                                            orderRepository.fetchOrderDetail(orderId)
-                                        }.withFaultText { orderNo ->
-                                            orderRepository.fetchFaultSolution(orderNo)
-                                        }
-                                }
-                            }.awaitAll()
-                    }.associateBy { order -> order.goodsId }
-                }
+                coroutineScope {
+                    result
+                        .getOrDefault(emptyList())
+                        .mapNotNull { item -> item.toWasherRunningOrder(goodsIds) }
+                        .map { order ->
+                            async {
+                                order
+                                    .withServerCompleteTime { orderId ->
+                                        orderRepository.fetchOrderDetail(orderId)
+                                    }.withFaultText { orderNo ->
+                                        orderRepository.fetchFaultSolution(orderNo)
+                                    }
+                            }
+                        }.awaitAll()
+                }.associateBy { order -> order.goodsId }
             val registered = refreshRegisteredOrders(goodsIds)
             // 同设备并存时登记单优先（物理上同一台机器不会同时运行两单）。
             runningOrders.value = own + registered
-            return result.isSuccess
+            return Result.success(true)
         }
 
         /**
