@@ -94,16 +94,6 @@ fun HomeScreen(
             washerCardViewModel.refreshOnEntry(reason = trigger)
             showerViewModel.refresh()
         }
-        LaunchedEffect(Unit) {
-            OperationTrace.event(
-                logger = log,
-                action = "home-refresh",
-                category = "process",
-                outcome = null,
-                message = "home refresh requested by {}",
-                "entry",
-            )
-        }
         HomeForegroundRefreshEffect { refreshAll("foreground") }
         HomeNetworkRefreshEffect(networkViewModel.restored) { refreshAll("network-restored") }
         HomePullToRefreshContent(
