@@ -7,6 +7,7 @@ import com.ryanliu.flash.shower.data.ShowerDoor
 import com.ryanliu.flash.shower.data.ShowerHoldState
 import com.ryanliu.flash.shower.data.ShowerRepository
 import com.ryanliu.flash.shower.data.ShowerResumeOutcome
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -15,11 +16,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 浴室刷新单飞回归测试：并发刷新合并为一次引导，健康会话直接成功。
+ * 浴室刷新单飞回归测试：并发刷新合并为一次引导，健康会话走快照核对。
  */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 internal class ShowerStatusRefreshCoordinatorTest {
@@ -32,6 +34,8 @@ internal class ShowerStatusRefreshCoordinatorTest {
         healthy: Boolean,
     ) : ShowerRepository {
         val bootstrapCalls = AtomicInteger(0)
+        val reconcileCalls = AtomicInteger(0)
+        var reconcileResult: Result<Unit> = Result.success(Unit)
         private val healthyFlow = MutableStateFlow(healthy)
         private val connectedFlow = MutableStateFlow(healthy)
         private val inFlightFlow = MutableStateFlow(false)
@@ -95,6 +99,11 @@ internal class ShowerStatusRefreshCoordinatorTest {
             waiter: CompletableDeferred<Result<Unit>>,
         ): Result<Unit> = waiter.await()
 
+        override suspend fun reconcileLiveState(): Result<Unit> {
+            reconcileCalls.incrementAndGet()
+            return reconcileResult
+        }
+
         override fun setLiveSessionEnsureHandler(handler: () -> Unit) = Unit
 
         override fun setLiveRefreshInFlight(inFlight: Boolean) {
@@ -112,13 +121,28 @@ internal class ShowerStatusRefreshCoordinatorTest {
     }
 
     @Test
-    fun healthySession_succeedsWithoutBootstrap() =
+    fun healthySession_reconcilesWithoutBootstrap() =
         runTest {
             val repository = FakeShowerRepository(healthy = true)
             val coordinator = ShowerStatusRefreshCoordinator(repository, networkEpochSource, this)
             coordinator.refresh()
-            // 健康会话直接成功：不触发任何引导。
+            // 健康会话：拉取权威快照核对，不触发引导。
+            assertEquals(1, repository.reconcileCalls.get())
             assertEquals(0, repository.bootstrapCalls.get())
+        }
+
+    @Test
+    fun healthySession_reconcileFailure_retriesWithoutMarkingLiveFailed() =
+        runTest {
+            val repository = FakeShowerRepository(healthy = true)
+            repository.reconcileResult = Result.failure(IOException("断网"))
+            val coordinator = ShowerStatusRefreshCoordinator(repository, networkEpochSource, this)
+            val result = coordinator.refresh()
+            // 传输失败由执行器重试三次；核对失败不置实时状态失败标志。
+            assertTrue(result.isFailure)
+            assertEquals(3, repository.reconcileCalls.get())
+            assertEquals(0, repository.bootstrapCalls.get())
+            assertFalse(repository.liveRefreshFailed.value)
         }
 
     @Test
@@ -131,8 +155,9 @@ internal class ShowerStatusRefreshCoordinatorTest {
             advanceUntilIdle()
             first.await()
             second.await()
-            // 并发合并：两次调用只触发一次引导。
+            // 并发合并：两次调用只触发一次引导，不进入快照核对。
             assertEquals(1, repository.bootstrapCalls.get())
+            assertEquals(0, repository.reconcileCalls.get())
         }
 
     @Test
@@ -142,7 +167,7 @@ internal class ShowerStatusRefreshCoordinatorTest {
             val failing =
                 object : ShowerRepository by FakeShowerRepository(healthy = false) {
                     override fun beginLiveBootstrap(): CompletableDeferred<Result<Unit>> =
-                        CompletableDeferred(Result.failure(java.io.IOException("断")))
+                        CompletableDeferred(Result.failure(IOException("断")))
                 }
             val coordinator = ShowerStatusRefreshCoordinator(failing, networkEpochSource, this)
             coordinator.refresh()

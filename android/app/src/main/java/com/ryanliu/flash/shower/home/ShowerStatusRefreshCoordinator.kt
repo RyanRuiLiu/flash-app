@@ -51,9 +51,10 @@ class ShowerStatusRefreshCoordinator
                 }
             }
 
+        /** 健康会话下拉取权威快照核对；仅未健康时才重连引导。 */
         private suspend fun executeRefresh(): Result<Unit> =
             if (isLiveHealthy()) {
-                Result.success(Unit)
+                repository.reconcileLiveState()
             } else {
                 awaitBootstrapWithInFlight {
                     repository.beginLiveBootstrap()

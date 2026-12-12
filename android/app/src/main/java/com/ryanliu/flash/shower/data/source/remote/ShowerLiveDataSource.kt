@@ -5,6 +5,7 @@ import com.ryanliu.flash.shower.data.ShowerDoor
 import com.ryanliu.flash.shower.data.ShowerLiveStateStore
 import com.ryanliu.flash.shower.di.ShowerCoroutineScope
 import com.ryanliu.flash.shower.di.ShowerLiveOkHttpClient
+import java.io.IOException
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -33,6 +34,7 @@ private val log = LoggerFactory.getLogger("ShowerLiveDataSource")
  * - setAppForeground：ProcessLifecycle；后台断线但冻结上一帧 Grid。
  * - 意外断线：liveRefreshFailed → 状态槽「加载失败」，指数退避静默重连。
  * - 连接建立后补取全量：/stream 仅推送增量，握手完成后不发初始状态，须待设备上报才有帧。
+ * - 快照核对：健康会话下拉取 /devices 与 /doors，按推送版本合并（推送优先）。
  */
 @Singleton
 @Suppress("TooManyFunctions")
@@ -56,6 +58,16 @@ class ShowerLiveDataSource
         private val bootstrapDeadlineJob = AtomicReference<Job?>(null)
         private val backoffMs = AtomicLong(RECONNECT_BACKOFF_INITIAL_MS)
         private val sessionEnsureHandler = AtomicReference<(() -> Unit)?>(null)
+
+        /** 状态字段互斥：推送与快照核对并发改写同一组状态。 */
+        private val stateLock = Any()
+
+        /** 推送事实版本：每次应用推送即递增，供快照核对判断是否已被更新的事实覆盖。 */
+        private val deviceVersion = AtomicLong(0)
+        private val doorsVersion = AtomicLong(0)
+
+        /** 快照核对去重：同一时刻只跑一次。 */
+        private val reconcileInFlight = AtomicBoolean(false)
 
         @Volatile
         private var deviceOnline: Boolean = false
@@ -271,6 +283,8 @@ class ShowerLiveDataSource
                         OperationTrace.outcome(log, "unknown", "shower initial state skipped")
                         return@run
                     }
+                    val deviceVersionAtStart = deviceVersion.get()
+                    val doorsVersionAtStart = doorsVersion.get()
                     val devicesResult = remoteDataSource.getJson(ShowerApiConfig.PATH_DEVICES)
                     val doorsResult = remoteDataSource.getJson(ShowerApiConfig.PATH_DOORS)
                     if (gen != generation.get() ||
@@ -292,15 +306,117 @@ class ShowerLiveDataSource
                         failure(null, "shower initial state unavailable")
                         return@run
                     }
-                    if (online != null) {
-                        deviceOnline = online
-                    }
-                    if (fetchedDoors != null) {
-                        doors = fetchedDoors
-                    }
+                    applySnapshot(
+                        online = online,
+                        fetchedDoors = fetchedDoors,
+                        deviceVersionAtStart = deviceVersionAtStart,
+                        doorsVersionAtStart = doorsVersionAtStart,
+                    )
                     finalizeLiveBootstrapAndReleaseSnapshotWaiters()
-                    success("shower initial state loaded")
+                    success(
+                        "shower initial state loaded online={} doors={}",
+                        deviceOnline,
+                        doors.size,
+                    )
                 }
+            }
+        }
+
+        /**
+         * 权威快照核对：拉取设备在线标志与喷头列表，按推送版本栅栏合并。
+         *
+         * 只核对，不改首屏/失败状态；推送期间到达的事实优先，后到的快照不覆盖。
+         * 失败返回 failure 供刷新执行器重试；会话未就绪或已有核对在途时直接成功。
+         */
+        suspend fun reconcileSnapshot(): Result<Unit> =
+            if (!shouldStayConnected() ||
+                !hasCompletedLiveRefresh ||
+                !reconcileInFlight.compareAndSet(false, true)
+            ) {
+                Result.success(Unit)
+            } else {
+                try {
+                    reconcileOnce()
+                } finally {
+                    reconcileInFlight.set(false)
+                }
+            }
+
+        private suspend fun reconcileOnce(): Result<Unit> =
+            OperationTrace.run(log, "shower-snapshot-reconcile", "network") {
+                val gen = generation.get()
+                val deviceVersionAtStart = deviceVersion.get()
+                val doorsVersionAtStart = doorsVersion.get()
+                val devicesResult = remoteDataSource.getJson(ShowerApiConfig.PATH_DEVICES)
+                val doorsResult = remoteDataSource.getJson(ShowerApiConfig.PATH_DOORS)
+                val online =
+                    devicesResult.getOrNull()?.let { raw ->
+                        ShowerLiveMapping.parseDeviceOnline(raw, ShowerApiConfig.DEVICE_ID)
+                    }
+                val fetchedDoors =
+                    doorsResult.getOrNull()?.let { raw ->
+                        ShowerLiveMapping.parseDoorsResponse(raw)
+                    }
+                if (online == null && fetchedDoors == null) {
+                    failure(null, "shower snapshot unavailable")
+                    return@run Result.failure(
+                        IOException("shower snapshot unavailable"),
+                    )
+                }
+                if (gen != generation.get() ||
+                    !shouldStayConnected() ||
+                    !hasCompletedLiveRefresh
+                ) {
+                    success("shower snapshot discarded after session change")
+                    return@run Result.success(Unit)
+                }
+                val applied =
+                    applySnapshot(
+                        online = online,
+                        fetchedDoors = fetchedDoors,
+                        deviceVersionAtStart = deviceVersionAtStart,
+                        doorsVersionAtStart = doorsVersionAtStart,
+                    )
+                if (applied) {
+                    publishState(isSocketConnected = socketRef.get() != null)
+                }
+                success(
+                    "shower snapshot reconciled online={} doors={} applied={}",
+                    deviceOnline,
+                    doors.size,
+                    applied,
+                )
+                Result.success(Unit)
+            }
+
+        /** 按推送版本栅栏应用快照字段；返回是否有字段落地。 */
+        private fun applySnapshot(
+            online: Boolean?,
+            fetchedDoors: List<ShowerDoor>?,
+            deviceVersionAtStart: Long,
+            doorsVersionAtStart: Long,
+        ): Boolean {
+            var applied = false
+            synchronized(stateLock) {
+                if (online != null && deviceVersion.get() == deviceVersionAtStart) {
+                    deviceOnline = online
+                    applied = true
+                }
+                if (fetchedDoors != null && doorsVersion.get() == doorsVersionAtStart) {
+                    doors = fetchedDoors
+                    applied = true
+                }
+            }
+            return applied
+        }
+
+        /** 设备恢复在线且喷头列表为空时补一次快照核对；失败由下一次刷新兜底。 */
+        private fun requestSnapshotReconcile() {
+            if (!hasCompletedLiveRefresh || !shouldStayConnected()) {
+                return
+            }
+            scope.launch {
+                reconcileSnapshot()
             }
         }
 
@@ -311,7 +427,11 @@ class ShowerLiveDataSource
                 ?.let { skew -> clockSkewSeconds = skew }
             when (ShowerLiveMapping.messageType(message)) {
                 ShowerLiveMapping.TYPE_DOOR_UPDATE -> {
-                    doors = ShowerLiveMapping.parseDoorUpdate(message)
+                    val parsed = ShowerLiveMapping.parseDoorUpdate(message)
+                    synchronized(stateLock) {
+                        doors = parsed
+                        doorsVersion.incrementAndGet()
+                    }
                     if (!hasCompletedLiveRefresh) {
                         finalizeLiveBootstrapAndReleaseSnapshotWaiters()
                     } else {
@@ -321,11 +441,20 @@ class ShowerLiveDataSource
 
                 ShowerLiveMapping.TYPE_DEVICE_UPDATE -> {
                     val online = ShowerLiveMapping.parseDeviceUpdateOnline(message)
-                    if (online == true) {
-                        deviceOnline = true
-                    } else if (online == false) {
-                        deviceOnline = false
-                        doors = emptyList()
+                    if (online != null) {
+                        var recovered = false
+                        synchronized(stateLock) {
+                            recovered = !deviceOnline && online
+                            deviceOnline = online
+                            deviceVersion.incrementAndGet()
+                            if (!online) {
+                                doors = emptyList()
+                                doorsVersion.incrementAndGet()
+                            }
+                        }
+                        if (recovered && doors.isEmpty()) {
+                            requestSnapshotReconcile()
+                        }
                     }
                     publishState(isSocketConnected = true)
                 }
@@ -506,8 +635,12 @@ class ShowerLiveDataSource
 
         private fun publishDisconnected() {
             hasCompletedLiveRefresh = false
-            deviceOnline = false
-            doors = emptyList()
+            synchronized(stateLock) {
+                deviceOnline = false
+                doors = emptyList()
+                deviceVersion.incrementAndGet()
+                doorsVersion.incrementAndGet()
+            }
             stateStore.publishLiveState(
                 isSocketConnected = false,
                 deviceOnline = false,

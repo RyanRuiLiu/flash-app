@@ -256,6 +256,8 @@ internal class ShowerStatusCardViewModelTest {
             waiter: CompletableDeferred<Result<Unit>>,
         ): Result<Unit> = waiter.await()
 
+        override suspend fun reconcileLiveState(): Result<Unit> = Result.success(Unit)
+
         override fun setLiveSessionEnsureHandler(handler: () -> Unit) = Unit
 
         override fun setLiveRefreshInFlight(inFlight: Boolean) = Unit

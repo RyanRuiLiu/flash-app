@@ -91,7 +91,7 @@ fun ShowerStatusCard(
             doors = doors,
         )
 
-    // 进组合即请求 Ensure：连接健康时为 no-op，仅冷启动/失效时触发重连。
+    // 进组合即刷新：健康会话核对权威快照，冷启动/失效时触发重连引导。
     LaunchedEffect(Unit) {
         viewModel.refresh()
     }

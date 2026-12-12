@@ -175,6 +175,8 @@ class ShowerRepositoryImpl
                 Result.failure(TimeoutException())
             }
 
+        override suspend fun reconcileLiveState(): Result<Unit> = liveDataSource.reconcileSnapshot()
+
         override fun setLiveSessionEnsureHandler(handler: () -> Unit) {
             liveDataSource.setSessionEnsureHandler(handler)
         }

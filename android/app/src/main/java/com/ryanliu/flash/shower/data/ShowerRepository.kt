@@ -78,6 +78,9 @@ interface ShowerRepository {
     /** 等待引导完成；引导超时映射为超时异常以归一用户文案。 */
     suspend fun awaitLiveBootstrap(waiter: CompletableDeferred<Result<Unit>>): Result<Unit>
 
+    /** 核对权威快照（设备在线与喷头列表）；推送优先，后到的快照不覆盖。 */
+    suspend fun reconcileLiveState(): Result<Unit>
+
     /** 注册会话 Ensure 回调（连接缺失时触发主页刷新收敛）。 */
     fun setLiveSessionEnsureHandler(handler: () -> Unit)
 
