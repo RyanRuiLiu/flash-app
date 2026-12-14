@@ -10,7 +10,7 @@ package com.ryanliu.flash.shower.data.source.remote
  */
 internal object ShowerApiConfig {
     /** 服务端根地址，须以 `/` 结尾。 */
-    const val HTTPS_BASE = "https://ntu-shower.iseekdream.com/"
+    const val HTTPS_BASE = "https://ntu-shower.ryanliu.cn/"
 
     /** 固定绑定的设备。 */
     const val DEVICE_ID = "1c94310a536777d6"
@@ -41,7 +41,7 @@ internal object ShowerApiConfig {
      * 实时推送通道。客户端不得向该连接发送任何帧：服务端据此探测断连，收到一帧即结束会话。
      * 协议层 pong 由 OkHttp 的 pingInterval 自动应答。
      */
-    const val WSS_URL = "wss://ntu-shower.iseekdream.com/api/v1/stream?device_id=$DEVICE_ID"
+    const val WSS_URL = "wss://ntu-shower.ryanliu.cn/api/v1/stream?device_id=$DEVICE_ID"
 
     /** 命令 HTTP（assign/settle）超时（秒）。 */
     const val COMMAND_TIMEOUT_SECONDS = 30L
