@@ -1,5 +1,6 @@
 package com.ryanliu.flash.shower.data
 
+import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.shower.data.source.local.ShowerLocalDataSource
 import com.ryanliu.flash.shower.data.source.remote.ShowerApiConfig
 import com.ryanliu.flash.shower.data.source.remote.ShowerApiEnvelope
@@ -171,7 +172,7 @@ class ShowerRepositoryImpl
                 }
             } catch (error: TimeoutCancellationException) {
                 // 引导超时统一映射；文案仍走 showerFailureMessage 的「网络异常，请稍后重试」回落。
-                log.warn("浴室引导等待超时", error)
+                OperationTrace.failure(log, error, "浴室引导等待超时")
                 Result.failure(TimeoutException())
             }
 

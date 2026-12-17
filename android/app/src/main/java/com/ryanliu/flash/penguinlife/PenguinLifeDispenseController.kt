@@ -69,7 +69,7 @@ class PenguinLifeDispenseController
 
         /** 出水会话的 skuId（结算轮询用），准入成功即记录、结算完成移除。 */
         private val activeSkuIds = ConcurrentHashMap<String, String>()
-        private val log = LoggerFactory.getLogger(PenguinLifeDispenseController::class.java)
+        private val log = LoggerFactory.getLogger("PenguinLifeDispenseController")
 
         /**
          * 扫一扫槽位：最近一次扫码放行的设备（内存态，杀进程即清；重扫同一台由准入
@@ -166,7 +166,13 @@ class PenguinLifeDispenseController
             val job =
                 scope.launch {
                     withContext(operationContext) {
-                        log.info("water open start goodsId={}", device.goodsId)
+                        OperationTrace.subEvent(
+                            log,
+                            "water-open",
+                            null,
+                            "water open start goodsId={}",
+                            device.goodsId,
+                        )
                         runStart(device = device, usePointsDiscount = usePointsDiscount)
                     }
                 }
@@ -184,7 +190,13 @@ class PenguinLifeDispenseController
             val job =
                 scope.launch {
                     withContext(operationContext) {
-                        log.info("water stop start goodsId={}", goodsId)
+                        OperationTrace.subEvent(
+                            log,
+                            "water-stop",
+                            null,
+                            "water stop start goodsId={}",
+                            goodsId,
+                        )
                         try {
                             runStop(goodsId = goodsId, skuId = skuId)
                         } catch (error: CancellationException) {
@@ -211,7 +223,7 @@ class PenguinLifeDispenseController
             ).fold(
                 onFailure = { error ->
                     if (error !is PenguinLifeAdmissionBlockedException) {
-                        log.warn("开阀准入意外失败", error)
+                        OperationTrace.failure(log, error, "开阀准入意外失败")
                     }
                     fatal(goodsId, admissionFailureText(error))
                 },
@@ -259,7 +271,7 @@ class PenguinLifeDispenseController
             val unlock =
                 if (prep.isFailure) {
                     val prepError = prep.exceptionOrNull()!!
-                    log.warn("后付静默预检失败", prepError)
+                    OperationTrace.failure(log, prepError, "后付静默预检失败")
                     fatal(facts.goodsId, prepError.penguinLifeUserMessage())
                     null
                 } else {
@@ -269,7 +281,14 @@ class PenguinLifeDispenseController
                     )
                 }
             unlock?.let {
-                log.info("water unlock prepared orderNo={} msgId={}", it.orderNo, it.msgId)
+                OperationTrace.subEvent(
+                    log,
+                    "water-open",
+                    null,
+                    "water unlock prepared orderNo={} msgId={}",
+                    it.orderNo,
+                    it.msgId,
+                )
             }
             return when {
                 unlock == null -> {
@@ -277,13 +296,24 @@ class PenguinLifeDispenseController
                 }
 
                 !waterSyncRepository.awaitMsgSyncAck(unlock.msgId) -> {
-                    log.warn("water msg sync timeout msgId={}", unlock.msgId)
+                    OperationTrace.failure(
+                        log,
+                        null,
+                        "water msg sync timeout msgId={}",
+                        unlock.msgId,
+                    )
                     fatal(facts.goodsId, DEVICE_RESPONSE_TIMEOUT)
                     null
                 }
 
                 else -> {
-                    log.info("water msg sync ack msgId={}", unlock.msgId)
+                    OperationTrace.subEvent(
+                        log,
+                        "water-open",
+                        null,
+                        "water msg sync ack msgId={}",
+                        unlock.msgId,
+                    )
                     unlock
                 }
             }
@@ -307,7 +337,7 @@ class PenguinLifeDispenseController
                     ),
                 ).fold(
                     onFailure = { error ->
-                        log.warn("开阀失败", error)
+                        OperationTrace.failure(log, error, "开阀失败")
                         fatal(facts.goodsId, error.penguinLifeUserMessage())
                         null
                     },
@@ -320,7 +350,7 @@ class PenguinLifeDispenseController
         ) {
             waterSyncRepository.endWater(goodsId).fold(
                 onFailure = { error ->
-                    log.warn("结束用水失败", error)
+                    OperationTrace.failure(log, error, "结束用水失败")
                     fatal(goodsId, error.penguinLifeUserMessage().ifBlank { SETTLE_FAILED })
                 },
                 onSuccess = {
@@ -351,7 +381,7 @@ class PenguinLifeDispenseController
                     .waterSync(skuId)
                     .fold(
                         onFailure = { error ->
-                            log.warn("出水轮询失败", error)
+                            OperationTrace.failure(log, error, "出水轮询失败")
                             fatal(goodsId, error.penguinLifeUserMessage())
                             settled = true
                         },
@@ -396,29 +426,30 @@ class PenguinLifeDispenseController
                         setPhase(goodsId, PenguinLifeDevicePhase.Stopping)
                     }
                     val settleOrderNo = decision.orderNo.ifBlank { orderNo }
-                    val previousAction = MDC.get("event.action")
-                    MDC.put("event.action", "water-settle")
-                    log.info("water settle start orderNo={}", settleOrderNo)
-                    val succeeded =
-                        runAfterPaySettlement(
-                            waterSyncRepository = waterSyncRepository,
-                            orderNo = settleOrderNo,
-                            onNonFatalMessage = ::message,
-                            onFatalMessage = { text -> fatal(goodsId, text) },
-                        )
-                    if (succeeded) {
-                        logOutcome(
-                            "success",
-                            "water settle finished goodsId={} orderNo={}",
-                            goodsId,
+                    withContext(OperationTrace.context("water-settle")) {
+                        OperationTrace.subEvent(
+                            log,
+                            "water-settle",
+                            null,
+                            "water settle start orderNo={}",
                             settleOrderNo,
                         )
-                        setPhase(goodsId, PenguinLifeDevicePhase.Idle)
-                    }
-                    if (previousAction != null) {
-                        MDC.put("event.action", previousAction)
-                    } else {
-                        MDC.remove("event.action")
+                        val succeeded =
+                            runAfterPaySettlement(
+                                waterSyncRepository = waterSyncRepository,
+                                orderNo = settleOrderNo,
+                                onNonFatalMessage = ::message,
+                                onFatalMessage = { text -> fatal(goodsId, text) },
+                            )
+                        if (succeeded) {
+                            logOutcome(
+                                "success",
+                                "water settle finished goodsId={} orderNo={}",
+                                goodsId,
+                                settleOrderNo,
+                            )
+                            setPhase(goodsId, PenguinLifeDevicePhase.Idle)
+                        }
                     }
                     true
                 }

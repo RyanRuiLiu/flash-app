@@ -1,5 +1,6 @@
 package com.ryanliu.flash.penguinlife.data
 
+import com.ryanliu.flash.core.logging.OperationTrace
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.delay
 import org.slf4j.LoggerFactory
@@ -123,7 +124,7 @@ internal suspend fun runAfterPaySettlement(
         if (error is CancellationException) {
             throw error
         }
-        log.warn("后付结算失败", error)
+        OperationTrace.failure(log, error, "后付结算失败")
         onFatalMessage(Settlement.SETTLE_FAILED)
         return false
     }
@@ -159,7 +160,9 @@ private suspend fun pollOrderSyncUntilPaid(
 ): Boolean {
     repeat(Settlement.ORDER_SYNC_MAX_ATTEMPTS) { attempt ->
         val result = waterSyncRepository.orderSync(orderNo = orderNo, payType = payType)
-        result.exceptionOrNull()?.let { error -> log.warn("orderSync 轮询失败", error) }
+        result.exceptionOrNull()?.let { error ->
+            OperationTrace.failure(log, error, "orderSync 轮询失败")
+        }
         val snapshot = result.getOrNull()
         if (snapshot?.code == Settlement.ORDER_SYNC_SUCCESS_CODE) {
             return true

@@ -1,5 +1,6 @@
 package com.ryanliu.flash.penguinlife.session
 
+import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.penguinlife.core.PenguinLifeSession
 import com.ryanliu.flash.penguinlife.core.PenguinLifeSessionHolder
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiConfig
@@ -118,10 +119,10 @@ class PenguinLifeSessionRepository(
         } catch (error: CancellationException) {
             throw error
         } catch (error: IOException) {
-            log.warn("退出登录清理本地会话落盘失败，仅清内存会话", error)
+            OperationTrace.failure(log, error, "退出登录清理本地会话落盘失败，仅清内存会话")
             sessionHolder.set(PenguinLifeSession())
         } catch (error: GeneralSecurityException) {
-            log.warn("退出登录清理本地会话落盘失败，仅清内存会话", error)
+            OperationTrace.failure(log, error, "退出登录清理本地会话落盘失败，仅清内存会话")
             sessionHolder.set(PenguinLifeSession())
         }
     }

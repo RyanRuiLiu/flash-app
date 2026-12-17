@@ -25,7 +25,7 @@ class FlashApplication : Application() {
         // 在 Hilt 注入与任何 Logger 初始化之前提供文件目录；文件写入、轮转与保留由 logback.xml 配置。
         System.setProperty(LOG_DIR_PROPERTY, base.filesDir.absolutePath)
         // 提前初始化日志后端：首个业务事件若触发初始化，初始化会重置 MDC，导致该事件丢失 trace 字段。
-        LoggerFactory.getLogger(FlashApplication::class.java)
+        LoggerFactory.getLogger("FlashApplication")
     }
 
     override fun onCreate() {

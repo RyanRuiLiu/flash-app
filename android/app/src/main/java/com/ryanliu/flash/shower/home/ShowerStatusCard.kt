@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.shower.data.ShowerCredentials
 import com.ryanliu.flash.shower.data.ShowerDoor
 import com.ryanliu.flash.shower.data.ShowerHoldState
@@ -53,6 +54,9 @@ import kotlin.math.floor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.isActive
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("ShowerStatusCard")
 
 private const val TICK_INTERVAL_MS = 1_000L
 private const val MILLIS_PER_SECOND = 1000.0
@@ -221,6 +225,9 @@ private fun ShowerStatusContentSlot(
             }
 
             is ShowerStatusContentPhase.Message -> {
+                LaunchedEffect(phase.text) {
+                    OperationTrace.event(log, "user-message", "process", null, "{}", phase.text)
+                }
                 ShowerDoorGridStatusMessage(text = phase.text)
             }
 

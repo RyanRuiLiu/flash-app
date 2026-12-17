@@ -195,7 +195,7 @@ internal object ShowerModule {
             .addInterceptor(ShowerAuthInterceptor(credentialsHolder))
             .addInterceptor(
                 HttpLoggingInterceptor { message -> httpLog.info(message) }.apply {
-                    level = HttpLoggingInterceptor.Level.BASIC
+                    level = HttpLoggingInterceptor.Level.BODY
                 },
             ).build()
 

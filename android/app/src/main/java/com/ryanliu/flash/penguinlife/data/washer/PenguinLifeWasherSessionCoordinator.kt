@@ -90,7 +90,13 @@ internal class PenguinLifeWasherSessionCoordinator
             loadJob =
                 scope.launch {
                     withContext(OperationTrace.context("washer-load")) {
-                        log.info("washer load start goodsId={}", goodsId)
+                        OperationTrace.subEvent(
+                            log,
+                            "washer-load",
+                            null,
+                            "washer load start goodsId={}",
+                            goodsId,
+                        )
                         try {
                             val parts = loadDeviceParts(goodsId)
                             // 预选上次选中的洗衣类型（全局）；无记录时取第一个可扫码机型。
@@ -321,7 +327,12 @@ internal class PenguinLifeWasherSessionCoordinator
             priceJob =
                 scope.launch {
                     withContext(OperationTrace.context("washer-price-retry")) {
-                        log.info("washer price retry start")
+                        OperationTrace.subEvent(
+                            log,
+                            "washer-price-retry",
+                            null,
+                            "washer price retry start",
+                        )
                         try {
                             val priced = ensurePriced(session)
                             publishRetryPrice(session, priced)
@@ -416,7 +427,7 @@ internal class PenguinLifeWasherSessionCoordinator
             val job =
                 scope.launch {
                     withContext(OperationTrace.context(action)) {
-                        log.info("{} start", action)
+                        OperationTrace.subEvent(log, action, null, "{} start", action)
                         var aborted = false
                         paymentMutex.withLock {
                             try {
@@ -511,7 +522,7 @@ internal class PenguinLifeWasherSessionCoordinator
             priceJob =
                 scope.launch {
                     withContext(OperationTrace.context(action)) {
-                        log.info("{} start", action)
+                        OperationTrace.subEvent(log, action, null, "{} start", action)
                         if (search) {
                             searchBestPrice(session)
                             return@withContext
@@ -624,7 +635,7 @@ internal class PenguinLifeWasherSessionCoordinator
                 try {
                     ensurePayMethod(best)
                 } catch (error: PricingFailure) {
-                    log.warn("比价完成后获取支付渠道失败", error)
+                    OperationTrace.failure(log, error, "比价完成后获取支付渠道失败")
                     best
                 }
             publishComparison(base, COMPARE_ACCOUNT_COUNT, withPayMethod, running = false)
@@ -654,7 +665,7 @@ internal class PenguinLifeWasherSessionCoordinator
             val result = source.acquireToken()
             val token = result.getOrNull()
             if (token == null) {
-                log.warn("比价候选领取会话失败", result.exceptionOrNull())
+                OperationTrace.failure(log, result.exceptionOrNull(), "比价候选领取会话失败")
             }
             return token
         }
@@ -674,7 +685,7 @@ internal class PenguinLifeWasherSessionCoordinator
                         ),
                     )
                 } catch (error: PricingFailure) {
-                    log.warn("比价候选测价失败", error)
+                    OperationTrace.failure(log, error, "比价候选测价失败")
                     null
                 } ?: return null
             return AutoPreview(session = result.first, preview = result.second)
@@ -686,12 +697,12 @@ internal class PenguinLifeWasherSessionCoordinator
                 try {
                     reselectIfInterception(candidate.session, candidate.preview)
                 } catch (error: PricingFailure) {
-                    log.warn("比价候选确认失败", error)
+                    OperationTrace.failure(log, error, "比价候选确认失败")
                     null
                 } ?: return null
             val price = preview.realPrice?.toBigDecimalOrNull()
             if (price == null) {
-                log.warn("比价确认价格缺失: {}", preview.realPrice)
+                OperationTrace.failure(log, null, "比价确认价格缺失: {}", preview.realPrice)
             }
             return price?.let { ConfirmedCandidate(candidate.session.copy(preview = preview), it) }
         }
@@ -1247,7 +1258,7 @@ internal class PenguinLifeWasherSessionCoordinator
                 pollUntilTrue(PAY_STATUS_ATTEMPTS, POLL_DELAY_MILLIS) {
                     orderRepository
                         .payStatus(orderNo, payType = payType, payToken = session.payToken)
-                        .onFailure { error -> log.warn("支付状态轮询失败", error) }
+                        .onFailure { error -> OperationTrace.failure(log, error, "支付状态轮询失败") }
                         .getOrNull()
                 }
             if (!paid) {
@@ -1283,7 +1294,7 @@ internal class PenguinLifeWasherSessionCoordinator
                 pollUntilTrue(START_ATTEMPTS, POLL_DELAY_MILLIS) {
                     orderRepository
                         .deviceIsStart(startOrderNo, payToken = session.payToken)
-                        .onFailure { error -> log.warn("设备启动轮询失败", error) }
+                        .onFailure { error -> OperationTrace.failure(log, error, "设备启动轮询失败") }
                         .getOrNull()
                 }
             if (!started) {
@@ -1344,7 +1355,7 @@ internal class PenguinLifeWasherSessionCoordinator
                 pollUntilTrue(START_ATTEMPTS, POLL_DELAY_MILLIS) {
                     orderRepository
                         .syncMachine(msgId)
-                        .onFailure { error -> log.warn("设备同步轮询失败", error) }
+                        .onFailure { error -> OperationTrace.failure(log, error, "设备同步轮询失败") }
                         .getOrNull()
                 }
             if (!synced) {
@@ -1527,7 +1538,7 @@ private suspend fun resolveLocation(
     val outline =
         orderRepository
             .fetchShopOutline(orgId, session.goodsId)
-            .onFailure { error -> log.warn("门店轮廓获取失败，回退零坐标", error) }
+            .onFailure { error -> OperationTrace.failure(log, error, "门店轮廓获取失败，回退零坐标") }
             .getOrNull()
     val lat = outline?.lat
     val lng = outline?.lng

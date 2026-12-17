@@ -23,10 +23,15 @@
                 <logLevel/>
                 <logLevelValue/>
                 <mdc/>
-                <stackTrace/>
+                <stackTrace>
+                    <fieldName>error.stack_trace</fieldName>
+                </stackTrace>
             </providers>
         </encoder>
     </appender>
+
+    <!-- 浴室 WSS 帧正文按 DEBUG 输出：单独开启该 logger 级别，使其落入本地日志文件。 -->
+    <logger name="OkHttp-WSS" level="DEBUG" />
 
     <root level="INFO">
         <appender-ref ref="FILE" />

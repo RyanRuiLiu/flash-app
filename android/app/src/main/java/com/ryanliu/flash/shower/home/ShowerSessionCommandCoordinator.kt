@@ -104,7 +104,13 @@ class ShowerSessionCommandCoordinator
             scope.launch {
                 try {
                     withContext(OperationTrace.context("shower-assign")) {
-                        log.info("shower assign start doorNo={}", doorNo)
+                        OperationTrace.subEvent(
+                            log,
+                            "shower-assign",
+                            null,
+                            "shower assign start doorNo={}",
+                            doorNo,
+                        )
                         val result = repository.assignDoor(doorId = doorNo, pair = pair)
                         emitCommandResult(result)
                         result.fold(
@@ -141,7 +147,13 @@ class ShowerSessionCommandCoordinator
             scope.launch {
                 try {
                     withContext(OperationTrace.context("shower-settle")) {
-                        log.info("shower settle start doorNo={}", doorNo)
+                        OperationTrace.subEvent(
+                            log,
+                            "shower-settle",
+                            null,
+                            "shower settle start doorNo={}",
+                            doorNo,
+                        )
                         val result = repository.settleDoor(pair = pair)
                         emitCommandResult(result)
                         result.fold(
@@ -265,7 +277,10 @@ class ShowerSessionCommandCoordinator
                     "shower-water-open"
                 }
             withContext(OperationTrace.context(actionName)) {
-                log.info(
+                OperationTrace.subEvent(
+                    log,
+                    actionName,
+                    null,
                     "shower water command start doorNo={} action={}",
                     door.doorNo,
                     action,
@@ -313,7 +328,7 @@ class ShowerSessionCommandCoordinator
                 .onSuccess { statuses ->
                     waterBoardStatusesState.value = statuses
                 }.onFailure { error ->
-                    log.warn("水控板状态刷新失败", error)
+                    OperationTrace.failure(log, error, "水控板状态刷新失败")
                 }
         }
 

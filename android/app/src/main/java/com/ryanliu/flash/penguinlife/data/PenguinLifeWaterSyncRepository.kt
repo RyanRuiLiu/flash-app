@@ -1,5 +1,6 @@
 package com.ryanliu.flash.penguinlife.data
 
+import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeAfterPayCreatingDto
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiConfig
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeOrderRisk
@@ -118,7 +119,7 @@ class PenguinLifeWaterSyncRepository(
                     }
                 },
                 onFailure = { error ->
-                    log.warn("msgSync 轮询失败", error)
+                    OperationTrace.failure(log, error, "msgSync 轮询失败")
                 },
             )
             delay(MSG_SYNC_POLL_MS)

@@ -45,6 +45,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ryanliu.flash.R
+import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.penguinlife.data.LABEL_IDLE
 import com.ryanliu.flash.penguinlife.data.LABEL_IN_USE
 import com.ryanliu.flash.penguinlife.data.LABEL_RESERVED
@@ -53,6 +54,9 @@ import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherAttachItem
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherSku
 import com.ryanliu.flash.ui.component.FlashToastEffect
 import com.ryanliu.flash.ui.theme.Tokens
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("PenguinLifeWasherScreen")
 
 private const val PAGE_TITLE = "洗衣机"
 
@@ -202,8 +206,12 @@ private fun WasherScreenContent(
         }
 
         uiState.device == null -> {
+            val message = uiState.errorMessage ?: "设备信息加载失败"
+            LaunchedEffect(message) {
+                OperationTrace.event(log, "user-message", "process", null, "{}", message)
+            }
             Text(
-                text = uiState.errorMessage ?: "设备信息加载失败",
+                text = message,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.error,
                 modifier =

@@ -337,6 +337,12 @@ private fun PenguinLifeScanOverlay(
             } else {
                 PenguinLifeScanScreenCopy.CAMERA_PERMISSION_HINT
             }
+        val promptShown = !hasCameraPermission || liveTipMessage != null
+        LaunchedEffect(promptShown, message) {
+            if (promptShown) {
+                OperationTrace.event(log, "user-message", "process", null, "{}", message)
+            }
+        }
         Text(
             text = message,
             style = MaterialTheme.typography.titleMedium,

@@ -7,7 +7,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.ryanliu.flash.core.logging.OperationTrace
 import kotlinx.coroutines.flow.Flow
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("FlashToastEffect")
 
 /**
  * Toast 通道：流中每条消息弹出一次；空白文案已由发射方过滤。
@@ -21,6 +25,7 @@ fun FlashToastEffect(messages: Flow<String>) {
     LaunchedEffect(messages, lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             messages.collect { message ->
+                OperationTrace.event(log, "user-message", "process", null, "{}", message)
                 Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
             }
         }

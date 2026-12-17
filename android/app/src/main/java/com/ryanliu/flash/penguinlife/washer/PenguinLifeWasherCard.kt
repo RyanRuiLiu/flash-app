@@ -13,12 +13,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherPreset
 import com.ryanliu.flash.ui.component.FlashElevatedCard
 import com.ryanliu.flash.ui.component.FlashMetricColumn
 import com.ryanliu.flash.ui.component.FlashToastEffect
 import com.ryanliu.flash.ui.theme.Tokens
 import kotlinx.coroutines.delay
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("PenguinLifeWasherCard")
 
 private const val CARD_TICK_MS = 1_000L
 
@@ -62,6 +66,15 @@ internal fun PenguinLifeWasherCard(
     val uiState by viewModel.cardState.collectAsStateWithLifecycle()
     var nowEpochMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     FlashToastEffect(messages = viewModel.messages)
+    val faultMessages =
+        uiState.devices.mapNotNull { device ->
+            uiState.runningOrders[device.goodsId]?.faultText
+        }
+    LaunchedEffect(faultMessages) {
+        faultMessages.forEach { message ->
+            OperationTrace.event(log, "user-message", "process", null, "{}", message)
+        }
+    }
     LaunchedEffect(Unit) {
         while (true) {
             nowEpochMs = System.currentTimeMillis()

@@ -1,5 +1,6 @@
 package com.ryanliu.flash.penguinlife.data
 
+import com.ryanliu.flash.core.logging.OperationTrace
 import kotlin.coroutines.cancellation.CancellationException
 import org.slf4j.LoggerFactory
 
@@ -66,7 +67,7 @@ internal suspend fun resolveOutlineCoordinates(
             }
         },
         onFailure = { error ->
-            log.warn("店铺轮廓获取失败，回退零坐标", error)
+            OperationTrace.failure(log, error, "店铺轮廓获取失败，回退零坐标")
             PenguinLifeAdmissionConstants.FALLBACK_COORDINATE to
                 PenguinLifeAdmissionConstants.FALLBACK_COORDINATE
         },

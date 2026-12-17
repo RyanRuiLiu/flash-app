@@ -165,7 +165,7 @@ internal object XinghuoModule {
                 .addInterceptor(XinghuoAuthInterceptor(sessionHolder))
         builder.addInterceptor(
             HttpLoggingInterceptor { message -> httpLog.info(message) }.apply {
-                level = HttpLoggingInterceptor.Level.BASIC
+                level = HttpLoggingInterceptor.Level.BODY
             },
         )
         return builder.build()

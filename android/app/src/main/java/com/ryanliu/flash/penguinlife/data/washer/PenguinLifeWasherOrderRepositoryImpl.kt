@@ -1,5 +1,6 @@
 package com.ryanliu.flash.penguinlife.data.washer
 
+import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.penguinlife.data.PenguinLifeShopOutlineSnapshot
 import com.ryanliu.flash.penguinlife.data.toShopOutlineSnapshot
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiConfig
@@ -321,7 +322,7 @@ internal class PenguinLifeWasherOrderRepositoryImpl
                     } else {
                         null
                     }
-                }.onFailure { error -> log.warn("故障查询获取失败", error) }
+                }.onFailure { error -> OperationTrace.failure(log, error, "故障查询获取失败") }
                 .getOrNull()
 
         private companion object {

@@ -195,7 +195,7 @@ internal class PenguinLifeWasherCardViewModel
                                             if (error.penguinLifeBusinessMessageOrNull() == null) {
                                                 transportError.compareAndSet(null, error)
                                             }
-                                            log.warn("设备短状态获取失败", error)
+                                            OperationTrace.failure(log, error, "设备短状态获取失败")
                                         }.getOrNull()
                                         ?.toWasherStatusEntry()
                             }
@@ -215,7 +215,7 @@ internal class PenguinLifeWasherCardViewModel
                     displayTag = DISPLAY_TAG_WASH_AND_DRY,
                 )
             if (result.isFailure) {
-                log.warn("运行订单刷新失败，运行单已清空", result.exceptionOrNull())
+                OperationTrace.failure(log, result.exceptionOrNull(), "运行订单刷新失败，运行单已清空")
                 runningOrders.value = refreshRegisteredOrders(goodsIds)
                 return Result.failure(
                     result.exceptionOrNull() ?: IllegalStateException("washer order list failed"),
@@ -267,7 +267,7 @@ internal class PenguinLifeWasherCardViewModel
                             if (error.penguinLifeBusinessMessageOrNull() != null) {
                                 removeIfUnchanged(entry)
                             } else {
-                                log.warn("扫码洗衣机订单查询失败，保留登记待重试", error)
+                                OperationTrace.failure(log, error, "扫码洗衣机订单查询失败，保留登记待重试")
                             }
                         },
                     )
@@ -323,9 +323,9 @@ internal class PenguinLifeWasherCardViewModel
                                         val transport =
                                             error.penguinLifeBusinessMessageOrNull() == null
                                         if (transport) {
-                                            log.warn("登记订单状态查询失败，保留登记待重试", error)
+                                            OperationTrace.failure(log, error, "登记订单状态查询失败，保留登记待重试")
                                         } else {
-                                            log.warn("登记订单判定失效，移除登记", error)
+                                            OperationTrace.failure(log, error, "登记订单判定失效，移除登记")
                                             runningOrderStore.remove(entry.orderId)
                                         }
                                         null

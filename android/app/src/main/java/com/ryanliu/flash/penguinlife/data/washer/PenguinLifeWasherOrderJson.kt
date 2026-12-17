@@ -1,5 +1,6 @@
 package com.ryanliu.flash.penguinlife.data.washer
 
+import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeJson
 import java.math.BigDecimal
 import kotlinx.serialization.Serializable
@@ -115,7 +116,7 @@ private fun parseWasherPromotionOptions(promotionsJson: String?): List<WasherPro
                     .orEmpty()
             }
     }.onFailure { error ->
-        log.warn("促销选项解析失败，按空选项处理", error)
+        OperationTrace.failure(log, error, "促销选项解析失败，按空选项处理")
     }.getOrDefault(emptyList())
 
 private fun washerForbiddenEntry(orgId: String?): JsonObject? =

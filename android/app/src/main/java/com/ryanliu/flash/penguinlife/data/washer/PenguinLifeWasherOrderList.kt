@@ -1,5 +1,6 @@
 package com.ryanliu.flash.penguinlife.data.washer
 
+import com.ryanliu.flash.core.logging.OperationTrace
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -122,7 +123,7 @@ internal suspend fun PenguinLifeWasherRunningOrder.withServerCompleteTime(
 ): PenguinLifeWasherRunningOrder =
     orderId
         ?.let { orderId -> fetchDetail(orderId) }
-        ?.onFailure { error -> log.warn("订单详情获取失败，倒计时回退标记时长", error) }
+        ?.onFailure { error -> OperationTrace.failure(log, error, "订单详情获取失败，倒计时回退标记时长") }
         ?.getOrNull()
         ?.let { detail -> penguinLifeWasherParseCompleteTime(detail.completeTime) }
         ?.let { completeTime -> copy(completeTimeEpochMs = completeTime) }
