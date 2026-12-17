@@ -7,14 +7,18 @@
         <file>${LOG_DIR}/logs/flash.log</file>
         <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
             <fileNamePattern>${LOG_DIR}/logs/flash.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
-            <maxFileSize>2MB</maxFileSize>
+            <maxFileSize>100MB</maxFileSize>
             <maxHistory>30</maxHistory>
-            <totalSizeCap>100MB</totalSizeCap>
+            <totalSizeCap>1GB</totalSizeCap>
         </rollingPolicy>
         <encoder class="net.logstash.logback.encoder.LoggingEventCompositeJsonEncoder">
             <!-- logback-android 3.0.0 的 lite Logback 缺少 ILoggingEvent.getMarker，
                  不启用 tags/logstashMarkers provider；其余字段对齐 LogstashEncoder 默认输出。 -->
             <providers>
+                <!-- 协议层日志不经过 OperationTrace，统一由编码器输出全局服务名。 -->
+                <pattern>
+                    <pattern>{"service.name":"flash"}</pattern>
+                </pattern>
                 <timestamp/>
                 <version/>
                 <message/>

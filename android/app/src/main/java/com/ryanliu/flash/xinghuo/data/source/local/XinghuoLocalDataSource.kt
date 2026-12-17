@@ -184,9 +184,19 @@ class XinghuoLocalDataSource(
 
     private fun decodeField(raw: String?): String? =
         when {
-            raw == null -> null
-            raw.isEmpty() -> ""
-            else -> runCatching { secretCipher.decrypt(raw) }.getOrNull()
+            raw == null -> {
+                null
+            }
+
+            raw.isEmpty() -> {
+                ""
+            }
+
+            else -> {
+                runCatching { secretCipher.decrypt(raw) }
+                    .onFailure { error -> OperationTrace.failure(log, error, "星火本地凭据解密失败") }
+                    .getOrNull()
+            }
         }
 
     private sealed class AuthDecode {

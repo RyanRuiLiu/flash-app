@@ -15,8 +15,6 @@ import org.slf4j.MDC
  */
 object OperationTrace {
     private const val TRACE_ID = "trace.id"
-    private const val SERVICE_NAME = "service.name"
-    private const val SERVICE_NAME_VALUE = "flash"
     private const val EVENT_CATEGORY = "event.category"
     private const val EVENT_ACTION = "event.action"
     private const val EVENT_OUTCOME = "event.outcome"
@@ -37,7 +35,6 @@ object OperationTrace {
         return MDCContext(
             mapOf(
                 TRACE_ID to traceId,
-                SERVICE_NAME to SERVICE_NAME_VALUE,
                 EVENT_CATEGORY to category,
                 EVENT_ACTION to action,
             ),
@@ -81,18 +78,31 @@ object OperationTrace {
         message: String,
         vararg args: Any?,
     ) {
+        event(logger, action, category, outcome, emptyMap(), message, *args)
+    }
+
+    /** 独立事件，附带额外 ECS 字段（如启动元数据 service.version）。 */
+    fun event(
+        logger: Logger,
+        action: String,
+        category: String,
+        outcome: String?,
+        fields: Map<String, String>,
+        message: String,
+        vararg args: Any?,
+    ) {
         val previous = MDC.getCopyOfContextMap()
-        val fields =
+        val eventFields =
             buildMap {
+                putAll(fields)
                 put(TRACE_ID, newTraceId())
-                put(SERVICE_NAME, SERVICE_NAME_VALUE)
                 put(EVENT_CATEGORY, category)
                 put(EVENT_ACTION, action)
                 if (outcome != null) {
                     put(EVENT_OUTCOME, outcome)
                 }
             }
-        MDC.setContextMap(fields)
+        MDC.setContextMap(eventFields)
         log(logger, outcome, message, *args)
         if (previous != null) {
             MDC.setContextMap(previous)

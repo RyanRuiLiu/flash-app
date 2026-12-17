@@ -1,5 +1,6 @@
 package com.ryanliu.flash.penguinlife.data
 
+import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeAfterPayCreatingDto
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeGoodsDetailDto
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeGoodsSkuDto
@@ -10,6 +11,9 @@ import com.ryanliu.flash.penguinlife.remote.PenguinLifeWaterMsgSyncDto
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeWaterSyncDto
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeWaterUnlockDto
 import kotlinx.serialization.Serializable
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("PenguinLifeDispenseSnapshots")
 
 /** `goods/normal/details` 开阀前快照。 */
 data class PenguinLifeGoodsDetailSnapshot(
@@ -104,7 +108,8 @@ internal fun String?.parseGoodsDetailFlowmeter(): Int? {
     }
     return runCatching {
         json.decodeFromString<PenguinLifeGoodsSkuExtAttrDto>(raw).flowmeter
-    }.getOrNull()
+    }.onFailure { error -> OperationTrace.failure(log, error, "商品详情 flowmeter 解析失败") }
+        .getOrNull()
 }
 
 /** 解析 `skus[].extAttr.level[0].price`；缺省为 null。 */
@@ -119,7 +124,8 @@ internal fun String?.parseSkuBillingRate(): String? {
             .level
             ?.firstOrNull()
             ?.price
-    }.getOrNull()
+    }.onFailure { error -> OperationTrace.failure(log, error, "SKU 价格解析失败") }
+        .getOrNull()
 }
 
 private val json = PenguinLifeJson

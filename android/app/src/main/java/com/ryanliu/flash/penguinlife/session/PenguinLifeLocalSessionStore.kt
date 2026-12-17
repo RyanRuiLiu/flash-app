@@ -101,8 +101,15 @@ class PenguinLifeLocalSessionStore(
 
     private fun decodeField(raw: String?): String? =
         when {
-            raw.isNullOrEmpty() -> ""
-            else -> runCatching { secretCipher.decrypt(raw) }.getOrNull()
+            raw.isNullOrEmpty() -> {
+                ""
+            }
+
+            else -> {
+                runCatching { secretCipher.decrypt(raw) }
+                    .onFailure { error -> OperationTrace.failure(log, error, "胖乖本地会话解密失败") }
+                    .getOrNull()
+            }
         }
 
     private fun Preferences.decodeSession(): SessionDecode {

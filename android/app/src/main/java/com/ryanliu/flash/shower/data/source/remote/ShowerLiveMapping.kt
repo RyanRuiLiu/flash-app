@@ -1,5 +1,6 @@
 package com.ryanliu.flash.shower.data.source.remote
 
+import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.shower.data.ShowerDoor
 import java.time.Instant
 import kotlinx.serialization.json.JsonArray
@@ -9,6 +10,9 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("ShowerLiveMapping")
 
 /** WSS 消息映射（仅认 `door.update` / `device.update`）。 */
 @Suppress("TooManyFunctions")
@@ -69,7 +73,9 @@ internal object ShowerLiveMapping {
         if (text.isNullOrEmpty()) {
             return null
         }
-        return runCatching { Instant.parse(text).epochSecond }.getOrNull()
+        return runCatching { Instant.parse(text).epochSecond }
+            .onFailure { error -> OperationTrace.failure(log, error, "WSS 时间解析失败 raw={}", text) }
+            .getOrNull()
     }
 
     /** 从 `GET /api/v1/devices` 响应读取目标设备的在线标志；设备不存在返回 null。 */
@@ -77,7 +83,10 @@ internal object ShowerLiveMapping {
         raw: String,
         deviceId: String,
     ): Boolean? {
-        val element = runCatching { json.parseToJsonElement(raw) }.getOrNull() ?: return null
+        val element =
+            runCatching { json.parseToJsonElement(raw) }
+                .onFailure { error -> OperationTrace.failure(log, error, "浴室设备列表解析失败") }
+                .getOrNull() ?: return null
         return (element as? JsonArray)
             ?.mapNotNull { item -> item as? JsonObject }
             ?.firstOrNull { item -> item.stringOrNull("device_id") == deviceId }
@@ -88,7 +97,10 @@ internal object ShowerLiveMapping {
 
     /** 从 `GET /api/v1/doors` 响应解析喷头列表。 */
     fun parseDoorsResponse(raw: String): List<ShowerDoor> {
-        val element = runCatching { json.parseToJsonElement(raw) }.getOrNull()
+        val element =
+            runCatching { json.parseToJsonElement(raw) }
+                .onFailure { error -> OperationTrace.failure(log, error, "浴室喷头列表解析失败") }
+                .getOrNull()
         return parseDoors(element as? JsonArray)
     }
 

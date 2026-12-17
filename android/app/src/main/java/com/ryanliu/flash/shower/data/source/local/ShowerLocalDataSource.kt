@@ -122,6 +122,8 @@ class ShowerLocalDataSource(
                                 PAIRS_SERIALIZER,
                                 it,
                             )
+                        }.onFailure { error ->
+                            OperationTrace.failure(log, error, "浴室账号列表解析失败")
                         }.getOrNull()
                     }
                 if (apikey == null || pairs == null) {
@@ -134,9 +136,19 @@ class ShowerLocalDataSource(
 
     private fun decodeField(raw: String?): String? =
         when {
-            raw == null -> null
-            raw.isEmpty() -> ""
-            else -> runCatching { secretCipher.decrypt(raw) }.getOrNull()
+            raw == null -> {
+                null
+            }
+
+            raw.isEmpty() -> {
+                ""
+            }
+
+            else -> {
+                runCatching { secretCipher.decrypt(raw) }
+                    .onFailure { error -> OperationTrace.failure(log, error, "浴室本地凭据解密失败") }
+                    .getOrNull()
+            }
         }
 
     private sealed class CredentialsDecode {

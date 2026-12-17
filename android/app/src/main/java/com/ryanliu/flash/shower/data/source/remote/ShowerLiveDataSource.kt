@@ -421,7 +421,18 @@ class ShowerLiveDataSource
         }
 
         private fun handleMessage(text: String) {
-            val message = ShowerLiveMapping.parseObject(text) ?: return
+            val message =
+                ShowerLiveMapping.parseObject(text)
+                    ?: run {
+                        OperationTrace.event(
+                            logger = log,
+                            action = "shower-wss-parse",
+                            category = "network",
+                            outcome = "failure",
+                            message = "wss message parse failed",
+                        )
+                        return
+                    }
             ShowerLiveMapping
                 .calibrateClockSkew(message, clockSeconds())
                 ?.let { skew -> clockSkewSeconds = skew }

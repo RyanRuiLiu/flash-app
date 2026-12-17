@@ -28,7 +28,7 @@
 
 - 转场期导航阻断：目的地生命周期 RESUMED 守卫，出屏页残留交互不触发二次弹栈
 - 深色主题：Compose 跟随系统 + `values-night` 深色窗口背景
-- 日志：SLF4J + Logback JSON 本地文件，字段遵循 ECS，业务事件经 OperationTrace 记录（`trace.id`、`event.*`、`error.*`），用户提示在展示出口记录 `user-message` 事件；HTTP 经 OkHttp HttpLoggingInterceptor 以 BODY 级别记录请求/响应详情（所有构建），浴室 WSS 帧经 `OkHttp-WSS` logger 记录；失败路径必须落日志或向用户提示
+- 日志：SLF4J + Logback JSON 本地文件（单文件 100 MB、保留 30 天、总量 1 GB），字段遵循 ECS（编码器全局输出 `service.name`，`app-start` 附加 `service.version`），业务事件经 OperationTrace 记录（`trace.id`、`event.*`、`error.*`），容错解析与解密失败须落 failure，用户提示在展示出口记录 `user-message` 事件；HTTP 经 OkHttp HttpLoggingInterceptor 以 BODY 级别记录请求/响应详情（所有构建），浴室 WSS 帧经 `OkHttp-WSS` logger 记录；失败路径必须落日志或向用户提示
 - 错误处理：取消异常必须向上传播；DataStore 写失败向用户提示；错误文案单一来源
 - 错误文案二元分类：业务失败透传服务端原文；传输失败（DNS/超时/无业务体 HTTP/解析）统一「网络异常，请稍后重试」
 - 网络切换自愈：`core/network/NetworkWatcher` 单点注册默认网络回调，状态以 `activeNetwork` 与其 `NET_CAPABILITY_VALIDATED` 实时查询为准（回调仅作重算触发，跃迁判定不依赖回调到达顺序；WiFi 已连未验证的僵尸期按不可用处理）。主页胖乖卡片收集验证位状态刷新，浴室 WSS 收集默认网络对象变更重建（TCP 连接不跨网络存活）；消费方以各自的进行中守卫合并抖动

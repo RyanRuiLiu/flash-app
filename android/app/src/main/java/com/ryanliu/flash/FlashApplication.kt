@@ -15,6 +15,8 @@ import org.slf4j.LoggerFactory
 
 private val log = LoggerFactory.getLogger("FlashApplication")
 
+private val appVersion = "${BuildConfig.VERSION_NAME}+${BuildConfig.VERSION_CODE}"
+
 /**
  * 应用入口：挂载 Hilt 依赖容器，初始化本地文件日志，并在进程启动时完成本地会话水合。
  */
@@ -59,6 +61,7 @@ class FlashApplication : Application() {
             action = "app-start",
             category = "process",
             outcome = "success",
+            fields = mapOf("service.version" to appVersion),
             message = "flash app started",
         )
     }

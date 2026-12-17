@@ -1,5 +1,6 @@
 package com.ryanliu.flash.shower.data.source.remote
 
+import com.ryanliu.flash.core.logging.OperationTrace
 import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.resume
@@ -19,6 +20,9 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("ShowerRemoteDataSource")
 
 /**
  * 浴室状态远端数据源。
@@ -225,7 +229,8 @@ class ShowerRemoteDataSource(
                 .jsonObject["detail"]
                 ?.jsonPrimitive
                 ?.contentOrNull
-        }.getOrNull()
+        }.onFailure { error -> OperationTrace.failure(log, error, "浴室错误详情解析失败") }
+            .getOrNull()
 
     private suspend fun Call.await(): Response =
         suspendCancellableCoroutine { continuation ->

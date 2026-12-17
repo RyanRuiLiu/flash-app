@@ -1,5 +1,6 @@
 package com.ryanliu.flash.penguinlife.data.washer
 
+import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiConfig
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeJson
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherCombineDetailDto
@@ -9,6 +10,9 @@ import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherHealthDto
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherOrderDto
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherPayChannelDto
 import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherPrePayDto
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("PenguinLifeWasherOrderMapping")
 
 /** `trade/create` → 建单结果。 */
 internal fun PenguinLifeWasherCreateDto.toWasherCreatedOrder(): PenguinLifeWasherCreatedOrder =
@@ -119,8 +123,10 @@ internal fun kotlinx.serialization.json.JsonElement?.markMinutesFromSkuInfo(): I
                                 MarkMinutesDto.serializer(),
                                 text,
                             ).markMinutes
-                    }
-                }.getOrNull()
+                    }.onFailure { error ->
+                        OperationTrace.failure(log, error, "skuInfo markMinutes 解析失败")
+                    }.getOrNull()
+                }
         }
 
         else -> {

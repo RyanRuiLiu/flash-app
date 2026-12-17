@@ -1,9 +1,13 @@
 package com.ryanliu.flash.penguinlife.data
 
+import com.ryanliu.flash.core.logging.OperationTrace
 import java.math.BigDecimal
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("PenguinLifeWaterStats")
 
 /** 单窗口饮水统计：次数、饮水量（ml）、金额（元）。 */
 data class PenguinLifeWaterDayStats(
@@ -53,7 +57,10 @@ private const val SEVEN_DAY_SPAN_DAYS = 6L
 /** 解析订单 createTime（`yyyy-MM-dd HH:mm:ss`）；格式不合法返回 null。 */
 fun parseWaterCreateTime(raw: String?): LocalDateTime? =
     raw?.let {
-        runCatching { LocalDateTime.parse(it, CREATE_TIME_FORMAT) }.getOrNull()
+        runCatching { LocalDateTime.parse(it, CREATE_TIME_FORMAT) }
+            .onFailure { error ->
+                OperationTrace.failure(log, error, "订单创建时间解析失败 raw={}", it)
+            }.getOrNull()
     }
 
 /** 水量 ml → L 文本（两位小数）。 */
