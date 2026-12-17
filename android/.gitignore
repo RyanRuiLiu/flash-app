@@ -5,6 +5,7 @@ build/
 # 本地配置与签名材料（绝不提交）
 local.properties
 keystore.properties
+keystore/
 *.jks
 *.keystore
 
