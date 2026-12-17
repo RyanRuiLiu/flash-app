@@ -2,7 +2,7 @@ package com.ryanliu.flash.shower.data.source.remote
 
 import org.slf4j.LoggerFactory
 
-/** WSS 帧日志：包一层 WebSocketListener / WebSocket，帧正文按 DEBUG 输出；默认级别下不落盘。 */
+/** WSS 帧日志：包一层 WebSocketListener / WebSocket，帧正文按 DEBUG 输出；logback 为 OkHttp-WSS 开启 DEBUG 级别落盘。 */
 internal object ShowerWebSocketLogging {
     const val LOG_TAG: String = "OkHttp-WSS"
     private val log = LoggerFactory.getLogger(LOG_TAG)

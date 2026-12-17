@@ -36,7 +36,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.slf4j.MDCContext
 import kotlinx.coroutines.withContext
 import org.slf4j.LoggerFactory
-import org.slf4j.MDC
 
 /** 设备格相位。 */
 sealed interface PenguinLifeDevicePhase {
@@ -100,26 +99,15 @@ class PenguinLifeDispenseController
             phase: PenguinLifeDevicePhase,
         ) {
             _phases.update { it + (goodsId to phase) }
-            if (MDC.get("trace.id") != null) {
-                OperationTrace.subEvent(
-                    log,
-                    "water-phase",
-                    null,
-                    "phase changed goodsId={} phase={}",
-                    goodsId,
-                    phase,
-                )
-            } else {
-                OperationTrace.event(
-                    logger = log,
-                    action = "water-phase",
-                    category = "process",
-                    outcome = null,
-                    message = "phase changed goodsId={} phase={}",
-                    goodsId,
-                    phase,
-                )
-            }
+            OperationTrace.subEventOrEvent(
+                logger = log,
+                action = "water-phase",
+                category = "process",
+                outcome = null,
+                message = "phase changed goodsId={} phase={}",
+                goodsId,
+                phase,
+            )
         }
 
         private fun message(text: String) {
@@ -130,9 +118,14 @@ class PenguinLifeDispenseController
             goodsId: String,
             text: String,
         ) {
-            MDC.put("error.message", text)
-            logOutcome("failure", "water operation failed goodsId={} reason={}", goodsId, text)
-            MDC.remove("error.message")
+            OperationTrace.failure(
+                logger = log,
+                error = null,
+                fields = mapOf("error.message" to text),
+                message = "water operation failed goodsId={} reason={}",
+                goodsId,
+                text,
+            )
             message(text)
             setPhase(goodsId, PenguinLifeDevicePhase.Idle)
         }
@@ -140,18 +133,6 @@ class PenguinLifeDispenseController
         /** 一次用户操作一条 trace；字段遵循 ECS，由统一操作边界生成。 */
         private fun waterOperationContext(action: String): MDCContext =
             OperationTrace.context(action = action)
-
-        private fun logOutcome(
-            outcome: String,
-            message: String,
-            vararg args: Any?,
-        ) {
-            if (outcome == "success") {
-                OperationTrace.outcome(log, outcome, message, *args)
-            } else {
-                OperationTrace.failure(log, null, message, *args)
-            }
-        }
 
         /** 点击空闲设备格：准入 → 开阀 → 出水轮询。 */
         fun start(
@@ -248,7 +229,7 @@ class PenguinLifeDispenseController
                             UnlockIds(orderNo = fresh.orderNo, msgId = fresh.msgId)
                         }
                     setPhase(goodsId, PenguinLifeDevicePhase.Running)
-                    logOutcome("success", "water open ready goodsId={}", goodsId)
+                    OperationTrace.outcome(log, "success", "water open ready goodsId={}", goodsId)
                     pollUntilSettled(
                         goodsId = goodsId,
                         skuId = facts.skuId,
@@ -363,7 +344,12 @@ class PenguinLifeDispenseController
                         )
                     } else {
                         setPhase(goodsId, PenguinLifeDevicePhase.Idle)
-                        logOutcome("success", "water stop finished goodsId={}", goodsId)
+                        OperationTrace.outcome(
+                            log,
+                            "success",
+                            "water stop finished goodsId={}",
+                            goodsId,
+                        )
                     }
                 },
             )
@@ -416,7 +402,12 @@ class PenguinLifeDispenseController
 
                 PenguinLifeWaterSyncPollDecision.UsageEnded -> {
                     message(USAGE_ENDED)
-                    logOutcome("success", "water usage ended goodsId={}", goodsId)
+                    OperationTrace.outcome(
+                        log,
+                        "success",
+                        "water usage ended goodsId={}",
+                        goodsId,
+                    )
                     setPhase(goodsId, PenguinLifeDevicePhase.Idle)
                     true
                 }
@@ -442,7 +433,8 @@ class PenguinLifeDispenseController
                                 onFatalMessage = { text -> fatal(goodsId, text) },
                             )
                         if (succeeded) {
-                            logOutcome(
+                            OperationTrace.outcome(
+                                log,
                                 "success",
                                 "water settle finished goodsId={} orderNo={}",
                                 goodsId,

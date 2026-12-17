@@ -33,7 +33,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.slf4j.LoggerFactory
-import org.slf4j.MDC
 
 private val log = LoggerFactory.getLogger("PenguinLifeWasherSessionCoordinator")
 
@@ -1420,18 +1419,14 @@ internal class PenguinLifeWasherSessionCoordinator
             message: String,
             error: Throwable? = null,
         ) {
-            if (MDC.get("trace.id") != null) {
-                OperationTrace.failure(log, error, "washer flow aborted: {}", message)
-            } else {
-                OperationTrace.event(
-                    log,
-                    "washer-flow",
-                    "process",
-                    "failure",
-                    "washer flow aborted: {}",
-                    message,
-                )
-            }
+            OperationTrace.failureOrEvent(
+                log,
+                error,
+                "washer-flow",
+                "process",
+                "washer flow aborted: {}",
+                message,
+            )
             mutableState.value =
                 if (session == null) {
                     PenguinLifeWasherSessionState.Failed(

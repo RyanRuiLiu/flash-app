@@ -122,7 +122,11 @@ object OperationTrace {
         val previousAction = MDC.get(EVENT_ACTION)
         val previousOutcome = MDC.get(EVENT_OUTCOME)
         MDC.put(EVENT_ACTION, action)
-        setOutcome(outcome)
+        if (outcome == null) {
+            MDC.remove(EVENT_OUTCOME)
+        } else {
+            MDC.put(EVENT_OUTCOME, outcome)
+        }
         log(logger, outcome, message, *args)
         if (previousOutcome != null) {
             MDC.put(EVENT_OUTCOME, previousOutcome)
@@ -133,6 +137,22 @@ object OperationTrace {
             MDC.put(EVENT_ACTION, previousAction)
         } else {
             MDC.remove(EVENT_ACTION)
+        }
+    }
+
+    /** 操作内的子事件；当前不在操作上下文（无 trace.id）时按独立事件记录。 */
+    fun subEventOrEvent(
+        logger: Logger,
+        action: String,
+        category: String,
+        outcome: String?,
+        message: String,
+        vararg args: Any?,
+    ) {
+        if (MDC.get(TRACE_ID) != null) {
+            subEvent(logger, action, outcome, message, *args)
+        } else {
+            event(logger, action, category, outcome, message, *args)
         }
     }
 
@@ -155,6 +175,35 @@ object OperationTrace {
         message: String,
         vararg args: Any?,
     ) {
+        failure(logger, error, emptyMap(), message, *args)
+    }
+
+    /** 失败结果事件；当前在操作上下文（有 trace.id）内时沿用，否则按独立事件记录。 */
+    fun failureOrEvent(
+        logger: Logger,
+        error: Throwable?,
+        action: String,
+        category: String,
+        message: String,
+        vararg args: Any?,
+    ) {
+        if (MDC.get(TRACE_ID) != null) {
+            failure(logger, error, message, *args)
+        } else {
+            event(logger, action, category, OUTCOME_FAILURE, message, *args)
+        }
+    }
+
+    /** 当前操作的失败结果事件，附带额外 ECS 字段（如无异常对象时的 error.message）。 */
+    fun failure(
+        logger: Logger,
+        error: Throwable?,
+        fields: Map<String, String>,
+        message: String,
+        vararg args: Any?,
+    ) {
+        val previous = MDC.getCopyOfContextMap()
+        fields.forEach { (key, value) -> MDC.put(key, value) }
         if (error != null) {
             MDC.put(ERROR_MESSAGE, error.message ?: error.javaClass.simpleName)
         }
@@ -164,15 +213,10 @@ object OperationTrace {
         } else {
             logger.warn(message, *args)
         }
-        MDC.remove(EVENT_OUTCOME)
-        MDC.remove(ERROR_MESSAGE)
-    }
-
-    private fun setOutcome(outcome: String?) {
-        if (outcome == null) {
-            MDC.remove(EVENT_OUTCOME)
+        if (previous != null) {
+            MDC.setContextMap(previous)
         } else {
-            MDC.put(EVENT_OUTCOME, outcome)
+            MDC.clear()
         }
     }
 
@@ -188,9 +232,9 @@ object OperationTrace {
             logger.info(message, *args)
         }
     }
-
-    private fun newTraceId(): String = UUID.randomUUID().toString().replace("-", "")
 }
+
+private fun newTraceId(): String = UUID.randomUUID().toString().replace("-", "")
 
 private const val OUTCOME_SUCCESS = "success"
 private const val OUTCOME_FAILURE = "failure"
