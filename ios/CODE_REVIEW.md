@@ -385,6 +385,7 @@
 - 首轮修复提交 `df3e330`（`fix(ios): 修复代码自查发现的逻辑与并发问题`）：GitHub Actions `iOS` 运行 `50522844244`，`build`（Build for testing + Run unit tests）与 `unsigned-ipa` 均成功。
 - 后续提交 `d64fdf2` 经同一工作流验证：运行 `50524444107`，`build` 与 `unsigned-ipa` 均成功，`ios-latest` Release 的 `Flash-unsigned.ipa` 已对应 `d64fdf2`。
 - Android 端同源缺陷修复后在 Windows 本机执行 `android/gradlew.bat` 的 `:app:testDebugUnitTest`、`:app:ktlintCheck`、`:app:detekt`、`:app:lintDebug`，全部通过；未执行 Android 仪器化/真机测试。
+- 提交 `4b161a3` 触发 GitHub Actions `iOS` 运行 `50527694480`：`build` 与 `unsigned-ipa` 均成功，`ios-latest` 的 `Flash-unsigned.ipa` 已更新（1,846,575 字节，资产更新时间 2026-12-19 19:10:50 UTC）。
 - 本次记录更新随 Android 修复提交一并推送，提交命中 `.github/workflows/ios.yml` 的 `ios/**` 触发路径，由工作流重新构建并发布对应最新提交的未签名 IPA；最终运行编号与结果以交付说明为准。
 
 ### 7.5 Android 端同源缺陷修复与验证
@@ -401,7 +402,7 @@
 | F15 | `ShowerLiveMapping.parseDoorUpdate` 改为可空返回（缺失 doors 返回 null，显式空数组返回空列表）；`ShowerLiveDataSource` 忽略缺失载荷消息并记录日志；引导超时后发布 `isSocketConnected=false` 并保留快照 | `ShowerDoorPresentationTest.liveMapping_doorUpdateWithoutDoorsIsIgnored`、既有 Live 解析测试 |
 | F16/R13 | 浴室授权仓库新增授权代次并在提交互斥锁内校验，登出/新授权使旧流程失效并撤销令牌；星火自动重登统一走登录锁与代次；Android `Mutex` 原生支持取消 | 现有浴室认证与星火测试通过 |
 | F20/R10 | `PenguinLifeDispenseController` 停水失败改用业务原文或“结算失败”；`awaitMsgSyncAck` 后补取消检查；轮询取消透传；`ContinueImmediate` 增加 300 ms 退避；后付静默准备、积分风控、店铺轮廓解析透传取消 | 现有出水控制器/后付测试通过 |
-| R5–R8 | 胖乖设置 VM 发送验证码、登录、Token 导入入口同步防重入并在 `finally` 复位；发送按钮受 `isSendingCode` 禁用；退出取消冷却任务；登录成功清空 `verifyInput`；手机号/验证码仅保留 ASCII 数字 | 编译与静态检查通过 |
+| R5–R8 | 胖乖设置 VM 发送验证码、登录、Token 导入入口同步防重入并在 `finally` 复位；发送按钮受 `isSendingCode` 禁用；退出登录与仅清本地均取消冷却任务；登录成功清空 `verifyInput`；手机号/验证码仅保留 ASCII 数字 | 编译与静态检查通过 |
 | R9 | 洗衣机页面 `selectedSku?.attach` 空安全判断；价格为空白串时回退原价，均缺失保留“¥”占位 | 编译与 lint 通过 |
 | R12 | 星火设备清单逐条容错解码并记录坏条目日志；HTTP 401 映射 `XinghuoEnvelope(code=401)` 并保留服务端文案 | `XinghuoWasherPayTokenProviderTest.acquire_malformedListItem_skipsBadEntryAndFindsTarget` |
 | 验证 | 本机 Android 工具链：`.\gradlew.bat :app:testDebugUnitTest :app:ktlintCheck :app:detekt :app:lintDebug --console=plain --offline` 全部 `BUILD SUCCESSFUL`；未弱化、跳过或删除任何既有测试断言 | 命令实际输出见交付记录 |
