@@ -65,6 +65,7 @@ func runWaterAfterPayQuietPrep(
     }
 }
 
+@MainActor
 private func resolveUsePointsInPromotions(
     deviceRepository: PenguinLifeDeviceRepository,
     onNonFatalMessage: (String) -> Void
