@@ -83,6 +83,26 @@ internal class XinghuoWasherPayTokenProviderTest {
         }
 
     @Test
+    fun acquire_malformedListItem_skipsBadEntryAndFindsTarget() =
+        runTest {
+            enqueueJson(
+                """
+                {"code":0,"msg":"ok","data":{"list":[
+                    {"machine_id":"broken-entry","code_type":"NQT"},
+                    {"id":297,"machine_id":"$GOODS_ID_5","shop_id":"$ORG_ID",
+                    "code_type":"NQT","code_value":"uuid-5"}
+                ]}}
+                """.trimIndent(),
+            )
+            enqueueJson(selectJson)
+
+            val result = acquire(goodsId = GOODS_ID_5, imei = IMEI_5)
+
+            assertTrue("cause=${result.exceptionOrNull()}", result.isSuccess)
+            assertEquals("session-token", result.getOrNull())
+        }
+
+    @Test
     fun acquire_unboundTarget_autoBindsWithImeiAndSelects() =
         runTest {
             enqueueJson(machineListWithoutTargetJson)
@@ -262,6 +282,11 @@ internal class XinghuoWasherPayTokenProviderTest {
         override suspend fun logout() = Unit
 
         override suspend fun ensureSessionToken(): Result<String> {
+            login("account", "password")
+            return Result.success("fresh-token")
+        }
+
+        override suspend fun refreshSessionToken(): Result<String> {
             login("account", "password")
             return Result.success("fresh-token")
         }

@@ -102,6 +102,30 @@ internal class XinghuoRepositoryTest {
             assertTrue(!sessionHolder.session.isLoggedIn)
         }
 
+    @Test
+    fun refreshSessionToken_forcesReloginWithStoredCredentials() =
+        runTest {
+            server.enqueue(
+                MockResponse().setBody(
+                    """{"code":0,"msg":"成功","data":{"token":"tk-1","account":"a1"}}""",
+                ),
+            )
+            assertTrue(repository.login("a1", "pw").isSuccess)
+            server.takeRequest()
+            server.enqueue(
+                MockResponse().setBody(
+                    """{"code":0,"msg":"成功","data":{"token":"tk-2","account":"a1"}}""",
+                ),
+            )
+
+            val refreshed = repository.refreshSessionToken()
+
+            assertTrue("cause=${refreshed.exceptionOrNull()}", refreshed.isSuccess)
+            assertEquals("tk-2", refreshed.getOrNull())
+            assertEquals("/api/login", server.takeRequest().path)
+            assertEquals("tk-2", sessionHolder.session.token)
+        }
+
     private fun buildRemote(): XinghuoRemoteDataSource =
         XinghuoRemoteDataSource(
             Retrofit

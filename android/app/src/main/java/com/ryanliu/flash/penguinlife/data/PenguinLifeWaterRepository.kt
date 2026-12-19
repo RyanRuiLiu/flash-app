@@ -64,7 +64,9 @@ class PenguinLifeWaterRepository(
     /**
      * 刷新近 7 天饮水订单明细。
      */
-    suspend fun refreshWaterOrders(): Result<PenguinLifeWaterOrdersSnapshot> =
+    suspend fun refreshWaterOrders(
+        isCurrent: () -> Boolean = { true },
+    ): Result<PenguinLifeWaterOrdersSnapshot> =
         runCatching {
             detailCache.ensureLoaded()
             val boundaries = PenguinLifeWaterDayBoundaries(ZoneId.systemDefault())
@@ -73,6 +75,9 @@ class PenguinLifeWaterRepository(
             val included = fetchIncludedOrders(candidates)
             val snapshot =
                 PenguinLifeWaterOrdersSnapshot(orders = included, boundaries = boundaries)
+            if (!isCurrent()) {
+                throw CancellationException("session changed")
+            }
             ordersSnapshotState.value = snapshot
             snapshot
         }.onFailure { error ->
@@ -92,6 +97,7 @@ class PenguinLifeWaterRepository(
         while (page <= PenguinLifeWaterPaging.MAX_PAGES) {
             val envelope =
                 fetchOrderListPage(page).getOrThrow()
+            envelope.requireSuccess()
             val pageItems = extractPageItems(envelope)
             val fresh =
                 pageItems.filter { item ->

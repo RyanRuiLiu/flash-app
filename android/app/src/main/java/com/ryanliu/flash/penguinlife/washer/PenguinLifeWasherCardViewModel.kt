@@ -301,21 +301,34 @@ internal class PenguinLifeWasherCardViewModel
                         async {
                             orderRepository
                                 .fetchOrderDetail(entry.orderId, payToken = entry.payToken)
-                                .map { detail ->
-                                    detail
-                                        .toWasherRunningOrder(entry.goodsId)
-                                        ?.withFaultText { orderNo ->
-                                            orderRepository.fetchFaultSolution(
-                                                orderNo,
-                                                payToken = entry.payToken,
+                                .fold(
+                                    onSuccess = { detail ->
+                                        if (detail.orderStatus == null) {
+                                            // 订单状态未知（响应缺字段）不算终结，保留登记待下次刷新。
+                                            OperationTrace.event(
+                                                logger = log,
+                                                action = "washer-register-unknown-status",
+                                                category = "process",
+                                                outcome = null,
+                                                message = "登记订单状态未知，保留登记待重试 orderId={}",
+                                                entry.orderId,
                                             )
+                                            null
+                                        } else {
+                                            val order =
+                                                detail
+                                                    .toWasherRunningOrder(entry.goodsId)
+                                                    ?.withFaultText { orderNo ->
+                                                        orderRepository.fetchFaultSolution(
+                                                            orderNo,
+                                                            payToken = entry.payToken,
+                                                        )
+                                                    }
+                                            if (order == null) {
+                                                runningOrderStore.remove(entry.orderId)
+                                            }
+                                            order?.let { entry.goodsId to it }
                                         }
-                                }.fold(
-                                    onSuccess = { order ->
-                                        if (order == null) {
-                                            runningOrderStore.remove(entry.orderId)
-                                        }
-                                        order?.let { entry.goodsId to it }
                                     },
                                     onFailure = { error ->
                                         // 传输失败保留登记待下次刷新重试；服务端明确

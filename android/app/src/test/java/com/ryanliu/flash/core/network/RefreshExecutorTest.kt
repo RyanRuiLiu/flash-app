@@ -76,6 +76,32 @@ internal class RefreshExecutorTest {
         }
 
     @Test
+    fun `different scopes do not coalesce`() =
+        runTest {
+            val executor = RefreshExecutor(networkEpochSource, logger)
+            var attempts = 0
+            val first =
+                async {
+                    executor.run("first", scope = 1L) {
+                        attempts += 1
+                        delay(1_000)
+                        Result.success(Unit)
+                    }
+                }
+            val second =
+                async {
+                    executor.run("second", scope = 2L) {
+                        attempts += 1
+                        Result.success(Unit)
+                    }
+                }
+            advanceUntilIdle()
+            assertTrue(first.await().isSuccess)
+            assertTrue(second.await().isSuccess)
+            assertEquals(2, attempts)
+        }
+
+    @Test
     fun `concurrent requests coalesce into one execution`() =
         runTest {
             val executor = RefreshExecutor(networkEpochSource, logger)

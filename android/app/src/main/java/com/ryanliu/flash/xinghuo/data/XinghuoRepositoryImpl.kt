@@ -9,10 +9,13 @@ import com.ryanliu.flash.xinghuo.remote.XinghuoEnvelope
 import com.ryanliu.flash.xinghuo.remote.XinghuoRemoteDataSource
 import java.io.IOException
 import java.security.GeneralSecurityException
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -29,6 +32,9 @@ class XinghuoRepositoryImpl
         private val remote: XinghuoRemoteDataSource,
         private val sessionHolder: XinghuoSessionHolder,
     ) : XinghuoRepository {
+        private val authMutex = Mutex()
+        private val authGeneration = AtomicLong(0)
+
         override val settings: StateFlow<XinghuoSettingsState> = local.settings
 
         override suspend fun setEnabled(enabled: Boolean) {
@@ -38,10 +44,58 @@ class XinghuoRepositoryImpl
         override suspend fun login(
             account: String,
             password: String,
-        ): Result<Unit> {
-            val trimmedAccount = account.trim()
-            return remote
-                .login(trimmedAccount, password)
+        ): Result<Unit> =
+            authMutex.withLock {
+                val generation = authGeneration.incrementAndGet()
+                loginLocked(account.trim(), password, generation)
+            }
+
+        override suspend fun logout() {
+            authGeneration.incrementAndGet()
+            local.clearAuth()
+        }
+
+        override suspend fun ensureSessionToken(): Result<String> =
+            authMutex.withLock {
+                val current = sessionHolder.session.token
+                if (current.isNotBlank()) {
+                    return@withLock Result.success(current)
+                }
+                reloginWithStoredCredentialsLocked()
+            }
+
+        override suspend fun refreshSessionToken(): Result<String> =
+            authMutex.withLock {
+                reloginWithStoredCredentialsLocked()
+            }
+
+        private suspend fun reloginWithStoredCredentialsLocked(): Result<String> {
+            // 代次在读取凭据前捕获：读取后发生的登出或新登录都会使本次提交失效。
+            val generation = authGeneration.incrementAndGet()
+            val credentials =
+                local.storedCredentials()
+                    ?: return Result.failure(IllegalStateException(NOT_LOGGED_IN_MESSAGE))
+            return OperationTrace.run(log, "xinghuo-token-refresh") {
+                val result =
+                    loginLocked(credentials.first, credentials.second, generation)
+                        .map { sessionHolder.session.token }
+                result.fold(
+                    onSuccess = { success("xinghuo token refreshed") },
+                    onFailure = { error ->
+                        failure(error, "xinghuo token refresh failed")
+                    },
+                )
+                result
+            }
+        }
+
+        private suspend fun loginLocked(
+            account: String,
+            password: String,
+            generation: Long,
+        ): Result<Unit> =
+            remote
+                .login(account, password)
                 .mapCatching { envelope ->
                     envelope.requireOk()
                     val token = envelope.decodeToken()
@@ -50,58 +104,47 @@ class XinghuoRepositoryImpl
                     }
                     token
                 }.fold(
-                    // 持久化是挂起点，移出 mapCatching：其捕获会吞掉取消异常。
                     onSuccess = { token ->
+                        if (authGeneration.get() != generation) {
+                            return@fold Result.failure(IllegalStateException(NOT_LOGGED_IN_MESSAGE))
+                        }
                         try {
                             local.saveLogin(
-                                XinghuoSession(token = token, account = trimmedAccount),
+                                XinghuoSession(token = token, account = account),
                                 password,
                             )
-                            Result.success(Unit)
                         } catch (error: CancellationException) {
                             throw error
                         } catch (error: IOException) {
-                            Result.failure(error)
+                            return@fold Result.failure(error)
                         } catch (error: GeneralSecurityException) {
-                            Result.failure(error)
+                            return@fold Result.failure(error)
                         }
+                        if (authGeneration.get() != generation) {
+                            // 落盘期间发生登出：清除本次迟到写入，避免旧会话复活。
+                            try {
+                                local.clearAuth()
+                            } catch (error: CancellationException) {
+                                throw error
+                            } catch (error: IOException) {
+                                OperationTrace.failure(
+                                    log,
+                                    error,
+                                    "xinghuo stale session clear failed",
+                                )
+                            } catch (error: GeneralSecurityException) {
+                                OperationTrace.failure(
+                                    log,
+                                    error,
+                                    "xinghuo stale session clear failed",
+                                )
+                            }
+                            return@fold Result.failure(IllegalStateException(NOT_LOGGED_IN_MESSAGE))
+                        }
+                        Result.success(Unit)
                     },
                     onFailure = { Result.failure(it) },
                 )
-        }
-
-        override suspend fun logout() {
-            local.clearAuth()
-        }
-
-        override suspend fun ensureSessionToken(): Result<String> {
-            val current = sessionHolder.session.token
-            val credentials = if (current.isBlank()) local.storedCredentials() else null
-            return when {
-                current.isNotBlank() -> {
-                    Result.success(current)
-                }
-
-                credentials == null -> {
-                    Result.failure(IllegalStateException(NOT_LOGGED_IN_MESSAGE))
-                }
-
-                else -> {
-                    OperationTrace.run(log, "xinghuo-token-refresh") {
-                        val result =
-                            login(credentials.first, credentials.second)
-                                .map { sessionHolder.session.token }
-                        result.fold(
-                            onSuccess = { success("xinghuo token refreshed") },
-                            onFailure = { error ->
-                                failure(error, "xinghuo token refresh failed")
-                            },
-                        )
-                        result
-                    }
-                }
-            }
-        }
 
         private fun XinghuoEnvelope.decodeToken(): String =
             (data as? JsonObject)?.get(XinghuoApiConfig.FIELD_TOKEN)?.asStringOrNull().orEmpty()

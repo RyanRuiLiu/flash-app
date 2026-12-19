@@ -218,10 +218,7 @@ private fun PenguinLifeSmsForm(
             value = uiState.phoneInput,
             onValueChange = {
                 onPhoneChange(
-                    it
-                        .filter { ch ->
-                            ch.isDigit()
-                        }.take(PHONE_LENGTH_MAX),
+                    filterAsciiDigits(it).take(PHONE_LENGTH_MAX),
                 )
             },
             label = { Text(text = "手机号") },
@@ -235,7 +232,7 @@ private fun PenguinLifeSmsForm(
         )
         OutlinedTextField(
             value = uiState.verifyInput,
-            onValueChange = { onVerifyChange(it.filter { ch -> ch.isDigit() }) },
+            onValueChange = { onVerifyChange(filterAsciiDigits(it)) },
             label = { Text(text = "验证码") },
             singleLine = true,
             keyboardOptions =
@@ -248,7 +245,8 @@ private fun PenguinLifeSmsForm(
                     cooldownSeconds = uiState.sendCodeCooldownSeconds,
                     enabled =
                         uiState.phoneInput.length == PHONE_LENGTH_MAX &&
-                            uiState.sendCodeCooldownSeconds == 0,
+                            uiState.sendCodeCooldownSeconds == 0 &&
+                            !uiState.isSendingCode,
                     onClick = onSendCode,
                 )
             },

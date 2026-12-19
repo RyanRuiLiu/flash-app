@@ -6,6 +6,7 @@ import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.shower.data.source.local.ShowerAuthLocalDataSource
 import com.ryanliu.flash.shower.data.source.remote.ShowerAuthConfig
 import com.ryanliu.flash.shower.data.source.remote.ShowerAuthRemoteDataSource
+import com.ryanliu.flash.shower.data.source.remote.ShowerOAuthFailure
 import com.ryanliu.flash.shower.data.source.remote.ShowerPkce
 import com.ryanliu.flash.shower.di.ShowerCoroutineScope
 import java.io.IOException
@@ -35,6 +36,7 @@ private val log = LoggerFactory.getLogger("ShowerAuthRepositoryImpl")
  * 进程被回收后回跳按登录请求失效处理，要求重新发起登录。
  */
 @Singleton
+@Suppress("TooManyFunctions")
 class ShowerAuthRepositoryImpl
     @Inject
     constructor(
@@ -51,6 +53,8 @@ class ShowerAuthRepositoryImpl
         override val messages: SharedFlow<String> = mutableMessages.asSharedFlow()
 
         private val pendingAuthorization = AtomicReference<PendingAuthorization?>(null)
+        private val authFlowLock = Any()
+        private val authorizationGeneration = AtomicLong(0)
         private val refreshLock = Any()
         private val sessionGeneration = AtomicLong(0)
         private val commitMutex = Mutex()
@@ -59,9 +63,19 @@ class ShowerAuthRepositoryImpl
             runCatching {
                 val codeVerifier = ShowerPkce.newCodeVerifier()
                 val state = ShowerPkce.newState()
-                pendingAuthorization.set(
-                    PendingAuthorization(state = state, codeVerifier = codeVerifier),
-                )
+                val generation =
+                    synchronized(authFlowLock) {
+                        val next = authorizationGeneration.incrementAndGet()
+                        pendingAuthorization.set(
+                            PendingAuthorization(
+                                state = state,
+                                codeVerifier = codeVerifier,
+                                authorizationGeneration = next,
+                            ),
+                        )
+                        next
+                    }
+                check(generation > 0)
                 buildAuthorizationUrl(state = state, codeVerifier = codeVerifier)
             }.onFailure { error ->
                 OperationTrace.event(
@@ -83,7 +97,7 @@ class ShowerAuthRepositoryImpl
         private fun handleRedirectUri(parsed: Uri) {
             val issuer = parsed.getQueryParameter(ShowerAuthConfig.PARAM_ISSUER)
             if (issuer != ShowerAuthConfig.ISSUER_ID) {
-                pendingAuthorization.set(null)
+                invalidatePendingAuthorization()
                 OperationTrace.event(
                     logger = log,
                     action = "shower-auth-callback",
@@ -97,7 +111,7 @@ class ShowerAuthRepositoryImpl
             val error = parsed.getQueryParameter(ShowerAuthConfig.PARAM_ERROR)
             when {
                 !error.isNullOrBlank() -> {
-                    pendingAuthorization.set(null)
+                    invalidatePendingAuthorization()
                     OperationTrace.event(
                         logger = log,
                         action = "shower-auth-callback",
@@ -114,6 +128,7 @@ class ShowerAuthRepositoryImpl
                     val code = parsed.getQueryParameter(ShowerAuthConfig.PARAM_CODE).orEmpty()
                     val pending = pendingAuthorization.getAndSet(null)
                     if (pending == null || state != pending.state || code.isBlank()) {
+                        authorizationGeneration.incrementAndGet()
                         OperationTrace.event(
                             logger = log,
                             action = "shower-auth-callback",
@@ -134,7 +149,7 @@ class ShowerAuthRepositoryImpl
         }
 
         override suspend fun logout() {
-            pendingAuthorization.set(null)
+            invalidatePendingAuthorization()
             val current = session.value
             sessionGeneration.incrementAndGet()
             commitMutex.withLock {
@@ -200,16 +215,26 @@ class ShowerAuthRepositoryImpl
                         }
                     },
                     onFailure = { error ->
-                        OperationTrace.event(
-                            logger = log,
-                            action = "shower-auth-refresh",
-                            category = "network",
-                            outcome = "failure",
-                            message = "shower token refresh failed",
-                            error,
-                        )
-                        if (clearSessionIfGeneration(generation)) {
-                            emitMessage(SESSION_EXPIRED_MESSAGE)
+                        if (error is ShowerOAuthFailure && error.code == "invalid_grant") {
+                            OperationTrace.event(
+                                logger = log,
+                                action = "shower-auth-refresh",
+                                category = "network",
+                                outcome = "failure",
+                                message = "shower refresh token rejected: invalid_grant",
+                            )
+                            if (clearSessionIfGeneration(generation)) {
+                                emitMessage(SESSION_EXPIRED_MESSAGE)
+                            }
+                        } else {
+                            OperationTrace.event(
+                                logger = log,
+                                action = "shower-auth-refresh",
+                                category = "network",
+                                outcome = "failure",
+                                message = "shower token refresh failed",
+                                error,
+                            )
                         }
                         null
                     },
@@ -250,27 +275,30 @@ class ShowerAuthRepositoryImpl
                         .exchangeAuthorizationCode(code, pending.codeVerifier)
                         .getOrElse { error ->
                             failure(error, "shower authorization code exchange failed")
-                            emitMessage(LOGIN_FAILED_MESSAGE)
+                            if (isAuthorizationCurrent(pending.authorizationGeneration)) {
+                                emitMessage(LOGIN_FAILED_MESSAGE)
+                            }
                             return@run
                         }
+                if (!isAuthorizationCurrent(pending.authorizationGeneration)) {
+                    revokeTokenQuietly(token.refreshToken)
+                    return@run
+                }
                 val me =
                     remoteDataSource
                         .fetchMe(token.accessToken)
                         .getOrElse { error ->
                             failure(error, "shower account profile fetch failed")
-                            remoteDataSource
-                                .revokeRefreshToken(token.refreshToken)
-                                .onFailure { revokeError ->
-                                    event(
-                                        action = "shower-auth-revoke",
-                                        outcome = "failure",
-                                        message = "shower login rollback revoke failed",
-                                        revokeError,
-                                    )
-                                }
-                            emitMessage(LOGIN_FAILED_MESSAGE)
+                            revokeTokenQuietly(token.refreshToken)
+                            if (isAuthorizationCurrent(pending.authorizationGeneration)) {
+                                emitMessage(LOGIN_FAILED_MESSAGE)
+                            }
                             return@run
                         }
+                if (!isAuthorizationCurrent(pending.authorizationGeneration)) {
+                    revokeTokenQuietly(token.refreshToken)
+                    return@run
+                }
                 val newSession =
                     ShowerAuthSession(
                         accessToken = token.accessToken,
@@ -279,20 +307,59 @@ class ShowerAuthRepositoryImpl
                         username = me.username,
                         name = me.name,
                     )
-                sessionGeneration.incrementAndGet()
-                try {
-                    commitMutex.withLock {
-                        localDataSource.saveSession(newSession)
+                val committed = commitAuthorizedSession(newSession, pending)
+                if (!committed) {
+                    revokeTokenQuietly(token.refreshToken)
+                    if (isAuthorizationCurrent(pending.authorizationGeneration)) {
+                        emitMessage(LOGIN_FAILED_MESSAGE)
                     }
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: IOException) {
-                    failure(error, "shower auth session persist failed")
-                    emitMessage(LOGIN_FAILED_MESSAGE)
                     return@run
                 }
                 success("shower login completed user={}", newSession.username)
                 emitMessage(LOGIN_SUCCESS_MESSAGE)
+            }
+        }
+
+        private suspend fun commitAuthorizedSession(
+            newSession: ShowerAuthSession,
+            pending: PendingAuthorization,
+        ): Boolean =
+            try {
+                commitMutex.withLock {
+                    if (!isAuthorizationCurrent(pending.authorizationGeneration)) {
+                        return@withLock false
+                    }
+                    localDataSource.saveSession(newSession)
+                    sessionGeneration.incrementAndGet()
+                    true
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: IOException) {
+                OperationTrace.failure(log, error, "shower auth session persist failed")
+                false
+            }
+
+        private suspend fun revokeTokenQuietly(refreshToken: String) {
+            remoteDataSource.revokeRefreshToken(refreshToken).onFailure { revokeError ->
+                OperationTrace.event(
+                    logger = log,
+                    action = "shower-auth-revoke",
+                    category = "network",
+                    outcome = "failure",
+                    message = "shower login rollback revoke failed",
+                    revokeError,
+                )
+            }
+        }
+
+        private fun isAuthorizationCurrent(generation: Long): Boolean =
+            authorizationGeneration.get() == generation
+
+        private fun invalidatePendingAuthorization() {
+            synchronized(authFlowLock) {
+                pendingAuthorization.set(null)
+                authorizationGeneration.incrementAndGet()
             }
         }
 
@@ -352,6 +419,7 @@ class ShowerAuthRepositoryImpl
         private data class PendingAuthorization(
             val state: String,
             val codeVerifier: String,
+            val authorizationGeneration: Long,
         )
 
         private companion object {

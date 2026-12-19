@@ -297,6 +297,26 @@ internal class ShowerAuthRepositoryImplTest {
         }
 
     @Test
+    fun refreshSession_transportFailureKeepsSession() =
+        runBlocking {
+            localDataSource.saveSession(
+                ShowerAuthSession(
+                    accessToken = "access-1",
+                    refreshToken = "refresh-1",
+                    username = "ryan",
+                    name = "Ryan",
+                ),
+            )
+            server.enqueue(MockResponse().setResponseCode(503))
+
+            val refreshed = repository.refreshSession("access-1")
+
+            assertNull(refreshed)
+            assertTrue(repository.session.value.isLoggedIn)
+            assertEquals("access-1", repository.session.value.accessToken)
+        }
+
+    @Test
     fun logout_clearsLocalSessionAndRevokesRefreshToken() =
         runBlocking {
             localDataSource.saveSession(

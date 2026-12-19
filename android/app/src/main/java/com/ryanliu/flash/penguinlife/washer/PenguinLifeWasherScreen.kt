@@ -256,7 +256,7 @@ private fun WasherFormContent(
             HorizontalDivider()
         }
         val selectedSku = skus.firstOrNull { sku -> sku.skuId == uiState.selectedSkuId }
-        if (selectedSku?.attach != 0 && attachGroups.isNotEmpty()) {
+        if ((selectedSku?.attach ?: 0) != 0 && attachGroups.isNotEmpty()) {
             WasherAttachSection(
                 groups = attachGroups,
                 selectedSkuIds = uiState.selectedAttachSkuIds,
@@ -384,8 +384,11 @@ private fun WasherSkuRow(
                 )
             }
         }
+        val priceText =
+            sku.discountPrice?.takeIf { it.isNotBlank() }
+                ?: sku.price?.takeIf { it.isNotBlank() }
         Text(
-            text = "¥${sku.discountPrice ?: sku.price.orEmpty()}",
+            text = priceText?.let { "¥$it" } ?: "¥",
             style = MaterialTheme.typography.bodyMedium,
             color = contentColor,
             modifier = Modifier.padding(end = Tokens.SpacingXSmall),

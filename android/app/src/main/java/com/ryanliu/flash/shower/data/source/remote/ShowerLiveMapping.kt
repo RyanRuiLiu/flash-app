@@ -40,9 +40,11 @@ internal object ShowerLiveMapping {
         return clientNowSeconds - serverSeconds
     }
 
-    /** 解析 `door.update` 的载荷门列表。 */
-    fun parseDoorUpdate(message: JsonObject): List<ShowerDoor> =
-        parseDoors(payload(message)?.get("doors") as? JsonArray)
+    /** 解析 `door.update` 的载荷门列表；载荷或 doors 字段缺失返回 null（忽略该消息）。 */
+    fun parseDoorUpdate(message: JsonObject): List<ShowerDoor>? {
+        val doorsArray = payload(message)?.get("doors") as? JsonArray ?: return null
+        return parseDoors(doorsArray)
+    }
 
     /** 解析 `device.update` 的在线标志；字段缺失时为 null。 */
     fun parseDeviceUpdateOnline(message: JsonObject): Boolean? =

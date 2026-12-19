@@ -18,6 +18,7 @@ internal suspend fun runWaterAfterPayQuietPrep(
 ): Result<PenguinLifeWaterQuietPrepOutcome> {
     val afterPayFailure =
         deviceRepository.fetchAfterPayChannels(facts.imei, facts.orgId).exceptionOrNull()
+    afterPayFailure?.rethrowIfCancellation()
     val usePointsInPromotions =
         if (afterPayFailure != null) {
             false
@@ -34,6 +35,7 @@ internal suspend fun runWaterAfterPayQuietPrep(
         } else {
             null
         }
+    addChannelFailure?.rethrowIfCancellation()
     val locationResult =
         if (afterPayFailure == null && addChannelFailure == null) {
             deviceRepository.isCheckLocation(facts.imei, facts.orgId)
@@ -51,8 +53,10 @@ internal suspend fun runWaterAfterPayQuietPrep(
 
         else -> {
             val location = checkNotNull(locationResult)
+            val locationFailure = location.exceptionOrNull()
+            locationFailure?.rethrowIfCancellation()
             if (location.isFailure) {
-                Result.failure(location.exceptionOrNull()!!)
+                Result.failure(locationFailure!!)
             } else {
                 if (location.getOrThrow()) {
                     onNonFatalMessage(LOCATION_CHECK_REQUIRED)
@@ -76,11 +80,20 @@ private suspend fun resolveUsePointsInPromotions(
                 true
             }
         },
-        onFailure = {
+        onFailure = { error ->
+            if (error is CancellationException) {
+                throw error
+            }
             onNonFatalMessage(POINTS_CHECK_FAILED)
             false
         },
     )
+
+private fun Throwable.rethrowIfCancellation() {
+    if (this is CancellationException) {
+        throw this
+    }
+}
 
 private const val AFTER_PAY_CHANNEL_METHOD = 15
 private const val LOCATION_CHECK_REQUIRED = "需要位置校验"
@@ -161,6 +174,9 @@ private suspend fun pollOrderSyncUntilPaid(
     repeat(Settlement.ORDER_SYNC_MAX_ATTEMPTS) { attempt ->
         val result = waterSyncRepository.orderSync(orderNo = orderNo, payType = payType)
         result.exceptionOrNull()?.let { error ->
+            if (error is CancellationException) {
+                throw error
+            }
             OperationTrace.failure(log, error, "orderSync 轮询失败")
         }
         val snapshot = result.getOrNull()

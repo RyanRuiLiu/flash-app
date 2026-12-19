@@ -205,7 +205,7 @@ internal class ShowerDoorPresentationTest {
                 put("type", "door.update")
                 put("payload", payload)
             }
-        val doors = ShowerLiveMapping.parseDoorUpdate(message)
+        val doors = requireNotNull(ShowerLiveMapping.parseDoorUpdate(message))
         assertEquals(2, doors.size)
         assertEquals(3, doors[0].doorNo)
         assertEquals("bathing", doors[0].state)
@@ -213,6 +213,22 @@ internal class ShowerDoorPresentationTest {
         assertTrue(doors[0].openTime > 0L)
         assertEquals(4, doors[1].doorNo)
         assertEquals("free", doors[1].state)
+    }
+
+    @Test
+    fun liveMapping_doorUpdateWithoutDoorsIsIgnored() {
+        val message =
+            buildJsonObject {
+                put("type", "door.update")
+                put("payload", buildJsonObject {})
+            }
+        assertNull(ShowerLiveMapping.parseDoorUpdate(message))
+        val empty =
+            buildJsonObject {
+                put("type", "door.update")
+                put("payload", buildJsonObject { put("doors", JsonArray(emptyList())) })
+            }
+        assertEquals(emptyList<ShowerDoor>(), ShowerLiveMapping.parseDoorUpdate(empty))
     }
 
     @Test

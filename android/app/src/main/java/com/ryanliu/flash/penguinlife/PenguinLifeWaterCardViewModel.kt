@@ -63,6 +63,7 @@ class PenguinLifeWaterCardViewModel
         private val filterGoodsId = MutableStateFlow<String?>(null)
         private val refreshState = MutableStateFlow(PenguinLifeWaterRefreshState())
         private val refreshExecutor = RefreshExecutor(networkWatcher, log)
+        private var sessionGeneration = 0L
 
         /** 筛选循环设备清单（开发期配置；不含 28-2左）。 */
         private val filterDevices: List<PenguinLifeDevice> = PenguinLifeWaterFilterDevices.ALL
@@ -126,6 +127,7 @@ class PenguinLifeWaterCardViewModel
                 localSessionStore.session.collect { session ->
                     val wasLoggedIn = loggedIn
                     loggedIn = session.isLoggedIn
+                    sessionGeneration += 1
                     if (!wasLoggedIn && loggedIn) {
                         refresh(reason = "login")
                     }
@@ -134,6 +136,7 @@ class PenguinLifeWaterCardViewModel
                             PenguinLifeWaterRefreshState(
                                 isLoading = refreshState.value.isLoading,
                             )
+                        waterRepository.resetOrdersSnapshot()
                     }
                 }
             }
@@ -159,18 +162,38 @@ class PenguinLifeWaterCardViewModel
         }
 
         private fun refresh(reason: String) {
+            val scope = sessionGeneration
             viewModelScope.launch {
-                refreshExecutor.run(reason = reason) {
+                refreshExecutor.run(reason = reason, scope = scope) {
                     refreshOnce()
                 }
             }
         }
 
+        private fun isCurrentSession(
+            generation: Long,
+            token: String,
+        ): Boolean {
+            val current = localSessionStore.session.value
+            return generation == sessionGeneration && current.isLoggedIn && current.token == token
+        }
+
         private suspend fun refreshOnce(): Result<Unit> =
             OperationTrace.run(log, "water-stats-refresh") {
+                val generation = sessionGeneration
+                val token = localSessionStore.session.value.token
+                if (!isCurrentSession(generation, token)) {
+                    throw CancellationException("session changed")
+                }
                 refreshState.value = PenguinLifeWaterRefreshState(isLoading = true)
-                val result = waterRepository.refreshWaterOrders()
                 try {
+                    val result =
+                        waterRepository.refreshWaterOrders(
+                            isCurrent = { isCurrentSession(generation, token) },
+                        )
+                    if (!isCurrentSession(generation, token)) {
+                        throw CancellationException("session changed")
+                    }
                     result.fold(
                         onSuccess = {
                             refreshState.value =
@@ -190,7 +213,7 @@ class PenguinLifeWaterCardViewModel
                     )
                     result.map { }
                 } finally {
-                    if (refreshState.value.isLoading) {
+                    if (isCurrentSession(generation, token) && refreshState.value.isLoading) {
                         refreshState.value = refreshState.value.copy(isLoading = false)
                     }
                 }

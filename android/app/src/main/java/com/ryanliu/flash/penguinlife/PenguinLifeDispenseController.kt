@@ -13,6 +13,7 @@ import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterUnlockRequest
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterUnlockSnapshot
 import com.ryanliu.flash.penguinlife.data.buildWaterUnlockPromotionsJson
 import com.ryanliu.flash.penguinlife.data.evaluateWaterSyncPoll
+import com.ryanliu.flash.penguinlife.data.penguinLifeBusinessMessageOrNull
 import com.ryanliu.flash.penguinlife.data.penguinLifeUserMessage
 import com.ryanliu.flash.penguinlife.data.runAfterPaySettlement
 import com.ryanliu.flash.penguinlife.data.runDispenseAdmission
@@ -22,9 +23,11 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -252,6 +255,9 @@ class PenguinLifeDispenseController
             val unlock =
                 if (prep.isFailure) {
                     val prepError = prep.exceptionOrNull()!!
+                    if (prepError is CancellationException) {
+                        throw prepError
+                    }
                     OperationTrace.failure(log, prepError, "后付静默预检失败")
                     fatal(facts.goodsId, prepError.penguinLifeUserMessage())
                     null
@@ -271,12 +277,23 @@ class PenguinLifeDispenseController
                     it.msgId,
                 )
             }
+            return awaitUnlockConfirmation(facts = facts, unlock = unlock)
+        }
+
+        private suspend fun awaitUnlockConfirmation(
+            facts: PenguinLifeDeviceSessionFacts,
+            unlock: PenguinLifeWaterUnlockSnapshot?,
+        ): PenguinLifeWaterUnlockSnapshot? {
+            val acknowledged = unlock != null && waterSyncRepository.awaitMsgSyncAck(unlock.msgId)
+            if (unlock != null && !acknowledged) {
+                coroutineContext.ensureActive()
+            }
             return when {
                 unlock == null -> {
                     null
                 }
 
-                !waterSyncRepository.awaitMsgSyncAck(unlock.msgId) -> {
+                !acknowledged -> {
                     OperationTrace.failure(
                         log,
                         null,
@@ -332,7 +349,11 @@ class PenguinLifeDispenseController
             waterSyncRepository.endWater(goodsId).fold(
                 onFailure = { error ->
                     OperationTrace.failure(log, error, "结束用水失败")
-                    fatal(goodsId, error.penguinLifeUserMessage().ifBlank { SETTLE_FAILED })
+                    fatal(
+                        goodsId,
+                        error.penguinLifeBusinessMessageOrNull()?.takeIf { it.isNotBlank() }
+                            ?: SETTLE_FAILED,
+                    )
                 },
                 onSuccess = {
                     if (skuId != null) {
@@ -367,6 +388,9 @@ class PenguinLifeDispenseController
                     .waterSync(skuId)
                     .fold(
                         onFailure = { error ->
+                            if (error is CancellationException) {
+                                throw error
+                            }
                             OperationTrace.failure(log, error, "出水轮询失败")
                             fatal(goodsId, error.penguinLifeUserMessage())
                             settled = true
@@ -392,6 +416,7 @@ class PenguinLifeDispenseController
         ): Boolean =
             when (val decision = evaluateWaterSyncPoll(snapshot)) {
                 PenguinLifeWaterSyncPollDecision.ContinueImmediate -> {
+                    delay(WATER_SYNC_NULL_RETRY_MS)
                     false
                 }
 
@@ -463,6 +488,7 @@ class PenguinLifeDispenseController
             const val DEVICE_FAULT = "设备故障"
             const val DEVICE_RESPONSE_TIMEOUT = "设备响应超时"
             const val WATER_SYNC_POLL_MS = 1_500L
+            const val WATER_SYNC_NULL_RETRY_MS = 300L
             const val MESSAGE_BUFFER = 8
         }
     }

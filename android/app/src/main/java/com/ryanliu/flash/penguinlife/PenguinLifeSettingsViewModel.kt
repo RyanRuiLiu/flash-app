@@ -96,82 +96,115 @@ class PenguinLifeSettingsViewModel
 
         /** 发送登录验证码并开始 60 秒冷却；仅作用于发送按钮。 */
         fun sendLoginCode() {
-            val phone = _uiState.value.phoneInput
+            val state = _uiState.value
+            if (state.isSendingCode || state.sendCodeCooldownSeconds > 0) {
+                return
+            }
+            val phone = state.phoneInput
             if (phone.isBlank()) {
                 showMessage("请输入手机号")
                 return
             }
+            _uiState.update { it.copy(isSendingCode = true) }
             viewModelScope.launch {
                 OperationTrace.run(log, "penguinlife-send-code") {
-                    _uiState.update { it.copy(isSendingCode = true) }
-                    sessionRepository
-                        .sendLoginCode(phone)
-                        .fold(
-                            onSuccess = {
-                                startCooldown()
-                                success("login code sent")
-                            },
-                            onFailure = { error ->
-                                showMessage(error.penguinLifeUserMessage())
-                                failure(error, "send login code failed")
-                            },
-                        )
-                    _uiState.update { it.copy(isSendingCode = false) }
+                    try {
+                        sessionRepository
+                            .sendLoginCode(phone)
+                            .fold(
+                                onSuccess = {
+                                    startCooldown()
+                                    success("login code sent")
+                                },
+                                onFailure = { error ->
+                                    if (error is CancellationException) {
+                                        throw error
+                                    }
+                                    showMessage(error.penguinLifeUserMessage())
+                                    failure(error, "send login code failed")
+                                },
+                            )
+                    } finally {
+                        _uiState.update { it.copy(isSendingCode = false) }
+                    }
                 }
             }
         }
 
         /** 短信验证码登录；成功后同步本地会话状态。 */
         fun login() {
+            if (_uiState.value.isLoggingIn) {
+                return
+            }
             val phone = _uiState.value.phoneInput
             val verify = _uiState.value.verifyInput
             if (phone.isBlank() || verify.isBlank()) {
                 showMessage("请输入手机号与验证码")
                 return
             }
+            _uiState.update { it.copy(isLoggingIn = true) }
             viewModelScope.launch {
                 OperationTrace.run(log, "penguinlife-login") {
-                    _uiState.update { it.copy(isLoggingIn = true) }
-                    sessionRepository
-                        .login(phone, verify)
-                        .fold(
-                            onSuccess = {
-                                _uiState.update { it.copy(session = sessionHolder.session) }
-                                success("login completed")
-                            },
-                            onFailure = { error ->
-                                showMessage(error.penguinLifeUserMessage())
-                                failure(error, "login failed")
-                            },
-                        )
-                    _uiState.update { it.copy(isLoggingIn = false) }
+                    try {
+                        sessionRepository
+                            .login(phone, verify)
+                            .fold(
+                                onSuccess = {
+                                    _uiState.update {
+                                        it.copy(
+                                            session = sessionHolder.session,
+                                            verifyInput = "",
+                                        )
+                                    }
+                                    success("login completed")
+                                },
+                                onFailure = { error ->
+                                    if (error is CancellationException) {
+                                        throw error
+                                    }
+                                    showMessage(error.penguinLifeUserMessage())
+                                    failure(error, "login failed")
+                                },
+                            )
+                    } finally {
+                        _uiState.update { it.copy(isLoggingIn = false) }
+                    }
                 }
             }
         }
 
         /** 导入既有 token 登录；成功后同步本地会话状态。 */
         fun importToken() {
+            if (_uiState.value.isImporting) {
+                return
+            }
             val token = _uiState.value.tokenInput
             if (token.isBlank()) {
                 showMessage("请输入 Token")
                 return
             }
+            _uiState.update { it.copy(isImporting = true) }
             viewModelScope.launch {
                 OperationTrace.run(log, "penguinlife-import-token") {
-                    _uiState.update { it.copy(isImporting = true) }
-                    sessionRepository
-                        .importSession(token.trim())
-                        .fold(
-                            onSuccess = {
-                                _uiState.update { it.copy(session = sessionHolder.session) }
-                                success("token imported")
-                            },
-                            onFailure = { error ->
-                                showMessage(error.penguinLifeUserMessage())
-                                failure(error, "token import failed")
-                            },
-                        )
-                    _uiState.update { it.copy(isImporting = false) }
+                    try {
+                        sessionRepository
+                            .importSession(token.trim())
+                            .fold(
+                                onSuccess = {
+                                    _uiState.update { it.copy(session = sessionHolder.session) }
+                                    success("token imported")
+                                },
+                                onFailure = { error ->
+                                    if (error is CancellationException) {
+                                        throw error
+                                    }
+                                    showMessage(error.penguinLifeUserMessage())
+                                    failure(error, "token import failed")
+                                },
+                            )
+                    } finally {
+                        _uiState.update { it.copy(isImporting = false) }
+                    }
                 }
             }
         }
@@ -188,6 +221,12 @@ class PenguinLifeSettingsViewModel
 
         /** 确认：注销服务端会话并清除本地；token 已作废，登录输入清空。 */
         fun confirmLogout() {
+            // 退出确认即取消验证码冷却任务，避免旧冷却在新会话重建后继续滴答。
+            cooldownJob?.cancel()
+            cooldownJob = null
+            _uiState.update {
+                it.copy(isLogoutConfirmVisible = false, sendCodeCooldownSeconds = 0)
+            }
             viewModelScope.launch {
                 OperationTrace.run(log, "penguinlife-logout") {
                     val releaseError =
@@ -262,11 +301,11 @@ class PenguinLifeSettingsViewModel
         ) {
             when (field) {
                 PenguinLifeLoginField.PHONE -> {
-                    _uiState.update { it.copy(phoneInput = value) }
+                    _uiState.update { it.copy(phoneInput = filterAsciiDigits(value)) }
                 }
 
                 PenguinLifeLoginField.VERIFY -> {
-                    _uiState.update { it.copy(verifyInput = value) }
+                    _uiState.update { it.copy(verifyInput = filterAsciiDigits(value)) }
                 }
 
                 PenguinLifeLoginField.TOKEN -> {
@@ -299,6 +338,8 @@ private fun MutableStateFlow<PenguinLifeSettingsUiState>.update(
 ) {
     value = transform(value)
 }
+
+internal fun filterAsciiDigits(value: String): String = value.filter { ch -> ch in '0'..'9' }
 
 /** 登录表单字段标识。 */
 enum class PenguinLifeLoginField {

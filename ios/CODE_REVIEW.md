@@ -331,7 +331,7 @@
 
 ### 7.1 修复范围与决策依据
 
-- 范围：`ios-port` 独立分支的全部 iOS 源码与测试（`ios/Flash/**`、`ios/FlashTests/**`）；Android 端作为行为对照，不在本次独立 iOS 分支修改范围内。
+- 范围：`ios-port` 独立分支的全部 iOS 源码与测试（`ios/Flash/**`、`ios/FlashTests/**`），并按用户“整个项目都修、不只某个模块”的要求同步修复 Android 端同源缺陷（`android/app/src/main/java/com/ryanliu/flash/**` 与既有测试文件）；两端最终展示行为一致，内部实现各自遵循平台推荐做法（iOS 使用 Keychain/AVFoundation/Task 取消处理器等，Android 使用 Keystore/Compose/OkHttp/Kotlin 协程等）。
 - 依据等级：官方文档原文 / 项目既有惯例 / Android 源码对照 / 静态推断。已实际获取的官方依据：
   - Apple Security：`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`（重启后首次解锁前不可访问、ThisDeviceOnly 不迁移）与 `SecItemAdd`（Keychain 读写返回 OSStatus）。
   - Apple AVFoundation：`AVCaptureDevice.lockForConfiguration()`（修改 `focusMode` 等硬件属性前必须先成功加锁）。
@@ -378,9 +378,30 @@
 1. 全量检索受影响协议/类型使用点：`XinghuoRepository` 全部 conformer（真实实现与两处测试假仓库）均补齐 `refreshSessionToken()`；`PenguinLifeWaterRepository` 所有实现与测试替身兼容新重载默认实现；`ShowerAuthRemoteDataSource` 刷新错误类型变更同步更新测试预期。
 2. 全量检索被修改 API 的调用点：`FlashOutlinedField` 新增参数具备默认值，现有调用保持兼容；`ShowerAsyncMutex.withLock` 改为 throws 后全部调用方（浴室认证仓库、刷新协调器、星火仓库）均已显式处理；`parseDoorUpdate` 可选返回值仅影响消息处理与测试。
 3. 测试弱化检查：未删除或跳过任何既有断言；仅对 F4 错误类型变化同步更新 `ShowerAuthRemoteDataSourceTests` 断言类型并保留消息断言，另新增覆盖用例。
-4. 残余风险：服务端实际报文形态相关项（F9、R9、R12、F1 真实服务端返回、F7 系统取消错误类型）需真实环境抓包确认；Android 端同源缺陷位于独立平台分支，需在 Android 分支另行同步修复（本次不修改 Android 源码）。
+4. 残余风险：服务端实际报文形态相关项（F9、R9、R12、F1 真实服务端返回、F7 系统取消错误类型）需真实环境抓包确认；Android 同源缺陷已同步修复并完成本机 Gradle 测试与静态检查（见 7.5）。
 
 ### 7.4 CI 与验证记录
 
 - 首轮修复提交 `df3e330`（`fix(ios): 修复代码自查发现的逻辑与并发问题`）：GitHub Actions `iOS` 运行 `50522844244`，`build`（Build for testing + Run unit tests）与 `unsigned-ipa` 均成功。
-- 后续提交（星火重登代次捕获顺序调整、`RefreshExecutor` 取消竞速与成功不重跑、本记录更新）由同一工作流重新验证，最终状态以该提交对应的 `iOS` 工作流运行结果为准。
+- 后续提交 `d64fdf2` 经同一工作流验证：运行 `50524444107`，`build` 与 `unsigned-ipa` 均成功，`ios-latest` Release 的 `Flash-unsigned.ipa` 已对应 `d64fdf2`。
+- Android 端同源缺陷修复后在 Windows 本机执行 `android/gradlew.bat` 的 `:app:testDebugUnitTest`、`:app:ktlintCheck`、`:app:detekt`、`:app:lintDebug`，全部通过；未执行 Android 仪器化/真机测试。
+- 本次记录更新随 Android 修复提交一并推送，提交命中 `.github/workflows/ios.yml` 的 `ios/**` 触发路径，由工作流重新构建并发布对应最新提交的未签名 IPA；最终运行编号与结果以交付说明为准。
+
+### 7.5 Android 端同源缺陷修复与验证
+
+| 对应项 | Android 修复实现 | 验证 |
+|---|---|---|
+| F1 | `XinghuoRepository` 新增 `refreshSessionToken()`；`XinghuoRepositoryImpl` 以 `Mutex` + 登录代次串行化登录/重登/登出，重登前捕获代次并在落盘前后校验，落盘期间登出则清理迟到会话；`XinghuoWasherPayTokenProvider` 401 分支改为强制刷新令牌 | `XinghuoRepositoryTest.refreshSessionToken_forcesReloginWithStoredCredentials`、`XinghuoWasherPayTokenProviderTest.acquire_sessionExpired_relogsOnceAndRetries` |
+| F2 | `PenguinLifeWaterRepository` 订单分页在 `fetchOrderListPage` 后调用 `envelope.requireSuccess()` | 现有 `PenguinLifeWaterPaginationTest` 全量通过 |
+| F3 | 余额/饮水卡片 ViewModel 引入会话代次与 token 快照并校验过期结果；饮水仓库 `refreshWaterOrders(isCurrent)` 提交前校验会话；`RefreshExecutor.run` 增加 scope 隔离；饮水 VM 登出清理快照 | `RefreshExecutorTest` 新增 scope 隔离用例，现有 VM 测试通过 |
+| F4 | 浴室认证远端新增 `ShowerOAuthFailure` 分类；仓库仅在 `invalid_grant` 时清会话并提示，传输失败与其他 OAuth 错误保留会话 | `ShowerAuthRepositoryImplTest.refreshSession_transportFailureKeepsSession`、现有 `invalid_grant` 用例 |
+| F11 | 洗衣机协调器 `start` 在支付在途时直接返回；加载流程补 `ensureActive()`；`pay` 直接使用传入会话；`PricingFailure` 增加 `isAuthFailure` 且仅 `NotLoggedIn` 触发重领；`toggleAttach` 改为空安全判断 | 现有协调器相关单测通过，`:app:detekt` / `:app:lintDebug` 通过 |
+| F12 | `PenguinLifeWasherRunningOrderStore.register` 改为同订单号原位替换 | `PenguinLifeWasherRunningOrderStoreTest.register_sameOrderUpdatesInPlace` |
+| F13 | `PenguinLifeWasherCardViewModel` 登记订单刷新在 `orderStatus == null` 时保留登记并记录日志，仅明确非运行态/业务判定失效时移除 | 现有卡片 ViewModel 测试通过 |
+| F15 | `ShowerLiveMapping.parseDoorUpdate` 改为可空返回（缺失 doors 返回 null，显式空数组返回空列表）；`ShowerLiveDataSource` 忽略缺失载荷消息并记录日志；引导超时后发布 `isSocketConnected=false` 并保留快照 | `ShowerDoorPresentationTest.liveMapping_doorUpdateWithoutDoorsIsIgnored`、既有 Live 解析测试 |
+| F16/R13 | 浴室授权仓库新增授权代次并在提交互斥锁内校验，登出/新授权使旧流程失效并撤销令牌；星火自动重登统一走登录锁与代次；Android `Mutex` 原生支持取消 | 现有浴室认证与星火测试通过 |
+| F20/R10 | `PenguinLifeDispenseController` 停水失败改用业务原文或“结算失败”；`awaitMsgSyncAck` 后补取消检查；轮询取消透传；`ContinueImmediate` 增加 300 ms 退避；后付静默准备、积分风控、店铺轮廓解析透传取消 | 现有出水控制器/后付测试通过 |
+| R5–R8 | 胖乖设置 VM 发送验证码、登录、Token 导入入口同步防重入并在 `finally` 复位；发送按钮受 `isSendingCode` 禁用；退出取消冷却任务；登录成功清空 `verifyInput`；手机号/验证码仅保留 ASCII 数字 | 编译与静态检查通过 |
+| R9 | 洗衣机页面 `selectedSku?.attach` 空安全判断；价格为空白串时回退原价，均缺失保留“¥”占位 | 编译与 lint 通过 |
+| R12 | 星火设备清单逐条容错解码并记录坏条目日志；HTTP 401 映射 `XinghuoEnvelope(code=401)` 并保留服务端文案 | `XinghuoWasherPayTokenProviderTest.acquire_malformedListItem_skipsBadEntryAndFindsTarget` |
+| 验证 | 本机 Android 工具链：`.\gradlew.bat :app:testDebugUnitTest :app:ktlintCheck :app:detekt :app:lintDebug --console=plain --offline` 全部 `BUILD SUCCESSFUL`；未弱化、跳过或删除任何既有测试断言 | 命令实际输出见交付记录 |

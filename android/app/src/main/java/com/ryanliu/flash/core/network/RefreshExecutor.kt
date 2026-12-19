@@ -28,12 +28,14 @@ internal class RefreshExecutor(
 ) {
     private val mutex = Mutex()
     private var shared: CompletableDeferred<Result<Unit>>? = null
+    private var sharedScope: Long = 0L
 
     suspend fun run(
         reason: String,
+        scope: Long = 0L,
         block: suspend (attempt: Int) -> Result<Unit>,
     ): Result<Unit> {
-        val claim = claim()
+        val claim = claim(scope)
         if (!claim.owner) {
             OperationTrace.event(
                 logger = logger,
@@ -65,7 +67,7 @@ internal class RefreshExecutor(
                 result = outcome.result
                 totalAttempts += outcome.attempts
                 epochChanged = networkEpochSource.networkEpoch.value != epoch
-            } while (epochChanged && totalAttempts < MAX_TOTAL_ATTEMPTS)
+            } while (epochChanged && !result.isSuccess && totalAttempts < MAX_TOTAL_ATTEMPTS)
             claim.deferred.complete(result)
             result
         } finally {
@@ -170,14 +172,15 @@ internal class RefreshExecutor(
             AttemptOutcome(result = result, stale = stale.get())
         }
 
-    private suspend fun claim(): Claim =
+    private suspend fun claim(scope: Long): Claim =
         mutex.withLock {
             val existing = shared
-            if (existing != null) {
+            if (existing != null && sharedScope == scope) {
                 return Claim(owner = false, deferred = existing)
             }
             val created = CompletableDeferred<Result<Unit>>()
             shared = created
+            sharedScope = scope
             Claim(owner = true, deferred = created)
         }
 

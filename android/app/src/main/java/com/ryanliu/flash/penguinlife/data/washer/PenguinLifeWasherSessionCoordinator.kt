@@ -41,6 +41,7 @@ private class PaymentAbort : RuntimeException()
 /** 测价/渠道失败：userMessage 为可直接展示的用户文案；价格任务静默处理，确认路径透出。 */
 private class PricingFailure(
     val userMessage: String,
+    val isAuthFailure: Boolean = false,
 ) : RuntimeException(userMessage)
 
 /**
@@ -79,6 +80,10 @@ internal class PenguinLifeWasherSessionCoordinator
             imei: String,
             deviceName: String,
         ) {
+            // 支付链进行中重进页面不重置状态机，避免在途支付结果被加载态覆盖。
+            if (paymentJob?.isActive == true) {
+                return
+            }
             loadJob?.cancel()
             priceJob?.cancel()
             mutableState.value =
@@ -98,6 +103,7 @@ internal class PenguinLifeWasherSessionCoordinator
                         )
                         try {
                             val parts = loadDeviceParts(goodsId)
+                            ensureActive()
                             // 预选上次选中的洗衣类型（全局）；无记录时取第一个可扫码机型。
                             val lastSkuName = lastSkuStore.lastSkuName.first()
                             val defaultSku =
@@ -233,7 +239,7 @@ internal class PenguinLifeWasherSessionCoordinator
             val item =
                 current.session.attachItems
                     .firstOrNull { attach -> attach.skuId == attachSkuId }
-                    ?.takeIf { current.session.selectedSku?.attach != 0 }
+                    ?.takeIf { (current.session.selectedSku?.attach ?: 0) != 0 }
                     ?: return
             val wasSelected = attachSkuId in current.session.selectedAttachSkuIds
             val categorySkuIds =
@@ -477,15 +483,12 @@ internal class PenguinLifeWasherSessionCoordinator
         ) {
             // 冻结后台比价/测价：取消剩余候选，读取已确认的当前最优（有价则零测算请求）。
             priceJob?.cancelAndJoin()
-            val latest =
-                (mutableState.value as? PenguinLifeWasherSessionState.SelectingSku)?.session
-                    ?: session
-            publishPrice(latest, priced = null, loading = true)
+            publishPrice(session, priced = null, loading = true)
             val priced =
                 try {
-                    ensurePriced(latest)
+                    ensurePriced(session)
                 } catch (error: PricingFailure) {
-                    abort(latest, error.userMessage)
+                    abort(session, error.userMessage)
                 }
             val withOrder = createOrder(priced)
             prepayAndPay(withOrder, activity)
@@ -937,7 +940,7 @@ internal class PenguinLifeWasherSessionCoordinator
             return try {
                 session.copy(payMethod = resolvePayMethod(session))
             } catch (error: PricingFailure) {
-                if (session.payToken == null) {
+                if (session.payToken == null || !error.isAuthFailure) {
                     throw error
                 }
                 // 价格与 token 无关（preview 保留），仅作废 token 重领后重查渠道。
@@ -975,6 +978,7 @@ internal class PenguinLifeWasherSessionCoordinator
                 ).getOrElse { error ->
                     throw PricingFailure(
                         pricingStepMessage(error, PenguinLifeWasherSessionCopy.PAY_FAILED),
+                        isAuthFailure = error is PenguinLifeError.NotLoggedIn,
                     )
                 }
 

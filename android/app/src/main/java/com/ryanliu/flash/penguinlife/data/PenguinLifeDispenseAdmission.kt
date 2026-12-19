@@ -67,6 +67,9 @@ internal suspend fun resolveOutlineCoordinates(
             }
         },
         onFailure = { error ->
+            if (error is CancellationException) {
+                throw error
+            }
             OperationTrace.failure(log, error, "店铺轮廓获取失败，回退零坐标")
             PenguinLifeAdmissionConstants.FALLBACK_COORDINATE to
                 PenguinLifeAdmissionConstants.FALLBACK_COORDINATE

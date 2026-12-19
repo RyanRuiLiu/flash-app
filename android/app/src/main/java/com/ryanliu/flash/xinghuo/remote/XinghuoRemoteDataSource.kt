@@ -3,6 +3,9 @@ package com.ryanliu.flash.xinghuo.remote
 import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import retrofit2.HttpException
 
 /**
@@ -38,7 +41,19 @@ class XinghuoRemoteDataSource(
         } catch (error: CancellationException) {
             throw error
         } catch (error: HttpException) {
-            Result.failure(error)
+            if (error.code() == XINGHUO_UNAUTHORIZED_CODE) {
+                val message =
+                    parseHttpErrorMessage(error) ?: XINGHUO_UNAUTHORIZED_MESSAGE
+                Result.success(
+                    XinghuoEnvelope(
+                        code = XINGHUO_UNAUTHORIZED_CODE,
+                        msg = message,
+                        data = null,
+                    ),
+                )
+            } else {
+                Result.failure(error)
+            }
         } catch (error: IOException) {
             Result.failure(error)
         } catch (error: SerializationException) {
@@ -48,4 +63,27 @@ class XinghuoRemoteDataSource(
         } catch (error: IllegalArgumentException) {
             Result.failure(error)
         }
+
+    private fun parseHttpErrorMessage(error: HttpException): String? =
+        runCatching {
+            val raw =
+                error
+                    .response()
+                    ?.errorBody()
+                    ?.string()
+                    .orEmpty()
+            val msg =
+                XinghuoJson
+                    .parseToJsonElement(raw)
+                    .jsonObject["msg"]
+                    ?.jsonPrimitive
+                    ?.contentOrNull
+                    ?.trim()
+            msg?.takeIf { it.isNotEmpty() }
+        }.getOrNull()
+
+    private companion object {
+        const val XINGHUO_UNAUTHORIZED_CODE = 401
+        const val XINGHUO_UNAUTHORIZED_MESSAGE = "登录已失效"
+    }
 }

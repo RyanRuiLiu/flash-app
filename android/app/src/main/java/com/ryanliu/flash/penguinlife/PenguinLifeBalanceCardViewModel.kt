@@ -10,6 +10,7 @@ import com.ryanliu.flash.penguinlife.data.PenguinLifeBalanceSnapshot
 import com.ryanliu.flash.penguinlife.session.PenguinLifeLocalSessionStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,12 +41,14 @@ class PenguinLifeBalanceCardViewModel
     ) : ViewModel() {
         private val _uiState = MutableStateFlow(PenguinLifeBalanceCardUiState())
         private val refreshExecutor = RefreshExecutor(networkWatcher, log)
+        private var sessionGeneration = 0L
         val uiState: StateFlow<PenguinLifeBalanceCardUiState> = _uiState.asStateFlow()
 
         init {
             viewModelScope.launch {
                 localSessionStore.session.collect { session ->
                     val wasLoggedIn = _uiState.value.isLoggedIn
+                    sessionGeneration += 1
                     _uiState.value = _uiState.value.copy(isLoggedIn = session.isLoggedIn)
                     // 未登录 → 登录跃迁时刷新一次；退出登录时清展示。
                     if (!wasLoggedIn && session.isLoggedIn) {
@@ -67,18 +70,35 @@ class PenguinLifeBalanceCardViewModel
         }
 
         private fun refresh(reason: String) {
+            val scope = sessionGeneration
             viewModelScope.launch {
-                refreshExecutor.run(reason = reason) {
+                refreshExecutor.run(reason = reason, scope = scope) {
                     refreshOnce()
                 }
             }
         }
 
+        private fun isCurrentSession(
+            generation: Long,
+            token: String,
+        ): Boolean {
+            val current = localSessionStore.session.value
+            return generation == sessionGeneration && current.isLoggedIn && current.token == token
+        }
+
         private suspend fun refreshOnce(): Result<Unit> =
             OperationTrace.run(log, "balance-refresh") {
+                val generation = sessionGeneration
+                val token = localSessionStore.session.value.token
+                if (!isCurrentSession(generation, token)) {
+                    throw CancellationException("session changed")
+                }
                 _uiState.value = _uiState.value.copy(isLoading = true, refreshFailed = false)
-                val result = balanceRepository.fetchBalance()
                 try {
+                    val result = balanceRepository.fetchBalance()
+                    if (!isCurrentSession(generation, token)) {
+                        throw CancellationException("session changed")
+                    }
                     result.fold(
                         onSuccess = { balance ->
                             _uiState.value = _uiState.value.copy(balance = balance)
@@ -96,8 +116,10 @@ class PenguinLifeBalanceCardViewModel
                     )
                     result.map { }
                 } finally {
-                    _uiState.value =
-                        _uiState.value.copy(isLoading = false, hasCompletedRefresh = true)
+                    if (isCurrentSession(generation, token)) {
+                        _uiState.value =
+                            _uiState.value.copy(isLoading = false, hasCompletedRefresh = true)
+                    }
                 }
             }
     }

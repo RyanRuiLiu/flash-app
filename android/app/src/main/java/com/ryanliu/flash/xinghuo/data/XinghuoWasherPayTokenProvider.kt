@@ -4,15 +4,19 @@ import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.core.washerpay.WasherPayTokenProvider
 import com.ryanliu.flash.core.washerpay.WasherPayTokenSource
 import com.ryanliu.flash.xinghuo.remote.XinghuoEnvelope
+import com.ryanliu.flash.xinghuo.remote.XinghuoJson
 import com.ryanliu.flash.xinghuo.remote.XinghuoMachineBindRequest
 import com.ryanliu.flash.xinghuo.remote.XinghuoMachineBoundDto
-import com.ryanliu.flash.xinghuo.remote.XinghuoMachineListDto
+import com.ryanliu.flash.xinghuo.remote.XinghuoMachineItemDto
 import com.ryanliu.flash.xinghuo.remote.XinghuoMachineSessionDto
 import com.ryanliu.flash.xinghuo.remote.XinghuoRemoteDataSource
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import org.slf4j.LoggerFactory
 
 private val log = LoggerFactory.getLogger("XinghuoWasherPayTokenProvider")
@@ -93,10 +97,9 @@ class XinghuoWasherPayTokenProvider
             }
 
         /** 清单中目标机且绑定形态可用（NQT/IMEI）的条目 id；不存在返回 null。 */
-        private suspend fun findBoundEntryId(goodsId: String): Long? =
-            authorized { remote.machineList() }
-                .requireData(XinghuoMachineListDto.serializer())
-                .list
+        private suspend fun findBoundEntryId(goodsId: String): Long? {
+            val envelope = authorized { remote.machineList() }
+            return parseMachineItems(envelope)
                 .firstOrNull { item ->
                     item.machineId == goodsId && item.codeType in BINDABLE_CODE_TYPES
                 }?.id
@@ -110,6 +113,41 @@ class XinghuoWasherPayTokenProvider
                         entryId,
                     )
                 }
+        }
+
+        /** 逐条容错解析清单：单条损坏只跳过该条，不影响其余可用绑定。 */
+        private fun parseMachineItems(envelope: XinghuoEnvelope): List<XinghuoMachineItemDto> {
+            val data = envelope.requireData(JsonElement.serializer()) as? JsonObject
+            val list = data?.get("list") as? JsonArray
+            return list.orEmpty().mapNotNull { element ->
+                try {
+                    XinghuoJson.decodeFromJsonElement(
+                        XinghuoMachineItemDto.serializer(),
+                        element,
+                    )
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: SerializationException) {
+                    OperationTrace.subEvent(
+                        log,
+                        "xinghuo-machine-list-item",
+                        "failure",
+                        "xinghuo machine list item decode failed: {}",
+                        error.message,
+                    )
+                    null
+                } catch (error: IllegalArgumentException) {
+                    OperationTrace.subEvent(
+                        log,
+                        "xinghuo-machine-list-item",
+                        "failure",
+                        "xinghuo machine list item decode failed: {}",
+                        error.message,
+                    )
+                    null
+                }
+            }
+        }
 
         /** 以 IMEI 形态绑定目标机（已绑条目为服务端幂等更新），返回绑定条目。 */
         private suspend fun bindMachine(
@@ -158,7 +196,7 @@ class XinghuoWasherPayTokenProvider
             val envelope = unwrapTransport(block())
             val final =
                 if (envelope.isUnauthorized) {
-                    repository.ensureSessionToken().fold(
+                    repository.refreshSessionToken().fold(
                         onSuccess = { unwrapTransport(block()) },
                         onFailure = { error ->
                             throw IllegalStateException(

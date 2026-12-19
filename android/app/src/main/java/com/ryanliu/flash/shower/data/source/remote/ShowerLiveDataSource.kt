@@ -439,14 +439,24 @@ class ShowerLiveDataSource
             when (ShowerLiveMapping.messageType(message)) {
                 ShowerLiveMapping.TYPE_DOOR_UPDATE -> {
                     val parsed = ShowerLiveMapping.parseDoorUpdate(message)
-                    synchronized(stateLock) {
-                        doors = parsed
-                        doorsVersion.incrementAndGet()
-                    }
-                    if (!hasCompletedLiveRefresh) {
-                        finalizeLiveBootstrapAndReleaseSnapshotWaiters()
+                    if (parsed == null) {
+                        OperationTrace.event(
+                            logger = log,
+                            action = "shower-wss-door-update",
+                            category = "network",
+                            outcome = "failure",
+                            message = "wss door.update missing doors field, ignored",
+                        )
                     } else {
-                        publishState(isSocketConnected = true)
+                        synchronized(stateLock) {
+                            doors = parsed
+                            doorsVersion.incrementAndGet()
+                        }
+                        if (!hasCompletedLiveRefresh) {
+                            finalizeLiveBootstrapAndReleaseSnapshotWaiters()
+                        } else {
+                            publishState(isSocketConnected = true)
+                        }
                     }
                 }
 
@@ -579,6 +589,7 @@ class ShowerLiveDataSource
                         result = Result.failure(timeout),
                     )
                     clearHungSocketRef()
+                    publishState(isSocketConnected = false)
                     bumpBackoffAndScheduleSilentReconnect()
                 }
             bootstrapDeadlineJob.set(job)

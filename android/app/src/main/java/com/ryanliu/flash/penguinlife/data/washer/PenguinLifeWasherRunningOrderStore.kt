@@ -67,8 +67,14 @@ class PenguinLifeWasherRunningOrderStore
         suspend fun register(entry: PenguinLifeWasherRunningOrderEntry) {
             try {
                 dataStore.edit { stored ->
-                    val current = decode(stored).filterNot { item -> item.orderId == entry.orderId }
-                    stored[KEY] = encode(current + entry)
+                    val current = decode(stored).toMutableList()
+                    val index = current.indexOfFirst { item -> item.orderId == entry.orderId }
+                    if (index >= 0) {
+                        current[index] = entry
+                    } else {
+                        current.add(entry)
+                    }
+                    stored[KEY] = encode(current)
                 }
                 OperationTrace.subEvent(
                     log,

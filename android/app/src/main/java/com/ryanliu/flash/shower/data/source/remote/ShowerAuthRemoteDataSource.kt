@@ -24,6 +24,12 @@ data class ShowerAuthToken(
     val refreshToken: String,
 )
 
+/** 令牌端点 OAuth 错误响应（RFC 6749 §5.2）；`code` 为协议 error 字段。 */
+class ShowerOAuthFailure(
+    val code: String,
+    message: String,
+) : IllegalStateException(message)
+
 /** ntu-shower `/api/v1/auth/me` 返回的账号标识与展示信息。 */
 data class ShowerMe(
     val subject: String,
@@ -81,6 +87,7 @@ class ShowerAuthRemoteDataSource(
                             ShowerAuthConfig.PARAM_CLIENT_ID to ShowerAuthConfig.CLIENT_ID,
                             ShowerAuthConfig.PARAM_RESOURCE to ShowerAuthConfig.RESOURCE,
                         ),
+                    classifyOAuthError = true,
                 )
             parseToken(raw)
         }
@@ -164,6 +171,7 @@ class ShowerAuthRemoteDataSource(
     private suspend fun sendTokenRequest(
         path: String,
         fields: Map<String, String>,
+        classifyOAuthError: Boolean = false,
     ): String {
         val url =
             checkNotNull(authBaseUrl.resolve(path)) {
@@ -180,6 +188,9 @@ class ShowerAuthRemoteDataSource(
         return response.use { bodyResponse ->
             val raw = bodyResponse.body.string()
             if (!bodyResponse.isSuccessful) {
+                if (classifyOAuthError) {
+                    oauthFailure(raw)?.let { failure -> throw failure }
+                }
                 error(oauthError(raw) ?: ShowerApiConfig.NETWORK_FAILURE_MESSAGE)
             }
             raw
@@ -202,6 +213,23 @@ class ShowerAuthRemoteDataSource(
         }
         return ShowerAuthToken(accessToken = dto.accessToken, refreshToken = dto.refreshToken)
     }
+
+    private fun oauthFailure(raw: String): ShowerOAuthFailure? =
+        runCatching {
+            val obj = Json.parseToJsonElement(raw).jsonObject
+            val code =
+                obj[ShowerAuthConfig.PARAM_ERROR]
+                    ?.jsonPrimitive
+                    ?.contentOrNull
+                    ?.takeIf { it.isNotBlank() }
+                    ?: return@runCatching null
+            val description =
+                obj[ShowerAuthConfig.PARAM_ERROR_DESCRIPTION]
+                    ?.jsonPrimitive
+                    ?.contentOrNull
+                    ?.takeIf { it.isNotBlank() }
+            ShowerOAuthFailure(code = code, message = description ?: code)
+        }.getOrNull()
 
     private fun oauthError(raw: String): String? =
         runCatching {

@@ -78,6 +78,24 @@ internal class PenguinLifeWasherRunningOrderStoreTest {
         }
 
     @Test
+    fun register_sameOrderUpdatesInPlace() =
+        runTest {
+            val store = buildStore()
+            val other =
+                ENTRY.copy(
+                    orderId = "0120261116005951081609-c",
+                    payToken = "pool-token-c",
+                    createdAt = ENTRY.createdAt + 1,
+                )
+            store.register(ENTRY)
+            store.register(other)
+            store.register(ENTRY.copy(payToken = "new-token"))
+            val entries = store.entries.first()
+            assertEquals(listOf(ENTRY.orderId, other.orderId), entries.map { it.orderId })
+            assertEquals("new-token", entries[0].payToken)
+        }
+
+    @Test
     fun register_concurrentEntries_bothSurvive() =
         runTest {
             val store = buildStore()
