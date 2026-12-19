@@ -22,3 +22,7 @@
 ### Changed
 
 - 浴室 OAuth 回跳地址统一为 RFC 8252 §7.1 规范形式的私有协议地址（`com.ryanliu.flash:/oauth2redirect`，单斜杠无 authority）；令牌交换与刷新按 RFC 6749 表单提交至 token endpoint，撤销按 RFC 7009 表单请求体提交，回调校验 RFC 9207 `iss`
+
+### Fixed
+
+- 饮水积分风控回退提示保持主线程隔离，修复后台线程发布界面状态导致的偶发出水流程停滞

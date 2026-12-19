@@ -386,7 +386,7 @@
 - 后续提交 `d64fdf2` 经同一工作流验证：运行 `50524444107`，`build` 与 `unsigned-ipa` 均成功，未签名 IPA 已对应 `d64fdf2`。
 - Android 端同源缺陷修复后在 Windows 本机执行 `android/gradlew.bat` 的 `:app:testDebugUnitTest`、`:app:ktlintCheck`、`:app:detekt`、`:app:lintDebug`，全部通过；未执行 Android 仪器化/真机测试。
 - 提交 `4b161a3` 触发 GitHub Actions iOS 运行 `50527694480`：`build` 与 `unsigned-ipa` 均成功，未签名 IPA 已更新（1,846,575 字节，资产更新时间 2026-12-19 19:10:50 UTC）。
-- 本次记录更新随 `main` 合并提交推送，提交命中 `.github/workflows/ios.yml` 的 `ios/**` 触发路径；发布改为 `main` 基线与不可变版本标签 `ios-v2.0.0+5`（annotated tag）的正式 Release，旧预发布页与轻量标签已清除，最终运行编号与结果以交付说明为准。
+- 本次记录更新随 `main` 合并提交推送，提交命中 `.github/workflows/ios.yml` 的 `ios/**` 触发路径；发布改为 `main` 基线与不可变版本标签 `ios-v2.0.0+6`（annotated tag）的正式 Release，旧预发布页与轻量标签已清除，最终运行编号与结果以交付说明为准。
 
 ### 7.5 Android 端同源缺陷修复与验证
 
