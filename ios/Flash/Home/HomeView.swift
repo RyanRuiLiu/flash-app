@@ -1,10 +1,12 @@
 import SwiftUI
 
-/// 首页：洗衣机状态卡 + 扫码入口卡。
-/// 首阶段不含余额、水机、浴室卡片；水机控制格属后续阶段。
+/// 首页：余额卡 + 喝水记录卡 + 洗衣机状态卡 + 设备控制卡。
 struct HomeView: View {
     @Environment(\.scenePhase) private var scenePhase
+    @ObservedObject var balanceCardViewModel: PenguinLifeBalanceCardViewModel
+    @ObservedObject var waterCardViewModel: PenguinLifeWaterCardViewModel
     @ObservedObject var cardViewModel: PenguinLifeWasherCardViewModel
+    @ObservedObject var deviceControlViewModel: PenguinLifeDeviceControlCardViewModel
     let onNavigateToSettings: () -> Void
     let onNavigateToScan: () -> Void
     let onOpenWasher: (String, String) -> Void
@@ -29,17 +31,22 @@ struct HomeView: View {
             }
             ScrollView {
                 VStack(spacing: FlashTokens.spacingMedium) {
+                    PenguinLifeBalanceCardView(viewModel: balanceCardViewModel)
+                    PenguinLifeWaterCardView(viewModel: waterCardViewModel)
                     PenguinLifeWasherCardView(
                         uiState: cardViewModel.cardState,
                         onOpenDevice: onOpenWasher,
                         onMessage: { cardViewModel.showMessage($0) }
                     )
-                    PenguinLifeScanEntryCard(onNavigateToScan: onNavigateToScan)
+                    PenguinLifeDeviceControlCardView(
+                        viewModel: deviceControlViewModel,
+                        onNavigateToScan: onNavigateToScan
+                    )
                 }
                 .padding(FlashTokens.spacingLarge)
             }
             .refreshable {
-                await cardViewModel.refreshAwait(reason: "pull-to-refresh")
+                await refreshAllAwait(trigger: "pull-to-refresh")
             }
         }
         .background(FlashColors.background.ignoresSafeArea())
@@ -65,6 +72,21 @@ struct HomeView: View {
     }
 
     private func refreshAll(trigger: String) {
+        logRefresh(trigger)
+        balanceCardViewModel.refreshOnEntry(reason: trigger)
+        waterCardViewModel.refreshOnEntry(reason: trigger)
+        cardViewModel.refreshOnEntry(reason: trigger)
+    }
+
+    private func refreshAllAwait(trigger: String) async {
+        logRefresh(trigger)
+        async let balance: Void = balanceCardViewModel.refreshAwait(reason: trigger)
+        async let water: Void = waterCardViewModel.refreshAwait(reason: trigger)
+        async let washer: Void = cardViewModel.refreshAwait(reason: trigger)
+        _ = await (balance, water, washer)
+    }
+
+    private func logRefresh(_ trigger: String) {
         OperationTrace.event(
             logger: logger,
             action: "home-refresh",
@@ -72,14 +94,13 @@ struct HomeView: View {
             outcome: nil,
             message: "home refresh requested by \(trigger)"
         )
-        cardViewModel.refreshOnEntry(reason: trigger)
     }
 
     private func registerNetworkRestore() {
         guard restoredHandlerId == nil else { return }
         let logger = self.logger
-        restoredHandlerId = NetworkWatcher.shared.addRestoredHandler { [weak cardViewModel] in
-            guard let cardViewModel else { return }
+        restoredHandlerId = NetworkWatcher.shared.addRestoredHandler {
+            [weak balanceCardViewModel, weak waterCardViewModel, weak cardViewModel] in
             Task { @MainActor in
                 OperationTrace.event(
                     logger: logger,
@@ -88,7 +109,9 @@ struct HomeView: View {
                     outcome: nil,
                     message: "home refresh requested by network-restored"
                 )
-                cardViewModel.refreshOnEntry(reason: "network-restored")
+                balanceCardViewModel?.refreshOnEntry(reason: "network-restored")
+                waterCardViewModel?.refreshOnEntry(reason: "network-restored")
+                cardViewModel?.refreshOnEntry(reason: "network-restored")
             }
         }
     }
@@ -140,45 +163,6 @@ struct PenguinLifeWasherCardView: View {
             return { onMessage(message) }
         case .none:
             return nil
-        }
-    }
-}
-
-/// 设备控制卡的扫一扫入口格；水机设备格属后续阶段。
-struct PenguinLifeScanEntryCard: View {
-    let onNavigateToScan: () -> Void
-
-    private let columns = Array(
-        repeating: GridItem(.flexible(), spacing: FlashTokens.quickGridSpacing),
-        count: 4
-    )
-
-    var body: some View {
-        FlashElevatedCard {
-            LazyVGrid(columns: columns, spacing: FlashTokens.quickGridSpacing) {
-                Button(action: onNavigateToScan) {
-                    VStack(spacing: 0) {
-                        Image(systemName: "qrcode.viewfinder")
-                            .font(.system(size: FlashTokens.quickCellIconSize))
-                            .foregroundStyle(FlashColors.onSurfaceVariant)
-                            .frame(height: 24)
-                        Text("扫一扫")
-                            .font(FlashTypography.labelSmall)
-                            .foregroundStyle(FlashColors.onSurface)
-                            .padding(.top, FlashTokens.spacingTiny)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, FlashTokens.spacingXSmall)
-                    .background(
-                        FlashColors.quickCellContainer,
-                        in: RoundedRectangle(cornerRadius: FlashTokens.smallCornerRadius, style: .continuous)
-                    )
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("扫一扫")
-            }
-            .padding(FlashTokens.spacingLarge)
         }
     }
 }

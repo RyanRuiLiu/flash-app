@@ -5,6 +5,8 @@ import Foundation
 enum PenguinLifeScanOutcome: Equatable {
     /// 洗衣机：进选程序页下单。
     case openWasher(goodsId: String, deviceName: String)
+    /// 饮水机：已触发首页对应设备格开阀，返回首页。
+    case navigateHome
 }
 
 /// 扫码页固定文案。
@@ -14,7 +16,6 @@ enum PenguinLifeScanScreenCopy {
     static let cameraPermissionSettingsHint = "相机权限已关闭，点按前往系统设置开启"
     static let unsupportedQr = "暂不支持此二维码类型"
     static let unsupportedDevice = "暂不支持此设备类型"
-    static let waterDispenserNotInPhase = "暂不支持饮水机，后续版本开放"
     static let torchOnContentDescription = "关闭闪光灯"
     static let torchOffContentDescription = "开启闪光灯"
 }
@@ -24,6 +25,8 @@ enum PenguinLifeScanScreenCopy {
 final class PenguinLifeScanViewModel: ObservableObject {
     private let logger = FlashLogger(name: "PenguinLifeScanViewModel")
     private let deviceRepository: PenguinLifeDeviceRepository
+    private let dispenseController: PenguinLifeDispenseController
+    private let devicePreferences: PenguinLifeDevicePreferences
 
     /// 取景区瞬时提示（2.5 秒自动消退）。
     @Published private(set) var liveTip: String?
@@ -39,8 +42,14 @@ final class PenguinLifeScanViewModel: ObservableObject {
     /// 已导航放行的码值：消费后同码不再自动放行（返回扫码页时相机仍对准旧码不重进）。
     private var navigatedPayloadValue: String?
 
-    init(deviceRepository: PenguinLifeDeviceRepository) {
+    init(
+        deviceRepository: PenguinLifeDeviceRepository,
+        dispenseController: PenguinLifeDispenseController,
+        devicePreferences: PenguinLifeDevicePreferences
+    ) {
         self.deviceRepository = deviceRepository
+        self.dispenseController = dispenseController
+        self.devicePreferences = devicePreferences
     }
 
     /// 成功放行结果已消费（导航后复位，并记住码值防同码自动重放）。
@@ -114,9 +123,24 @@ final class PenguinLifeScanViewModel: ObservableObject {
                     "scan resolved washer goodsId=\(scanV2.goodsId)"
                 )
             } else if scanV2.isWaterDispenser {
-                // 饮水机开阀链路属于后续阶段范围。
-                showLiveTip(PenguinLifeScanScreenCopy.waterDispenserNotInPhase)
-                OperationTrace.failure(logger, nil, "water dispenser not in phase goodsId=\(scanV2.goodsId)")
+                let preset = PenguinLifeDevices.all.first { $0.goodsId == scanV2.goodsId }
+                let device = preset ?? PenguinLifeDevice(
+                    goodsId: scanV2.goodsId,
+                    name: waterDisplayName(scanV2.categoryName)
+                )
+                if preset == nil {
+                    dispenseController.registerScannedDevice(device)
+                }
+                dispenseController.start(
+                    device: device,
+                    usePointsDiscount: devicePreferences.usePointsDiscount
+                )
+                pendingOutcome = .navigateHome
+                OperationTrace.outcome(
+                    logger,
+                    "success",
+                    "scan resolved water goodsId=\(scanV2.goodsId)"
+                )
             } else {
                 showLiveTip(PenguinLifeScanScreenCopy.unsupportedDevice)
                 OperationTrace.failure(logger, nil, "unsupported device type goodsId=\(scanV2.goodsId)")
@@ -134,6 +158,11 @@ final class PenguinLifeScanViewModel: ObservableObject {
         return trimmed.isEmpty ? Self.washerNameFallback : trimmed
     }
 
+    private func waterDisplayName(_ categoryName: String?) -> String {
+        let trimmed = (categoryName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? Self.waterNameFallback : trimmed
+    }
+
     private func showLiveTip(_ message: String) {
         liveTip = message
         liveTipClearTask?.cancel()
@@ -147,6 +176,7 @@ final class PenguinLifeScanViewModel: ObservableObject {
     }
 
     private static let washerNameFallback = "洗衣机"
+    private static let waterNameFallback = "饮水机"
     private static let dedupWindowMs: Int64 = 2_000
     private static let liveTipVisibleMs = 2_500
 }

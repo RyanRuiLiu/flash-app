@@ -54,6 +54,23 @@ enum JSONValue: Codable, Equatable {
         return nil
     }
 
+    /// 原始标量内容（对应 kotlinx `JsonPrimitive.content`）：字符串原样，数字/布尔转文本，复合与 null 为 nil。
+    var primitiveContent: String? {
+        switch self {
+        case .string(let value):
+            return value
+        case .number(let value):
+            if value.rounded() == value, abs(value) < 9_007_199_254_740_992 {
+                return String(Int64(value))
+            }
+            return String(value)
+        case .bool(let value):
+            return value ? "true" : "false"
+        case .object, .array, .null:
+            return nil
+        }
+    }
+
     var boolValue: Bool? {
         switch self {
         case .bool(let value):

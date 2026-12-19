@@ -33,6 +33,7 @@ final class PenguinLifeSettingsViewModel: ObservableObject {
     private let sessionRepository: PenguinLifeSessionRepository
     private let sessionHolder: PenguinLifeSessionHolder
     private let devicePreferences: PenguinLifeDevicePreferences
+    private let waterRepository: PenguinLifeWaterRepository
 
     @Published private(set) var uiState: PenguinLifeSettingsUiState
     /// 使用积分抵扣开关（设备开阀 promotions 第三项取值）。
@@ -42,11 +43,13 @@ final class PenguinLifeSettingsViewModel: ObservableObject {
     init(
         sessionRepository: PenguinLifeSessionRepository,
         sessionHolder: PenguinLifeSessionHolder,
-        devicePreferences: PenguinLifeDevicePreferences
+        devicePreferences: PenguinLifeDevicePreferences,
+        waterRepository: PenguinLifeWaterRepository
     ) {
         self.sessionRepository = sessionRepository
         self.sessionHolder = sessionHolder
         self.devicePreferences = devicePreferences
+        self.waterRepository = waterRepository
         self.uiState = PenguinLifeSettingsUiState(session: sessionHolder.session)
         self.usePointsDiscount = devicePreferences.usePointsDiscount
     }
@@ -186,6 +189,7 @@ final class PenguinLifeSettingsViewModel: ObservableObject {
                     } else {
                         self.showMessage("已退出登录")
                     }
+                    await self.waterRepository.clearCaches()
                     self.uiState = PenguinLifeSettingsUiState()
                     OperationTrace.success(self.logger, "logout completed")
                 }
@@ -209,6 +213,7 @@ final class PenguinLifeSettingsViewModel: ObservableObject {
                         OperationTrace.failure(self.logger, error, "local session clear failed")
                         return
                     }
+                    await self.waterRepository.clearCaches()
                     self.showMessage("已清除本地登录信息")
                     self.uiState = PenguinLifeSettingsUiState(tokenInput: token)
                     OperationTrace.success(self.logger, "local session cleared")

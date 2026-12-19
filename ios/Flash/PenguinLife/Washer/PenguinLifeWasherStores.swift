@@ -31,7 +31,7 @@ final class PenguinLifeWasherRunningOrderStore {
     func register(_ entry: PenguinLifeWasherRunningOrderEntry) {
         do {
             let current = decode().filter { $0.orderId != entry.orderId }
-            preferences.set(try encode(current + entry), forKey: Self.key)
+            preferences.set(try encode(current + [entry]), forKey: Self.key)
             OperationTrace.subEvent(
                 logger,
                 "storage-write",

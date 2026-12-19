@@ -52,10 +52,10 @@ struct PenguinLifeApiEnvelope: Decodable {
         }
     }
 
-    /// 解码 `data`；缺载荷视为业务错误。
+    /// 解码 `data`；缺载荷或为 null 视为业务错误。
     func requireData<T: Decodable>(_ type: T.Type) throws -> T {
         try requireSuccess()
-        guard let data else {
+        guard let data, data != .null else {
             throw PenguinLifeError.business(code: code, message: msg ?? "")
         }
         do {

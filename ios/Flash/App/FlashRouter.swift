@@ -40,6 +40,12 @@ final class FlashRouter: ObservableObject {
         logRoute(route, message: "destination entered")
     }
 
+    /// 扫码识别饮水机后弹回首页：设备格开阀已由扫码页触发。
+    func navigateHomeFromScan() {
+        guard let removed = path.popLast() else { return }
+        logRoute(removed, message: "destination exited")
+    }
+
     private func logRoute(_ route: FlashRoute, message: String) {
         let action: String
         switch route {
@@ -67,7 +73,10 @@ struct FlashRootView: View {
     var body: some View {
         NavigationStack(path: $router.path) {
             HomeView(
+                balanceCardViewModel: router.container.balanceCardViewModel,
+                waterCardViewModel: router.container.waterCardViewModel,
                 cardViewModel: router.container.washerCardViewModel,
+                deviceControlViewModel: router.container.deviceControlViewModel,
                 onNavigateToSettings: { router.navigate(.settings) },
                 onNavigateToScan: { router.navigate(.scan) },
                 onOpenWasher: { goodsId, deviceName in
@@ -90,7 +99,8 @@ struct FlashRootView: View {
                 viewModel: PenguinLifeSettingsViewModel(
                     sessionRepository: router.container.sessionRepository,
                     sessionHolder: router.container.sessionHolder,
-                    devicePreferences: router.container.devicePreferences
+                    devicePreferences: router.container.devicePreferences,
+                    waterRepository: router.container.waterRepository
                 )
             )
         case .scan:
@@ -99,8 +109,11 @@ struct FlashRootView: View {
                 onOpenWasher: { goodsId, deviceName in
                     router.openWasherFromScan(goodsId: goodsId, deviceName: deviceName)
                 },
+                onNavigateHome: { router.navigateHomeFromScan() },
                 viewModel: PenguinLifeScanViewModel(
-                    deviceRepository: router.container.deviceRepository
+                    deviceRepository: router.container.deviceRepository,
+                    dispenseController: router.container.dispenseController,
+                    devicePreferences: router.container.devicePreferences
                 )
             )
         case .washer(let goodsId, let deviceName):

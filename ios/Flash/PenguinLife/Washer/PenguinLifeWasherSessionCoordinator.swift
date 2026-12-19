@@ -239,7 +239,7 @@ final class PenguinLifeWasherSessionCoordinator: ObservableObject {
         markSubmitting(session, PenguinLifeWasherSessionCopy.fetchingPrice)
         launchPriceOperation { [weak self] in
             guard let self else { return }
-            self.priceRetryBody(session: session)
+            await self.priceRetryBody(session: session)
         }
     }
 

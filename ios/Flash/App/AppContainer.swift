@@ -19,6 +19,15 @@ final class AppContainer {
     let lastSkuStore: PenguinLifeWasherLastSkuStore
     let coordinator: PenguinLifeWasherSessionCoordinator
     let washerCardViewModel: PenguinLifeWasherCardViewModel
+    let balanceRepository: PenguinLifeBalanceRepository
+    let balanceCardViewModel: PenguinLifeBalanceCardViewModel
+    let waterDetailCache: PenguinLifeWaterDetailCache
+    let waterRepository: PenguinLifeWaterRepository
+    let waterSyncRepository: PenguinLifeWaterSyncRepository
+    let waterFilterStore: PenguinLifeWaterFilterStore
+    let waterCardViewModel: PenguinLifeWaterCardViewModel
+    let dispenseController: PenguinLifeDispenseController
+    let deviceControlViewModel: PenguinLifeDeviceControlCardViewModel
 
     private init() {
         let preferences = FlashPreferences()
@@ -65,6 +74,8 @@ final class AppContainer {
         self.scannedStore = scannedStore
         let lastSkuStore = PenguinLifeWasherLastSkuStoreImpl(preferences: preferences)
         self.lastSkuStore = lastSkuStore
+        let waterSyncRepository = PenguinLifeWaterSyncRepositoryImpl(remote: remoteDataSource)
+        self.waterSyncRepository = waterSyncRepository
         self.coordinator = PenguinLifeWasherSessionCoordinator(
             deviceRepository: deviceRepository,
             orderRepository: orderRepository,
@@ -80,6 +91,37 @@ final class AppContainer {
             runningOrderStore: runningOrderStore,
             scannedStore: scannedStore,
             networkWatcher: NetworkWatcher.shared
+        )
+        let balanceRepository = PenguinLifeBalanceRepositoryImpl(remote: remoteDataSource)
+        self.balanceRepository = balanceRepository
+        self.balanceCardViewModel = PenguinLifeBalanceCardViewModel(
+            balanceRepository: balanceRepository,
+            sessionHolder: sessionHolder,
+            networkWatcher: NetworkWatcher.shared
+        )
+        let waterDetailCache = PenguinLifeWaterDetailCache(preferences: preferences)
+        self.waterDetailCache = waterDetailCache
+        let waterRepository = PenguinLifeWaterRepositoryImpl(
+            remote: remoteDataSource,
+            detailCache: waterDetailCache
+        )
+        self.waterRepository = waterRepository
+        let waterFilterStore = PenguinLifeWaterFilterStore(preferences: preferences)
+        self.waterFilterStore = waterFilterStore
+        self.waterCardViewModel = PenguinLifeWaterCardViewModel(
+            waterRepository: waterRepository,
+            sessionHolder: sessionHolder,
+            filterStore: waterFilterStore,
+            networkWatcher: NetworkWatcher.shared
+        )
+        let dispenseController = PenguinLifeDispenseController(
+            deviceRepository: deviceRepository,
+            waterSyncRepository: waterSyncRepository
+        )
+        self.dispenseController = dispenseController
+        self.deviceControlViewModel = PenguinLifeDeviceControlCardViewModel(
+            controller: dispenseController,
+            preferences: devicePreferences
         )
     }
 }

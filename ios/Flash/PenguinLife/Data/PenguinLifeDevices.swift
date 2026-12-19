@@ -14,3 +14,12 @@ enum PenguinLifeDevices {
         PenguinLifeDevice(goodsId: "1100953319", name: "28-2右"),
     ]
 }
+
+/// 喝水记录卡筛选清单：预设去掉不参与单独筛选的 28-2左（「全部」仍含其订单）。
+enum PenguinLifeWaterFilterDevices {
+    private static let excludedGoodsIds: Set<String> = ["1100953315"]
+
+    static let all: [PenguinLifeDevice] = PenguinLifeDevices.all.filter { device in
+        !excludedGoodsIds.contains(device.goodsId)
+    }
+}

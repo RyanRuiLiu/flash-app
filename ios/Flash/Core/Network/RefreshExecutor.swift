@@ -162,7 +162,7 @@ actor RefreshExecutor {
 
     private static func isTransient(_ result: Result<Void, Error>) -> Bool {
         guard case .failure(let error) = result else { return false }
-        if error is URLError || error is TimeoutError { return true }
+        if error is URLError { return true }
         if let penguinLifeError = error as? PenguinLifeError, penguinLifeError.isNetworkFailure {
             return true
         }
