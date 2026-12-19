@@ -392,7 +392,15 @@ final class ShowerLiveDataSource {
                 }
                 if Task.isCancelled { return }
                 do {
-                    try await task.sendPing()
+                    try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                        task.sendPing { error in
+                            if let error {
+                                continuation.resume(throwing: error)
+                            } else {
+                                continuation.resume()
+                            }
+                        }
+                    }
                 } catch {
                     if !Task.isCancelled {
                         self?.handleSocketFailure(gen: gen, error: error)
