@@ -89,8 +89,13 @@ fun ShowerSettingsSection(
         ShowerAccountRow(
             uiState = uiState,
             onAction = viewModel::onAction,
-            onCopy = { viewModel.showMessage("已复制") },
         )
+        if (uiState.isLoggedIn) {
+            ShowerAccountIdRow(
+                accountId = uiState.accountId,
+                onCopy = { viewModel.showMessage("已复制") },
+            )
+        }
         // 长按拖拽排序：拖动行浮起跟手，松手按落位重排（列表顺序即分配优先级）。
         ShowerPairRows(
             pairs = uiState.pairInputs,
@@ -107,15 +112,12 @@ fun ShowerSettingsSection(
     }
 }
 
-/** 账号行：已登录显示当前账号与退出登录（点击复制账号 ID），未登录显示登录入口。 */
+/** 账号行：已登录显示当前账号与退出登录，未登录显示登录入口。 */
 @Composable
 private fun ShowerAccountRow(
     uiState: ShowerSettingsUiState,
     onAction: (ShowerSettingsAction) -> Unit,
-    onCopy: () -> Unit,
 ) {
-    val clipboard = LocalClipboard.current
-    val scope = rememberCoroutineScope()
     ListItem(
         headlineContent = { Text(text = "Ryan Liu 账号") },
         supportingContent = {
@@ -140,13 +142,31 @@ private fun ShowerAccountRow(
                 Text(text = if (uiState.isLoggedIn) "退出登录" else "登录")
             }
         },
+    )
+}
+
+/** 账号 ID 行：展示账号 UUID，点击复制完整值。 */
+@Composable
+private fun ShowerAccountIdRow(
+    accountId: String,
+    onCopy: () -> Unit,
+) {
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    ListItem(
+        headlineContent = { Text(text = "账号 ID") },
+        supportingContent = {
+            Text(
+                text = accountId,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
         modifier =
-            Modifier.clickable(
-                enabled = uiState.isLoggedIn && uiState.accountId.isNotBlank(),
-            ) {
+            Modifier.clickable(enabled = accountId.isNotBlank()) {
                 scope.launch {
                     clipboard.setClipEntry(
-                        ClipEntry(ClipData.newPlainText("account_id", uiState.accountId)),
+                        ClipEntry(ClipData.newPlainText("account_id", accountId)),
                     )
                 }
                 onCopy()
