@@ -113,9 +113,18 @@ struct ShowerCredentials: Equatable {
         return scalars.allSatisfy { $0.value >= 48 && $0.value <= 57 }
     }
 
-    /// 密码输入规范化：仅保留数字并截取前 6 位。
+    /// 密码输入规范化：仅保留十进制数字并截取前 6 位。
     static func normalizePasswordInput(_ value: String) -> String {
-        String(value.filter { $0.isNumber }.prefix(passwordLength))
+        var result = ""
+        var count = 0
+        for scalar in value.unicodeScalars where scalar.properties.generalCategory == .decimalNumber {
+            result.unicodeScalars.append(scalar)
+            count += 1
+            if count == passwordLength {
+                break
+            }
+        }
+        return result
     }
 }
 

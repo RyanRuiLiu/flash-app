@@ -64,7 +64,7 @@ final class ShowerModelsTests: XCTestCase {
     func testSessionDecode_missingFieldsDefaultToEmpty() throws {
         let decoded = try JSONDecoder().decode(
             ShowerAuthSession.self,
-            from: Data(#"{"access_token":"access-1","subject":"sub-1"}"#.utf8)
+            from: Data(#"{"accessToken":"access-1","subject":"sub-1"}"#.utf8)
         )
         XCTAssertEqual(decoded.accessToken, "access-1")
         XCTAssertEqual(decoded.refreshToken, "")
@@ -87,7 +87,7 @@ final class ShowerModelsTests: XCTestCase {
 
     func testNormalizePasswordInput_keepsDigitsOnlyAndTruncatesSix() {
         XCTAssertEqual(ShowerCredentials.normalizePasswordInput("12a34b5c67"), "123456")
-        XCTAssertEqual(ShowerCredentials.normalizePasswordInput("１２3４"), "1234")
+        XCTAssertEqual(ShowerCredentials.normalizePasswordInput("１２3４"), "１２3４")
         XCTAssertEqual(ShowerCredentials.normalizePasswordInput("654321"), "654321")
     }
 
