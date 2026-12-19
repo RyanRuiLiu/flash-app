@@ -91,7 +91,7 @@ final class PenguinLifeScanPermissionModel: ObservableObject {
 /// 扫码页：相机取景 + 权限引导 + 识别放行（洗衣机进选程序页）。
 struct PenguinLifeScanView: View {
     let onBack: () -> Void
-    let onOpenWasher: (goodsId: String, deviceName: String) -> Void
+    let onOpenWasher: (String, String) -> Void
     private let logger = FlashLogger(name: "PenguinLifeScanScreen")
     @StateObject private var viewModel: PenguinLifeScanViewModel
     @StateObject private var permission = PenguinLifeScanPermissionModel()
