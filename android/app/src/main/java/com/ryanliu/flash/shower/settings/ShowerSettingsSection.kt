@@ -119,7 +119,7 @@ private fun ShowerAccountRow(
     onAction: (ShowerSettingsAction) -> Unit,
 ) {
     ListItem(
-        headlineContent = { Text(text = "Ryan Liu 账号") },
+        content = { Text(text = "Ryan Liu 账号") },
         supportingContent = {
             Text(
                 text = if (uiState.isLoggedIn) uiState.accountLabel else "未登录",
@@ -154,7 +154,7 @@ private fun ShowerAccountIdRow(
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     ListItem(
-        headlineContent = { Text(text = "账号 ID") },
+        content = { Text(text = "账号 ID") },
         supportingContent = {
             Text(
                 text = accountId,

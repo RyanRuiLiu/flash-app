@@ -6,23 +6,27 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -53,7 +57,7 @@ fun XinghuoSettingsSection(
                 ),
         )
         ListItem(
-            headlineContent = { Text(text = "启用星火助手") },
+            content = { Text(text = "启用星火助手") },
             trailingContent = {
                 Switch(
                     checked = uiState.enabled,
@@ -87,7 +91,7 @@ private fun XinghuoLoggedInRows(
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     ListItem(
-        headlineContent = { Text(text = "当前账号") },
+        content = { Text(text = "当前账号") },
         supportingContent = {
             Text(
                 text = uiState.session.account,
@@ -103,7 +107,7 @@ private fun XinghuoLoggedInRows(
     )
     val token = uiState.session.token
     ListItem(
-        headlineContent = { Text(text = "Token") },
+        content = { Text(text = "Token") },
         supportingContent = {
             Text(
                 text = token,
@@ -129,6 +133,15 @@ private fun XinghuoLoginForm(
     onPasswordChange: (String) -> Unit,
     onLogin: () -> Unit,
 ) {
+    val passwordState = rememberTextFieldState(initialText = uiState.passwordInput)
+    LaunchedEffect(passwordState) {
+        snapshotFlow { passwordState.text.toString() }.collect(onPasswordChange)
+    }
+    LaunchedEffect(uiState.passwordInput) {
+        if (passwordState.text.toString() != uiState.passwordInput) {
+            passwordState.setTextAndPlaceCursorAtEnd(uiState.passwordInput)
+        }
+    }
     Column(
         modifier =
             Modifier
@@ -147,13 +160,10 @@ private fun XinghuoLoginForm(
                     imeAction = ImeAction.Next,
                 ),
         )
-        OutlinedTextField(
-            value = uiState.passwordInput,
-            onValueChange = onPasswordChange,
+        OutlinedSecureTextField(
+            state = passwordState,
             modifier = Modifier.fillMaxWidth(),
             label = { Text(text = "密码") },
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
             keyboardOptions =
                 KeyboardOptions(
                     keyboardType = KeyboardType.Password,

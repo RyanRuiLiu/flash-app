@@ -271,7 +271,7 @@ private fun WasherFormContent(
 private fun WasherDeviceSection(uiState: PenguinLifeWasherUiState) {
     Section(title = "设备") {
         ListItem(
-            headlineContent = {
+            content = {
                 Text(text = uiState.deviceName.ifBlank { "洗衣机" })
             },
             supportingContent = {

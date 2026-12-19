@@ -24,6 +24,7 @@ val hasReleaseSigning = keystoreProperties.isNotEmpty()
 android {
     namespace = "com.ryanliu.flash"
     compileSdk = 37
+    compileSdkMinor = 1
 
     defaultConfig {
         applicationId = "com.ryanliu.flash"

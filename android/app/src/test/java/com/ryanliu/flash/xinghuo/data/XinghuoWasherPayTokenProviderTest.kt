@@ -120,10 +120,10 @@ internal class XinghuoWasherPayTokenProviderTest {
             assertEquals("/api/machine/bind", bindRequest.path)
             assertEquals("/api/machine/select", selectRequest.path)
             val bindBody = bindRequest.body.readUtf8()
-            assertTrue(bindBody.contains("\"machine_id\":\"$GOODS_ID_7\""))
-            assertTrue(bindBody.contains("\"code_type\":\"IMEI\""))
-            assertTrue(bindBody.contains("\"code_value\":\"$IMEI_7\""))
-            assertTrue(bindBody.contains("\"shop_id\":\"$ORG_ID\""))
+            assertTrue(bindBody.contains(""" "machine_id":"$GOODS_ID_7" """.trim()))
+            assertTrue(bindBody.contains(""" "code_type":"IMEI" """.trim()))
+            assertTrue(bindBody.contains(""" "code_value":"$IMEI_7" """.trim()))
+            assertTrue(bindBody.contains(""" "shop_id":"$ORG_ID" """.trim()))
         }
 
     @Test

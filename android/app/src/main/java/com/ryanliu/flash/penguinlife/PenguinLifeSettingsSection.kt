@@ -71,7 +71,7 @@ fun PenguinLifeSettingsSection() {
         )
         val usePoints by viewModel.usePointsDiscount.collectAsStateWithLifecycle()
         ListItem(
-            headlineContent = { Text(text = "使用积分抵扣") },
+            content = { Text(text = "使用积分抵扣") },
             trailingContent = {
                 Switch(
                     checked = usePoints,
@@ -110,7 +110,7 @@ private fun PenguinLifeLoggedInRow(
     val scope = rememberCoroutineScope()
     val accountLabel = uiState.session.phone.ifBlank { "已登录" }
     ListItem(
-        headlineContent = { Text(text = "当前账号") },
+        content = { Text(text = "当前账号") },
         supportingContent = {
             Text(
                 text = accountLabel,
@@ -126,7 +126,7 @@ private fun PenguinLifeLoggedInRow(
     )
     val token = uiState.session.token
     ListItem(
-        headlineContent = { Text(text = "Token") },
+        content = { Text(text = "Token") },
         supportingContent = {
             Text(
                 text = token,
