@@ -36,7 +36,7 @@ gradlew assembleRelease
 
 ### iOS 端构建与测试
 
-需 macOS + Xcode 26（当前首阶段移植范围与命令见 [ios/AGENTS.md](ios/AGENTS.md)）：
+需 macOS + Xcode 26（移植范围与命令见 [ios/AGENTS.md](ios/AGENTS.md)）：
 
 ```bash
 cd ios

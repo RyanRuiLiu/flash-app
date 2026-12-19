@@ -73,11 +73,13 @@ final class ShowerRepositoryHoldTests: XCTestCase {
     func testRefreshHoldStatus_pendingAndArmingMapThrough() async throws {
         let harness = makeHarness()
         StubURLProtocol.enqueue(Self.holdStatusPendingJson)
-        XCTAssertEqual(try await harness.repository.refreshHoldStatus(), .pending)
+        let pending = try await harness.repository.refreshHoldStatus()
+        XCTAssertEqual(pending, .pending)
         XCTAssertEqual(harness.repository.holdState.value, .pending)
 
         StubURLProtocol.enqueue(#"{"device_id":"\(Self.deviceId)","state":"arming"}"#)
-        XCTAssertEqual(try await harness.repository.refreshHoldStatus(), .arming)
+        let arming = try await harness.repository.refreshHoldStatus()
+        XCTAssertEqual(arming, .arming)
         XCTAssertEqual(harness.repository.holdState.value, .arming)
     }
 

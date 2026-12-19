@@ -16,16 +16,22 @@
 ## 代码风格与结构
 
 - 单应用 target `Flash` + 测试 target `FlashTests`；分层与 Android 对齐（UI 层 → 数据层，无 domain 层）
-- 目录划分：`App/`（入口、依赖容器、路由）、`Core/`（日志、存储、加解密、网络）、`PenguinLife/`（`Remote/`、`Core/`、`Session/`、`Data/`、`Payment/`、`Scan/`、`Washer/`）、`Home/`、`Settings/`、`UI/`（`Theme/`、`Components/`）、`Assets.xcassets`；`Config/` 放 Info.plist 与桥接头文件
+- 目录划分：`App/`（入口、依赖容器、路由）、`Core/`（日志、存储、加解密、网络）、`PenguinLife/`（`Remote/`、`Core/`、`Session/`、`Data/`、`Payment/`、`Scan/`、`Washer/`）、`Xinghuo/`（`Remote/`、`Core/`、`Data/`、`Settings/`）、`Shower/`（`Data/`、`Home/`、`Settings/`）、`Home/`、`Settings/`、`UI/`（`Theme/`、`Components/`）、`Assets.xcassets`；`Config/` 放 Info.plist 与桥接头文件
 - 工程文件 `Flash.xcodeproj` 手写维护，采用 Xcode 26 同步文件夹组（`PBXFileSystemSynchronizedRootGroup`）；新增源文件直接放入对应目录，不修改工程文件
-- 依赖：除官方 `AlipaySDK-iOS`（CocoaPods，版本锁定 15.8.30）外不引第三方库；网络用 `URLSession`，JSON 用 `JSONDecoder`，加解密用 `CryptoKit` + Keychain，偏好用 `UserDefaults`，扫码用 AVFoundation
-- 最低系统 iOS 26.0，iPhone 专用、竖屏；Bundle ID `com.ryanliu.flash`（测试 target `com.ryanliu.flash.tests`），支付宝回调 URL Scheme `flash`
+- 依赖：除官方 `AlipaySDK-iOS`（CocoaPods，版本锁定 15.8.30）外不引第三方库；网络用 `URLSession`（浴室实时通道用 `URLSessionWebSocketTask`），JSON 用 `JSONDecoder`，加解密用 `CryptoKit` + Keychain，偏好用 `UserDefaults`，扫码用 AVFoundation
+- 最低系统 iOS 26.0，iPhone 专用、竖屏；Bundle ID `com.ryanliu.flash`（测试 target `com.ryanliu.flash.tests`）；支付宝回调 URL Scheme `flash`，浴室 OAuth 回调 URL Scheme `com.ryanliu.flash`（回跳地址 `com.ryanliu.flash:/oauth2redirect`）
 - 界面为 SwiftUI，设计令牌与通用组件在 `UI/Theme/`、`UI/Components/`；页面顶栏统一用 `FlashTopBar` 并隐藏系统导航栏
 - 日志：与 Android 同一 ECS JSON 行文件契约，位于应用私有目录 `Flash/logs/flash.log`（单文件 100 MB、保留 30 天、总量 1 GB）；业务日志一律经 `OperationTrace`（`event.action` 为 kebab-case，`event.category` 仅取 `process`、`network`、`database`），logger 名用类短名；用户提示在展示出口记录 `user-message` 事件
 - 文案、注释、文档使用中文；代码标识符使用英文
 - `CHANGELOG.md` 按版本记录面向使用者的显著变更（Keep a Changelog + SemVer）
 
-## 首阶段范围
+## 移植范围
 
-- 已移植：胖乖生活登录（验证码 / Token 导入 / 退出登录）、首页洗衣机状态卡与扫码入口卡、设备二维码扫码、洗衣机选程序与支付链路、设置页胖乖生活分区
-- 后续阶段：饮水机、浴室、星火助手、余额与饮水统计；设置页的浴室与星火分区；设备控制卡的水机格；扫码匹配到饮水机时提示暂不支持
+已与 Android 端对齐的模块：
+
+- 胖乖生活：登录（验证码 / Token 导入 / 退出登录）、首页洗衣机状态卡与扫码入口卡、设备二维码扫码（洗衣机直进选程序页，饮水机直接开阀）、洗衣机选程序与支付链路（含星火截取模式）、首页账户余额卡、饮水统计卡片、设备控制卡（三设备格开停出水与结算）、设置页胖乖生活分区
+- 星火助手：设置页分区（启用开关与账密登录，登录后显示账号与 Token，登录信息密文存储）；开启后洗衣机支付链走星火池会话
+- 浴室：首页浴室状态卡（WSS 实时喷头环、按状态着色，点击分配 / 结算支持多账号并行，长按卡片开关今晚延长服务）、设置页分区（Ryan Liu 账号 OAuth 2.0 Authorization Code + PKCE 登录与退出、账号 ID 点击复制、多组账密增删与排序，登录信息与凭据密文存储）
+- 壳层：全局网络监视（默认网络变更回调驱动首页卡片刷新与浴室实时连接重建）、前后台切换自动刷新、本地日志、下拉刷新、Toast 通道
+
+后续阶段：Android 端桌面快捷方式（多多买菜身份码）暂无 iOS 等价实现
