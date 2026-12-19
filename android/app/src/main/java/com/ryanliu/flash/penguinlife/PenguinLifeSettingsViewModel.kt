@@ -269,6 +269,12 @@ class PenguinLifeSettingsViewModel
 
         /** 确认：仅清除本地登录信息；服务端 token 仍有效，Token 登录框预填原 token。 */
         fun confirmClearLocalSession() {
+            // 清除本地会话同样取消验证码冷却任务，避免旧倒计时写入新状态。
+            cooldownJob?.cancel()
+            cooldownJob = null
+            _uiState.update {
+                it.copy(isLogoutConfirmVisible = false, sendCodeCooldownSeconds = 0)
+            }
             viewModelScope.launch {
                 OperationTrace.run(log, "penguinlife-clear-session") {
                     val token = _uiState.value.session.token
