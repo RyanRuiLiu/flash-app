@@ -1,0 +1,85 @@
+import Foundation
+
+/// 应用依赖容器：组装偏好、加解密、会话、远端数据源、仓储、支付网关与各页面 ViewModel 依赖。
+@MainActor
+final class AppContainer {
+    static let shared = AppContainer()
+
+    let preferences: FlashPreferences
+    let secretCipher: FlashSecretCipher
+    let sessionHolder: PenguinLifeSessionHolder
+    let localSessionStore: PenguinLifeLocalSessionStore
+    let remoteDataSource: PenguinLifeRemoteDataSource
+    let sessionRepository: PenguinLifeSessionRepository
+    let deviceRepository: PenguinLifeDeviceRepository
+    let orderRepository: PenguinLifeWasherOrderRepository
+    let devicePreferences: PenguinLifeDevicePreferences
+    let runningOrderStore: PenguinLifeWasherRunningOrderStore
+    let scannedStore: PenguinLifeWasherScannedStore
+    let lastSkuStore: PenguinLifeWasherLastSkuStore
+    let coordinator: PenguinLifeWasherSessionCoordinator
+    let washerCardViewModel: PenguinLifeWasherCardViewModel
+
+    private init() {
+        let preferences = FlashPreferences()
+        self.preferences = preferences
+        let sessionHolder = PenguinLifeSessionHolder()
+        self.sessionHolder = sessionHolder
+        let secretCipher = FlashKeychainSecretCipher(keyAlias: "flash")
+        self.secretCipher = secretCipher
+        let localSessionStore = PenguinLifeLocalSessionStore(
+            preferences: preferences,
+            sessionHolder: sessionHolder,
+            secretCipher: secretCipher
+        )
+        self.localSessionStore = localSessionStore
+        // 启动即触发本地会话水合；HTTP 首请求经 Holder 水合门控等待。
+        localSessionStore.hydrate()
+        let apiClient = PenguinLifeApiClient(
+            sessionProvider: sessionHolder,
+            phoneBrand: { "Apple" }
+        )
+        let remoteDataSource = PenguinLifeRemoteDataSource(api: apiClient, sessionHolder: sessionHolder)
+        self.remoteDataSource = remoteDataSource
+        let sessionRepository = PenguinLifeSessionRepository(
+            remote: remoteDataSource,
+            sessionHolder: sessionHolder,
+            localStore: localSessionStore
+        )
+        self.sessionRepository = sessionRepository
+        let deviceRepository = PenguinLifeDeviceRepositoryImpl(remote: remoteDataSource)
+        self.deviceRepository = deviceRepository
+        let orderRepository = PenguinLifeWasherOrderRepositoryImpl(remote: remoteDataSource)
+        self.orderRepository = orderRepository
+        let devicePreferences = PenguinLifeDevicePreferences(preferences: preferences)
+        self.devicePreferences = devicePreferences
+        let runningOrderStore = PenguinLifeWasherRunningOrderStore(
+            preferences: preferences,
+            secretCipher: secretCipher
+        )
+        self.runningOrderStore = runningOrderStore
+        let scannedStore = PenguinLifeWasherScannedStore(
+            preferences: preferences,
+            secretCipher: secretCipher
+        )
+        self.scannedStore = scannedStore
+        let lastSkuStore = PenguinLifeWasherLastSkuStoreImpl(preferences: preferences)
+        self.lastSkuStore = lastSkuStore
+        self.coordinator = PenguinLifeWasherSessionCoordinator(
+            deviceRepository: deviceRepository,
+            orderRepository: orderRepository,
+            paymentGateway: PenguinLifeAlipayGateway.shared,
+            lastSkuStore: lastSkuStore,
+            payTokenProvider: WasherPayTokenProviderDisabled(),
+            runningOrderStore: runningOrderStore
+        )
+        self.washerCardViewModel = PenguinLifeWasherCardViewModel(
+            deviceRepository: deviceRepository,
+            orderRepository: orderRepository,
+            sessionHolder: sessionHolder,
+            runningOrderStore: runningOrderStore,
+            scannedStore: scannedStore,
+            networkWatcher: NetworkWatcher.shared
+        )
+    }
+}

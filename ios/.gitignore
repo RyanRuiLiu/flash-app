@@ -1,0 +1,7 @@
+Pods/
+build/
+DerivedData/
+Flash.xcworkspace/
+xcuserdata/
+*.xcuserstate
+.DS_Store
