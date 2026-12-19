@@ -21,13 +21,17 @@ final class ShowerAuthRemoteDataSourceTests: XCTestCase {
         super.tearDown()
     }
 
-    private func jsonBody(_ request: URLRequest) throws -> [String: Any] {
-        let data = request.httpBody ?? Data()
-        let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-        return object ?? [:]
+    private func formBody(_ request: URLRequest) throws -> [String: String] {
+        let encoded = String(decoding: request.httpBody ?? Data(), as: UTF8.self)
+        let components = try XCTUnwrap(URLComponents(string: "https://example.invalid/?\(encoded)"))
+        var result: [String: String] = [:]
+        for item in components.queryItems ?? [] {
+            result[item.name] = item.value ?? ""
+        }
+        return result
     }
 
-    func testExchangeAuthorizationCode_postsCasdoorJsonAndParsesToken() async throws {
+    func testExchangeAuthorizationCode_postsRfc6749FormAndParsesToken() async throws {
         StubURLProtocol.enqueue(
             """
             {"access_token":"access-1","refresh_token":"refresh-1","token_type":"Bearer","expires_in":3600}
@@ -40,17 +44,21 @@ final class ShowerAuthRemoteDataSourceTests: XCTestCase {
         let request = try XCTUnwrap(StubURLProtocol.requests.first)
         XCTAssertEqual(request.httpMethod, "POST")
         XCTAssertEqual(request.url?.path, "/api/login/oauth/access_token")
-        XCTAssertTrue(request.value(forHTTPHeaderField: "Content-Type")?.hasPrefix("application/json") == true)
-        let body = try jsonBody(request)
-        XCTAssertEqual(body["grant_type"] as? String, "authorization_code")
-        XCTAssertEqual(body["client_id"] as? String, "8eff473bdb7b6de0d59f")
-        XCTAssertEqual(body["code"] as? String, "code-1")
-        XCTAssertEqual(body["code_verifier"] as? String, "verifier-1")
-        XCTAssertEqual(body["redirect_uri"] as? String, "com.ryanliu.flash://oauth2redirect")
-        XCTAssertEqual(body["resource"] as? String, "https://ntu-shower.ryanliu.cn")
+        XCTAssertEqual(
+            request.value(forHTTPHeaderField: "Content-Type"),
+            "application/x-www-form-urlencoded"
+        )
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Accept"), "application/json")
+        let body = try formBody(request)
+        XCTAssertEqual(body["grant_type"], "authorization_code")
+        XCTAssertEqual(body["client_id"], "8eff473bdb7b6de0d59f")
+        XCTAssertEqual(body["code"], "code-1")
+        XCTAssertEqual(body["code_verifier"], "verifier-1")
+        XCTAssertEqual(body["redirect_uri"], "com.ryanliu.flash:/oauth2redirect")
+        XCTAssertEqual(body["resource"], "https://ntu-shower.ryanliu.cn")
     }
 
-    func testRefreshToken_postsRotateRequest() async throws {
+    func testRefreshToken_postsRotateGrantToTokenEndpoint() async throws {
         StubURLProtocol.enqueue(
             #"{"access_token":"access-2","refresh_token":"refresh-2","token_type":"bearer"}"#
         )
@@ -60,12 +68,17 @@ final class ShowerAuthRemoteDataSourceTests: XCTestCase {
 
         let request = try XCTUnwrap(StubURLProtocol.requests.first)
         XCTAssertEqual(request.httpMethod, "POST")
-        XCTAssertEqual(request.url?.path, "/api/login/oauth/refresh_token")
-        let body = try jsonBody(request)
-        XCTAssertEqual(body["grant_type"] as? String, "refresh_token")
-        XCTAssertEqual(body["refresh_token"] as? String, "refresh-1")
-        XCTAssertEqual(body["client_id"] as? String, "8eff473bdb7b6de0d59f")
-        XCTAssertEqual(body["resource"] as? String, "https://ntu-shower.ryanliu.cn")
+        XCTAssertEqual(request.url?.path, "/api/login/oauth/access_token")
+        XCTAssertEqual(
+            request.value(forHTTPHeaderField: "Content-Type"),
+            "application/x-www-form-urlencoded"
+        )
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Accept"), "application/json")
+        let body = try formBody(request)
+        XCTAssertEqual(body["grant_type"], "refresh_token")
+        XCTAssertEqual(body["refresh_token"], "refresh-1")
+        XCTAssertEqual(body["client_id"], "8eff473bdb7b6de0d59f")
+        XCTAssertEqual(body["resource"], "https://ntu-shower.ryanliu.cn")
     }
 
     func testTokenError_returnsFailureWithServerDescription() async {
@@ -168,19 +181,23 @@ final class ShowerAuthRemoteDataSourceTests: XCTestCase {
         }
     }
 
-    func testRevokeRefreshToken_sendsRfc7009QueryParameters() async throws {
+    func testRevokeRefreshToken_postsRfc7009FormBody() async throws {
         StubURLProtocol.enqueue("", statusCode: 200)
         try await source.revokeRefreshToken("refresh-1")
         let request = try XCTUnwrap(StubURLProtocol.requests.first)
         XCTAssertEqual(request.httpMethod, "POST")
         XCTAssertEqual(request.url?.path, "/api/login/oauth/revoke")
-        let components = try XCTUnwrap(URLComponents(url: request.url!, resolvingAgainstBaseURL: false))
-        let query = Dictionary(
-            uniqueKeysWithValues: (components.queryItems ?? []).map { ($0.name, $0.value ?? "") }
+        XCTAssertEqual(
+            request.value(forHTTPHeaderField: "Content-Type"),
+            "application/x-www-form-urlencoded"
         )
-        XCTAssertEqual(query["token"], "refresh-1")
-        XCTAssertEqual(query["token_type_hint"], "refresh_token")
-        XCTAssertEqual(query["client_id"], "8eff473bdb7b6de0d59f")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Accept"), "application/json")
+        let components = try XCTUnwrap(URLComponents(url: request.url!, resolvingAgainstBaseURL: false))
+        XCTAssertTrue((components.queryItems ?? []).isEmpty)
+        let body = try formBody(request)
+        XCTAssertEqual(body["token"], "refresh-1")
+        XCTAssertEqual(body["token_type_hint"], "refresh_token")
+        XCTAssertEqual(body["client_id"], "8eff473bdb7b6de0d59f")
     }
 
     func testRevokeRefreshToken_httpFailureThrowsServerError() async {

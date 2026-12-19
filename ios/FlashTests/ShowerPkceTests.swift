@@ -28,18 +28,46 @@ final class ShowerPkceTests: XCTestCase {
     }
 
     func testAuthConfig_matchesAccountCenterConstants() {
+        XCTAssertEqual(ShowerAuthConfig.issuerID, "https://auth.ryanliu.cn")
         XCTAssertEqual(ShowerAuthConfig.issuer, "https://auth.ryanliu.cn/")
         XCTAssertEqual(ShowerAuthConfig.clientId, "8eff473bdb7b6de0d59f")
         XCTAssertEqual(ShowerAuthConfig.callbackScheme, "com.ryanliu.flash")
-        XCTAssertEqual(ShowerAuthConfig.callbackHost, "oauth2redirect")
-        XCTAssertEqual(ShowerAuthConfig.redirectURI, "com.ryanliu.flash://oauth2redirect")
+        XCTAssertEqual(ShowerAuthConfig.callbackPath, "/oauth2redirect")
+        XCTAssertEqual(ShowerAuthConfig.redirectURI, "com.ryanliu.flash:/oauth2redirect")
         XCTAssertEqual(ShowerAuthConfig.scope, "openid profile")
         XCTAssertEqual(ShowerAuthConfig.resource, "https://ntu-shower.ryanliu.cn")
         XCTAssertEqual(ShowerAuthConfig.pathAuthorize, "login/oauth/authorize")
         XCTAssertEqual(ShowerAuthConfig.pathToken, "api/login/oauth/access_token")
-        XCTAssertEqual(ShowerAuthConfig.pathRefresh, "api/login/oauth/refresh_token")
         XCTAssertEqual(ShowerAuthConfig.pathRevoke, "api/login/oauth/revoke")
         XCTAssertEqual(ShowerAuthConfig.pathMe, "api/v1/auth/me")
+    }
+
+    func testRedirectUri_acceptsOnlyCanonicalPrivateUseAddress() throws {
+        XCTAssertTrue(
+            ShowerAuthConfig.matchesRedirectUri(
+                try XCTUnwrap(URL(string: "com.ryanliu.flash:/oauth2redirect?code=code-1"))
+            )
+        )
+        XCTAssertFalse(
+            ShowerAuthConfig.matchesRedirectUri(
+                try XCTUnwrap(URL(string: "com.ryanliu.flash://oauth2redirect?code=code-1"))
+            )
+        )
+        XCTAssertFalse(
+            ShowerAuthConfig.matchesRedirectUri(
+                try XCTUnwrap(URL(string: "com.ryanliu.flash:/other/path?code=code-1"))
+            )
+        )
+        XCTAssertFalse(
+            ShowerAuthConfig.matchesRedirectUri(
+                try XCTUnwrap(URL(string: "https://oauth2redirect?code=code-1"))
+            )
+        )
+        XCTAssertFalse(
+            ShowerAuthConfig.matchesRedirectUri(
+                try XCTUnwrap(URL(string: "com.ryanliu.flash:/oauth2redirect#fragment"))
+            )
+        )
     }
 
     func testApiConfig_matchesShowerServiceEndpoints() {

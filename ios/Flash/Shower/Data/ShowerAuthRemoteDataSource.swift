@@ -14,6 +14,9 @@ struct ShowerMe: Equatable {
 }
 
 /// Ryan Liu 账号中心与 ntu-shower 身份接口的远端数据源。
+///
+/// 令牌交换与刷新按 RFC 6749 §4.1.3/§6 使用 `application/x-www-form-urlencoded` 提交到
+/// `token_endpoint`；撤销按 RFC 7009 §2.1 以表单请求体提交。
 final class ShowerAuthRemoteDataSource {
     private let logger = FlashLogger(name: "ShowerAuthRemoteDataSource")
     private let authBaseURL: URL
@@ -54,7 +57,7 @@ final class ShowerAuthRemoteDataSource {
     /// 使用刷新令牌换取轮换后的新令牌对。
     func refreshToken(_ refreshToken: String) async throws -> ShowerAuthToken {
         let raw = try await sendTokenRequest(
-            path: ShowerAuthConfig.pathRefresh,
+            path: ShowerAuthConfig.pathToken,
             fields: [
                 ShowerAuthConfig.paramGrantType: ShowerAuthConfig.grantTypeRefreshToken,
                 ShowerAuthConfig.paramRefreshToken: refreshToken,
@@ -96,21 +99,16 @@ final class ShowerAuthRemoteDataSource {
     /// 撤销刷新令牌（RFC 7009）；本地登出不依赖该请求成功。
     func revokeRefreshToken(_ refreshToken: String) async throws {
         let path = ShowerAuthConfig.pathRevoke
-        let baseURL = try resolve(authBaseURL, path: path, failureMessage: "无法解析令牌撤销地址: \(path)")
-        guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
-            throw ShowerBusinessError("无法解析令牌撤销地址: \(path)")
-        }
-        components.queryItems = [
-            URLQueryItem(name: ShowerAuthConfig.paramToken, value: refreshToken),
-            URLQueryItem(name: ShowerAuthConfig.paramTokenTypeHint, value: ShowerAuthConfig.tokenTypeHintRefreshToken),
-            URLQueryItem(name: ShowerAuthConfig.paramClientId, value: ShowerAuthConfig.clientId),
-        ]
-        guard let url = components.url else {
-            throw ShowerBusinessError("无法解析令牌撤销地址: \(path)")
-        }
+        let url = try resolve(authBaseURL, path: path, failureMessage: "无法解析令牌撤销地址: \(path)")
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        request.httpBody = Data()
+        request.setValue(ShowerApiConfig.contentTypeForm, forHTTPHeaderField: ShowerApiConfig.headerContentType)
+        request.setValue(ShowerApiConfig.acceptJson, forHTTPHeaderField: ShowerApiConfig.headerAccept)
+        request.httpBody = PenguinLifeApiClient.formEncode([
+            ShowerAuthConfig.paramToken: refreshToken,
+            ShowerAuthConfig.paramTokenTypeHint: ShowerAuthConfig.tokenTypeHintRefreshToken,
+            ShowerAuthConfig.paramClientId: ShowerAuthConfig.clientId,
+        ])
         let (data, response) = try await httpClient.send(request)
         if !(200...299).contains(response.statusCode) {
             let raw = String(decoding: data, as: UTF8.self)
@@ -122,8 +120,9 @@ final class ShowerAuthRemoteDataSource {
         let url = try resolve(authBaseURL, path: path, failureMessage: "无法解析令牌端点地址: \(path)")
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        request.setValue(ShowerApiConfig.contentTypeJson, forHTTPHeaderField: ShowerApiConfig.headerContentType)
-        request.httpBody = try JSONSerialization.data(withJSONObject: fields, options: [])
+        request.setValue(ShowerApiConfig.contentTypeForm, forHTTPHeaderField: ShowerApiConfig.headerContentType)
+        request.setValue(ShowerApiConfig.acceptJson, forHTTPHeaderField: ShowerApiConfig.headerAccept)
+        request.httpBody = PenguinLifeApiClient.formEncode(fields)
         let (data, response) = try await httpClient.send(request)
         let raw = String(decoding: data, as: UTF8.self)
         if !(200...299).contains(response.statusCode) {

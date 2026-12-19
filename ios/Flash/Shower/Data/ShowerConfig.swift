@@ -27,8 +27,11 @@ enum ShowerApiConfig {
 
     static let headerAuthorization = "Authorization"
     static let headerContentType = "Content-Type"
+    static let headerAccept = "Accept"
     static let authBearerPrefix = "Bearer "
     static let contentTypeJson = "application/json; charset=utf-8"
+    static let contentTypeForm = "application/x-www-form-urlencoded"
+    static let acceptJson = "application/json"
 
     static let fieldDoorNo = "door_no"
     static let fieldCertNo = "cert_no"
@@ -40,19 +43,19 @@ enum ShowerApiConfig {
 
 /// Ryan Liu 账号中心 OAuth 2.0 公共客户端常量（PKCE S256）。
 enum ShowerAuthConfig {
+    static let issuerID = "https://auth.ryanliu.cn"
     static let issuer = "https://auth.ryanliu.cn/"
     static let issuerURL = URL(string: issuer)!
 
     static let clientId = "8eff473bdb7b6de0d59f"
     static let callbackScheme = "com.ryanliu.flash"
-    static let callbackHost = "oauth2redirect"
-    static let redirectURI = "\(callbackScheme)://\(callbackHost)"
+    static let callbackPath = "/oauth2redirect"
+    static let redirectURI = "\(callbackScheme):\(callbackPath)"
     static let scope = "openid profile"
     static let resource = "https://ntu-shower.ryanliu.cn"
 
     static let pathAuthorize = "login/oauth/authorize"
     static let pathToken = "api/login/oauth/access_token"
-    static let pathRefresh = "api/login/oauth/refresh_token"
     static let pathRevoke = "api/login/oauth/revoke"
     static let pathMe = "api/v1/auth/me"
 
@@ -68,6 +71,7 @@ enum ShowerAuthConfig {
     static let paramRedirectUri = "redirect_uri"
     static let paramScope = "scope"
     static let paramState = "state"
+    static let paramIssuer = "iss"
     static let paramCodeChallenge = "code_challenge"
     static let paramCodeChallengeMethod = "code_challenge_method"
     static let paramResource = "resource"
@@ -79,4 +83,12 @@ enum ShowerAuthConfig {
     static let paramErrorDescription = "error_description"
     static let paramToken = "token"
     static let paramTokenTypeHint = "token_type_hint"
+
+    /// 校验回调地址：仅接受与登记地址完全一致的回调（查询参数由授权响应携带）。
+    static func matchesRedirectUri(_ url: URL) -> Bool {
+        url.scheme?.lowercased() == callbackScheme &&
+            url.host == nil &&
+            url.path == callbackPath &&
+            url.fragment == nil
+    }
 }

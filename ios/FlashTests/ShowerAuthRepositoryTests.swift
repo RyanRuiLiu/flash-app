@@ -40,12 +40,20 @@ final class ShowerAuthRepositoryTests: XCTestCase {
         return result
     }
 
-    private func jsonBody(_ request: URLRequest) -> [String: Any] {
-        guard let data = request.httpBody,
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return [:]
+    private func formBody(_ request: URLRequest) throws -> [String: String] {
+        let encoded = String(decoding: request.httpBody ?? Data(), as: UTF8.self)
+        let components = try XCTUnwrap(URLComponents(string: "https://example.invalid/?\(encoded)"))
+        var result: [String: String] = [:]
+        for item in components.queryItems ?? [] {
+            result[item.name] = item.value ?? ""
         }
-        return object
+        return result
+    }
+
+    private func callbackURL(query: String) -> URL {
+        URL(
+            string: "com.ryanliu.flash:/oauth2redirect?\(query)&iss=https%3A%2F%2Fauth.ryanliu.cn"
+        )!
     }
 
     func testBeginAuthorization_buildsPkceAuthorizationUrl() throws {
@@ -59,7 +67,7 @@ final class ShowerAuthRepositoryTests: XCTestCase {
         let query = queryItems(urlString)
         XCTAssertEqual(query["response_type"], "code")
         XCTAssertEqual(query["client_id"], "8eff473bdb7b6de0d59f")
-        XCTAssertEqual(query["redirect_uri"], "com.ryanliu.flash://oauth2redirect")
+        XCTAssertEqual(query["redirect_uri"], "com.ryanliu.flash:/oauth2redirect")
         XCTAssertEqual(query["scope"], "openid profile")
         XCTAssertEqual(query["resource"], "https://ntu-shower.ryanliu.cn")
         XCTAssertEqual(query["code_challenge_method"], "S256")
@@ -94,7 +102,7 @@ final class ShowerAuthRepositoryTests: XCTestCase {
         )
 
         sut.repository.handleAuthorizationRedirect(
-            url: URL(string: "com.ryanliu.flash://oauth2redirect?code=code-1&state=\(state)")!
+            url: callbackURL(query: "code=code-1&state=\(state)")
         )
 
         let done = await showerWaitUntil {
@@ -112,7 +120,7 @@ final class ShowerAuthRepositoryTests: XCTestCase {
         XCTAssertEqual(StubURLProtocol.requestCount, 2)
         let tokenRequest = StubURLProtocol.requests[0]
         XCTAssertEqual(tokenRequest.url?.path, "/api/login/oauth/access_token")
-        let verifier = jsonBody(tokenRequest)["code_verifier"] as? String ?? ""
+        let verifier = try formBody(tokenRequest)["code_verifier"] ?? ""
         XCTAssertEqual(ShowerPkce.challenge(verifier), challenge)
         let meRequest = StubURLProtocol.requests[1]
         XCTAssertEqual(meRequest.url?.path, "/api/v1/auth/me")
@@ -127,12 +135,32 @@ final class ShowerAuthRepositoryTests: XCTestCase {
         _ = try sut.repository.beginAuthorization().get()
 
         sut.repository.handleAuthorizationRedirect(
-            url: URL(string: "com.ryanliu.flash://oauth2redirect?code=code-1&state=wrong-state")!
+            url: callbackURL(query: "code=code-1&state=wrong-state")
         )
 
         let done = await showerWaitUntil { sut.inbox.count >= 1 }
         XCTAssertTrue(done)
         XCTAssertEqual(sut.inbox.messages, ["登录请求已失效，请重新登录"])
+        XCTAssertEqual(StubURLProtocol.requestCount, 0)
+        XCTAssertFalse(sut.repository.session.value.isLoggedIn)
+    }
+
+    @MainActor
+    func testAuthorizationRedirect_issuerMismatch_rejectedWithoutNetwork() async throws {
+        StubURLProtocol.reset()
+        defer { StubURLProtocol.reset() }
+        let sut = makeSUT()
+        let state = queryItems(try sut.repository.beginAuthorization().get())["state"] ?? ""
+
+        sut.repository.handleAuthorizationRedirect(
+            url: URL(
+                string: "com.ryanliu.flash:/oauth2redirect?code=code-1&state=\(state)&iss=https%3A%2F%2Fevil.example"
+            )!
+        )
+
+        let done = await showerWaitUntil { sut.inbox.count >= 1 }
+        XCTAssertTrue(done)
+        XCTAssertEqual(sut.inbox.messages, ["登录失败，请重试"])
         XCTAssertEqual(StubURLProtocol.requestCount, 0)
         XCTAssertFalse(sut.repository.session.value.isLoggedIn)
     }
@@ -145,7 +173,7 @@ final class ShowerAuthRepositoryTests: XCTestCase {
         _ = try sut.repository.beginAuthorization().get()
 
         sut.repository.handleAuthorizationRedirect(
-            url: URL(string: "com.ryanliu.flash://oauth2redirect?state=anything")!
+            url: callbackURL(query: "state=anything")
         )
 
         let done = await showerWaitUntil { sut.inbox.count >= 1 }
@@ -162,7 +190,7 @@ final class ShowerAuthRepositoryTests: XCTestCase {
         _ = try sut.repository.beginAuthorization().get()
 
         sut.repository.handleAuthorizationRedirect(
-            url: URL(string: "com.ryanliu.flash://oauth2redirect?error=access_denied")!
+            url: callbackURL(query: "error=access_denied")
         )
 
         let done = await showerWaitUntil { sut.inbox.count >= 1 }
@@ -172,7 +200,7 @@ final class ShowerAuthRepositoryTests: XCTestCase {
     }
 
     @MainActor
-    func testAuthorizationRedirect_ignoresUnknownSchemeOrHost() async throws {
+    func testAuthorizationRedirect_ignoresUnknownOrLegacyRedirect() async throws {
         StubURLProtocol.reset()
         defer { StubURLProtocol.reset() }
         let sut = makeSUT()
@@ -182,7 +210,14 @@ final class ShowerAuthRepositoryTests: XCTestCase {
             url: URL(string: "https://oauth2redirect?code=code-1&state=x")!
         )
         sut.repository.handleAuthorizationRedirect(
-            url: URL(string: "com.ryanliu.flash://other/path?code=code-1&state=x")!
+            url: URL(
+                string: "com.ryanliu.flash://oauth2redirect?code=code-1&state=x&iss=https%3A%2F%2Fauth.ryanliu.cn"
+            )!
+        )
+        sut.repository.handleAuthorizationRedirect(
+            url: URL(
+                string: "com.ryanliu.flash:/other/path?code=code-1&state=x&iss=https%3A%2F%2Fauth.ryanliu.cn"
+            )!
         )
         try? await Task.sleep(nanoseconds: 30_000_000)
 
@@ -203,7 +238,7 @@ final class ShowerAuthRepositoryTests: XCTestCase {
         )
 
         sut.repository.handleAuthorizationRedirect(
-            url: URL(string: "com.ryanliu.flash://oauth2redirect?code=code-1&state=\(state)")!
+            url: callbackURL(query: "code=code-1&state=\(state)")
         )
 
         let done = await showerWaitUntil { sut.inbox.count >= 1 }
@@ -226,7 +261,7 @@ final class ShowerAuthRepositoryTests: XCTestCase {
         StubURLProtocol.enqueue("", statusCode: 200)
 
         sut.repository.handleAuthorizationRedirect(
-            url: URL(string: "com.ryanliu.flash://oauth2redirect?code=code-1&state=\(state)")!
+            url: callbackURL(query: "code=code-1&state=\(state)")
         )
 
         let done = await showerWaitUntil { sut.inbox.count >= 1 }
@@ -237,7 +272,10 @@ final class ShowerAuthRepositoryTests: XCTestCase {
         let revokeRequest = StubURLProtocol.requests[2]
         XCTAssertEqual(revokeRequest.url?.path, "/api/login/oauth/revoke")
         let components = try XCTUnwrap(URLComponents(url: revokeRequest.url!, resolvingAgainstBaseURL: false))
-        XCTAssertTrue((components.queryItems ?? []).contains { $0.name == "token" && $0.value == "refresh-1" })
+        XCTAssertTrue((components.queryItems ?? []).isEmpty)
+        let revokeBody = try formBody(revokeRequest)
+        XCTAssertEqual(revokeBody["token"], "refresh-1")
+        XCTAssertEqual(revokeBody["token_type_hint"], "refresh_token")
     }
 
     func testRefreshSession_rotatesTokensAndKeepsProfile() async throws {
@@ -269,8 +307,10 @@ final class ShowerAuthRepositoryTests: XCTestCase {
         XCTAssertEqual(sut.repository.session.value.name, "Ryan")
         XCTAssertEqual(StubURLProtocol.requestCount, 1)
         let request = StubURLProtocol.requests[0]
-        XCTAssertEqual(request.url?.path, "/api/login/oauth/refresh_token")
-        XCTAssertEqual(jsonBody(request)["refresh_token"] as? String, "old-refresh")
+        XCTAssertEqual(request.url?.path, "/api/login/oauth/access_token")
+        let requestBody = try formBody(request)
+        XCTAssertEqual(requestBody["grant_type"], "refresh_token")
+        XCTAssertEqual(requestBody["refresh_token"], "old-refresh")
     }
 
     func testRefreshSession_staleFailedToken_returnsCurrentWithoutNetwork() async throws {
@@ -382,12 +422,11 @@ final class ShowerAuthRepositoryTests: XCTestCase {
             StubURLProtocol.requests.first { $0.url?.path == "/api/login/oauth/revoke" }
         )
         let components = try XCTUnwrap(URLComponents(url: request.url!, resolvingAgainstBaseURL: false))
-        let query = Dictionary(
-            uniqueKeysWithValues: (components.queryItems ?? []).map { ($0.name, $0.value ?? "") }
-        )
-        XCTAssertEqual(query["token"], "refresh-1")
-        XCTAssertEqual(query["token_type_hint"], "refresh_token")
-        XCTAssertEqual(query["client_id"], "8eff473bdb7b6de0d59f")
+        XCTAssertTrue((components.queryItems ?? []).isEmpty)
+        let body = try formBody(request)
+        XCTAssertEqual(body["token"], "refresh-1")
+        XCTAssertEqual(body["token_type_hint"], "refresh_token")
+        XCTAssertEqual(body["client_id"], "8eff473bdb7b6de0d59f")
     }
 
     @MainActor
@@ -399,7 +438,7 @@ final class ShowerAuthRepositoryTests: XCTestCase {
         try await sut.repository.logout()
 
         sut.repository.handleAuthorizationRedirect(
-            url: URL(string: "com.ryanliu.flash://oauth2redirect?code=code-1&state=\(state)")!
+            url: callbackURL(query: "code=code-1&state=\(state)")
         )
 
         let done = await showerWaitUntil { sut.inbox.count >= 1 }

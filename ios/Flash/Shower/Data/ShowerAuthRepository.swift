@@ -12,7 +12,7 @@ protocol ShowerAuthRepository: AnyObject {
     /// 生成授权请求地址并记录本次流程的 state 与 PKCE verifier；由界面交给系统浏览器打开。
     func beginAuthorization() -> Result<String, Error>
 
-    /// 处理系统浏览器回跳地址；仅接受已登记的回跳 scheme 与路径。
+    /// 处理系统浏览器回跳地址；仅接受已登记的回跳地址，并校验 RFC 9207 `iss` 与 state。
     func handleAuthorizationRedirect(url: URL)
 
     /// 清除本地会话并撤销远端刷新令牌；本地清除完成即返回。
@@ -74,13 +74,26 @@ final class ShowerAuthRepositoryImpl: ShowerAuthRepository, ShowerTokenRefresher
     }
 
     func handleAuthorizationRedirect(url: URL) {
-        guard url.scheme?.lowercased() == ShowerAuthConfig.callbackScheme,
-              url.host?.lowercased() == ShowerAuthConfig.callbackHost else {
+        guard ShowerAuthConfig.matchesRedirectUri(url) else {
             return
         }
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         func query(_ name: String) -> String? {
             items.first { $0.name == name }?.value
+        }
+        if query(ShowerAuthConfig.paramIssuer) != ShowerAuthConfig.issuerID {
+            lock.lock()
+            pendingAuthorization = nil
+            lock.unlock()
+            OperationTrace.event(
+                logger: logger,
+                action: "shower-auth-callback",
+                category: "process",
+                outcome: "failure",
+                message: "shower authorization callback rejected: issuer mismatch"
+            )
+            emitMessage(Self.loginFailedMessage)
+            return
         }
         if let error = query(ShowerAuthConfig.paramError), error.trimmedNonBlank != nil {
             lock.lock()
