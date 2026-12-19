@@ -33,12 +33,15 @@ jobs:
 
       - name: Build for testing
         run: |
+          set -eo pipefail
+          UDID=$(xcrun simctl list devices available | grep -E '^[[:space:]]+iPhone' | head -n 1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          echo "Simulator UDID: ${UDID}"
           set -o pipefail
           xcodebuild build-for-testing \
             -workspace Flash.xcworkspace \
             -scheme Flash \
             -configuration Debug \
-            -destination 'generic/platform=iOS Simulator' \
+            -destination "platform=iOS Simulator,id=${UDID}" \
             -derivedDataPath build/DerivedData \
             CODE_SIGNING_ALLOWED=NO
 

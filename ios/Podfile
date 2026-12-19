@@ -4,4 +4,8 @@ platform :ios, '26.0'
 
 target 'Flash' do
   pod 'AlipaySDK-iOS', '15.8.30'
+
+  target 'FlashTests' do
+    inherit! :search_paths
+  end
 end
