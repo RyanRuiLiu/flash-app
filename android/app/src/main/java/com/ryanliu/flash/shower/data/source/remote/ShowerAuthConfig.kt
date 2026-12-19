@@ -9,7 +9,7 @@ package com.ryanliu.flash.shower.data.source.remote
 internal object ShowerAuthConfig {
     const val ISSUER = "https://auth.ryanliu.cn/"
 
-    /** 账号中心公共客户端 `app-flash` 的 client_id（无 client_secret）。 */
+    /** 账号中心公共客户端 `app-flash-app` 的 client_id（显示名 `Flash`，无 client_secret）。 */
     const val CLIENT_ID = "8eff473bdb7b6de0d59f"
 
     /** 私有协议回跳地址（RFC 8252 7.1 反域名 scheme）。 */
