@@ -18,10 +18,10 @@ import org.slf4j.LoggerFactory
 private val log = LoggerFactory.getLogger("ShowerLocalDataSource")
 
 /**
- * 浴室状态本地数据源：凭据的 DataStore SSOT。
+ * 浴室状态本地数据源：账密对列表的 DataStore SSOT。
  *
- * apikey 与账密对列表各自加密落盘；两键均未写入时按未配置发布（不写盘），
- * 密文损坏时清空凭据。Holder 仍持有明文。
+ * 账密对列表整体加密落盘；键未写入时按空列表发布（不写盘），
+ * 密文损坏时清空账密对。Holder 仍持有明文。
  */
 class ShowerLocalDataSource(
     private val dataStore: DataStore<Preferences>,
@@ -31,7 +31,7 @@ class ShowerLocalDataSource(
     private val credentialsState = MutableStateFlow(credentialsHolder.credentials)
     private var hydrationLogged = false
 
-    /** 当前凭据；构造后经 syncHolder / saveCredentials 立即持有当前值。 */
+    /** 当前账密对；构造后经 syncHolder / saveCredentials 立即持有当前值。 */
     val credentials: StateFlow<ShowerCredentials> = credentialsState.asStateFlow()
 
     suspend fun syncHolder(stored: Preferences) {
@@ -41,7 +41,7 @@ class ShowerLocalDataSource(
                     log,
                     "storage-corrupt",
                     "failure",
-                    "shower credentials corrupt, clearing local credentials",
+                    "shower credential pairs corrupt, clearing local credential pairs",
                 )
                 clearCredentials()
             }
@@ -58,31 +58,28 @@ class ShowerLocalDataSource(
                 action = "storage-read",
                 category = "database",
                 outcome = "success",
-                message = "shower credentials hydrated configured={}",
-                credentialsHolder.credentials.isConfigured,
+                message = "shower credential pairs hydrated pairs={}",
+                credentialsHolder.credentials.pairs.size,
             )
         }
     }
 
     suspend fun saveCredentials(credentials: ShowerCredentials) {
         dataStore.edit { prefs ->
-            prefs[ShowerPreferenceKeys.APIKEY] = encryptField(credentials.apikey)
-            prefs[ShowerPreferenceKeys.PAIRS] =
-                encryptField(PAIRS_JSON.encodeToString(PAIRS_SERIALIZER, credentials.pairs))
+            if (credentials.pairs.isEmpty()) {
+                prefs.remove(ShowerPreferenceKeys.PAIRS)
+            } else {
+                prefs[ShowerPreferenceKeys.PAIRS] =
+                    encryptField(PAIRS_JSON.encodeToString(PAIRS_SERIALIZER, credentials.pairs))
+            }
         }
         publishCredentials(credentials)
-        val action =
-            if (credentials.apikey.isBlank() && credentials.pairs.isEmpty()) {
-                "storage-delete"
-            } else {
-                "storage-write"
-            }
+        val action = if (credentials.pairs.isEmpty()) "storage-delete" else "storage-write"
         OperationTrace.subEvent(
             log,
             action,
             "success",
-            "shower credentials stored apikeyConfigured={} pairs={}",
-            credentials.apikey.isNotBlank(),
+            "shower credential pairs stored pairs={}",
             credentials.pairs.size,
         )
     }
@@ -103,36 +100,27 @@ class ShowerLocalDataSource(
             secretCipher.encrypt(plaintext)
         }
 
-    /** 解码凭据：两键均缺失为未配置（Empty，不写盘）；解密或解析失败为损坏。 */
-    private fun Preferences.decodeCredentials(): CredentialsDecode =
-        when {
-            this[ShowerPreferenceKeys.APIKEY] == null &&
-                this[ShowerPreferenceKeys.PAIRS] == null
-            -> {
-                CredentialsDecode.Ok(ShowerCredentials())
-            }
+    /** 解码账密对：键缺失为空列表（不写盘）；解密或解析失败为损坏。 */
+    private fun Preferences.decodeCredentials(): CredentialsDecode {
+        val raw =
+            this[ShowerPreferenceKeys.PAIRS] ?: return CredentialsDecode.Ok(ShowerCredentials())
+        return decodeStoredPairs(raw)
+    }
 
-            else -> {
-                val apikey = decodeField(this[ShowerPreferenceKeys.APIKEY])
-                val pairsJson = decodeField(this[ShowerPreferenceKeys.PAIRS])
-                val pairs =
-                    pairsJson?.let {
-                        runCatching {
-                            PAIRS_JSON.decodeFromString(
-                                PAIRS_SERIALIZER,
-                                it,
-                            )
-                        }.onFailure { error ->
-                            OperationTrace.failure(log, error, "浴室账号列表解析失败")
-                        }.getOrNull()
-                    }
-                if (apikey == null || pairs == null) {
-                    CredentialsDecode.Corrupt
-                } else {
-                    CredentialsDecode.Ok(ShowerCredentials(apikey = apikey, pairs = pairs))
-                }
-            }
+    private fun decodeStoredPairs(raw: String): CredentialsDecode {
+        val pairsJson =
+            decodeField(raw) ?: return CredentialsDecode.Corrupt
+        val pairs =
+            runCatching {
+                PAIRS_JSON.decodeFromString(PAIRS_SERIALIZER, pairsJson)
+            }.onFailure { error -> OperationTrace.failure(log, error, "浴室账号列表解析失败") }
+                .getOrNull()
+        return if (pairs == null) {
+            CredentialsDecode.Corrupt
+        } else {
+            CredentialsDecode.Ok(ShowerCredentials(pairs = pairs))
         }
+    }
 
     private fun decodeField(raw: String?): String? =
         when {

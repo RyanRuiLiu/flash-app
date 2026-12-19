@@ -37,6 +37,7 @@ internal class ShowerRepositoryHoldTest {
     private lateinit var server: MockWebServer
     private lateinit var repository: ShowerRepositoryImpl
     private lateinit var localDataSource: ShowerLocalDataSource
+    private val authSessionHolder = ShowerAuthSessionHolder()
 
     @Before
     fun setUp() {
@@ -44,7 +45,7 @@ internal class ShowerRepositoryHoldTest {
         server.start()
         val credentialsHolder = ShowerCredentialsHolder()
         localDataSource = buildLocalDataSource(credentialsHolder)
-        val remote = buildRemote(credentialsHolder)
+        val remote = buildRemote(authSessionHolder)
         repository =
             ShowerRepositoryImpl(
                 localDataSource = localDataSource,
@@ -59,6 +60,15 @@ internal class ShowerRepositoryHoldTest {
                     ),
             )
         credentialsHolder.markHydrated()
+        authSessionHolder.set(
+            ShowerAuthSession(
+                accessToken = TOKEN,
+                refreshToken = REFRESH_TOKEN,
+                username = "ryan",
+                name = "Ryan",
+            ),
+        )
+        authSessionHolder.markHydrated()
     }
 
     @After
@@ -75,7 +85,7 @@ internal class ShowerRepositoryHoldTest {
             assertEquals(ShowerHoldState.APPLIED, repository.holdState.value)
             val request = server.takeRequest()
             assertEquals("/api/v1/devices/$DEVICE_ID/hold", request.path)
-            assertEquals("Bearer test-key", request.getHeader("Authorization"))
+            assertEquals("Bearer $TOKEN", request.getHeader("Authorization"))
         }
 
     @Test
@@ -131,7 +141,7 @@ internal class ShowerRepositoryHoldTest {
             val request = server.takeRequest()
             assertEquals("/api/v1/devices/$DEVICE_ID/hold", request.path)
             assertEquals("{}", request.body.readUtf8())
-            assertEquals("Bearer test-key", request.getHeader("Authorization"))
+            assertEquals("Bearer $TOKEN", request.getHeader("Authorization"))
             assertEquals(ShowerHoldState.PENDING, repository.holdState.value)
         }
 
@@ -143,7 +153,7 @@ internal class ShowerRepositoryHoldTest {
             assertEquals(ShowerResumeOutcome.RESUMED, repository.resumePower().getOrThrow())
             val request = server.takeRequest()
             assertEquals("/api/v1/devices/$DEVICE_ID/resume", request.path)
-            assertEquals("Bearer test-key", request.getHeader("Authorization"))
+            assertEquals("Bearer $TOKEN", request.getHeader("Authorization"))
             assertEquals(ShowerHoldState.NONE, repository.holdState.value)
         }
 
@@ -193,7 +203,9 @@ internal class ShowerRepositoryHoldTest {
 
     private suspend fun configureCredentials() {
         localDataSource.saveCredentials(
-            ShowerCredentials(apikey = "test-key"),
+            ShowerCredentials(
+                pairs = listOf(ShowerCredentialPair(studentId = "20210001", password = "123456")),
+            ),
         )
     }
 
@@ -209,13 +221,13 @@ internal class ShowerRepositoryHoldTest {
             secretCipher = PassThroughCipher(),
         )
 
-    private fun buildRemote(credentialsHolder: ShowerCredentialsHolder): ShowerRemoteDataSource =
+    private fun buildRemote(sessionHolder: ShowerAuthSessionHolder): ShowerRemoteDataSource =
         ShowerRemoteDataSource(
             client =
                 OkHttpClient
                     .Builder()
                     .addInterceptor(
-                        ShowerAuthInterceptor(credentialsHolder),
+                        ShowerAuthInterceptor(sessionHolder),
                     ).build(),
             baseUrl = server.url("/"),
             ioDispatcher = Dispatchers.IO,
@@ -223,6 +235,8 @@ internal class ShowerRepositoryHoldTest {
 
     private companion object {
         const val DEVICE_ID = "1c94310a536777d6"
+        const val TOKEN = "test-token"
+        const val REFRESH_TOKEN = "test-refresh"
 
         val HOLD_STATUS_JSON =
             """

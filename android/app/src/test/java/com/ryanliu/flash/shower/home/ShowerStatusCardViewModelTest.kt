@@ -1,6 +1,8 @@
 package com.ryanliu.flash.shower.home
 
 import com.ryanliu.flash.core.network.NetworkEpochSource
+import com.ryanliu.flash.shower.data.ShowerAuthRepository
+import com.ryanliu.flash.shower.data.ShowerAuthSession
 import com.ryanliu.flash.shower.data.ShowerCredentialPair
 import com.ryanliu.flash.shower.data.ShowerCredentials
 import com.ryanliu.flash.shower.data.ShowerDoor
@@ -15,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -40,6 +43,7 @@ internal class ShowerStatusCardViewModelTest {
         }
 
     private lateinit var repository: FakeShowerRepository
+    private val authRepository = FakeShowerAuthRepository()
     private lateinit var messageBus: ShowerHomeMessageBus
     private lateinit var viewModel: ShowerStatusCardViewModel
 
@@ -54,6 +58,7 @@ internal class ShowerStatusCardViewModelTest {
                 commandCoordinator =
                     ShowerSessionCommandCoordinator(
                         repository = repository,
+                        authRepository = authRepository,
                         messageBus = messageBus,
                         scope = scope,
                     ),
@@ -204,7 +209,7 @@ internal class ShowerStatusCardViewModelTest {
         val calls = mutableListOf<String>()
 
         override val credentials: MutableStateFlow<ShowerCredentials> =
-            MutableStateFlow(ShowerCredentials(apikey = "", pairs = emptyList()))
+            MutableStateFlow(ShowerCredentials())
         override val isLiveSocketConnected: MutableStateFlow<Boolean> = MutableStateFlow(false)
         override val deviceOnline: MutableStateFlow<Boolean> = MutableStateFlow(false)
         override val doors: MutableStateFlow<List<ShowerDoor>> = MutableStateFlow(emptyList())
@@ -263,5 +268,25 @@ internal class ShowerStatusCardViewModelTest {
         override fun setLiveRefreshInFlight(inFlight: Boolean) = Unit
 
         override fun applyLiveRefreshOutcome(result: Result<Unit>) = Unit
+    }
+
+    private class FakeShowerAuthRepository : ShowerAuthRepository {
+        override val session: MutableStateFlow<ShowerAuthSession> =
+            MutableStateFlow(
+                ShowerAuthSession(
+                    accessToken = "token",
+                    refreshToken = "refresh",
+                    username = "ryan",
+                    name = "Ryan",
+                ),
+            )
+        override val messages: MutableSharedFlow<String> = MutableSharedFlow()
+
+        override fun beginAuthorization(): Result<String> =
+            Result.success("https://auth.ryanliu.cn/login/oauth/authorize")
+
+        override fun handleAuthorizationRedirect(uri: String) = Unit
+
+        override suspend fun logout() = Unit
     }
 }

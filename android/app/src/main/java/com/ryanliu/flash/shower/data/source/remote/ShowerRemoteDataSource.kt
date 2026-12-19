@@ -1,25 +1,15 @@
 package com.ryanliu.flash.shower.data.source.remote
 
-import com.ryanliu.flash.core.logging.OperationTrace
 import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import okhttp3.Call
-import okhttp3.Callback
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.Response
 import org.slf4j.LoggerFactory
 
 private val log = LoggerFactory.getLogger("ShowerRemoteDataSource")
@@ -63,7 +53,7 @@ class ShowerRemoteDataSource(
     suspend fun getJsonOrNotFound(path: String): Result<String?> =
         withContext(ioDispatcher) {
             try {
-                val response = client.newCall(buildGetRequest(path)).await()
+                val response = client.newCall(buildGetRequest(path)).awaitResponse()
                 response.use { bodyResponse ->
                     val raw = bodyResponse.body.string()
                     when {
@@ -72,7 +62,10 @@ class ShowerRemoteDataSource(
                         }
 
                         !bodyResponse.isSuccessful -> {
-                            error(problemDetail(raw) ?: ShowerApiConfig.NETWORK_FAILURE_MESSAGE)
+                            error(
+                                showerProblemDetail(raw, log)
+                                    ?: ShowerApiConfig.NETWORK_FAILURE_MESSAGE,
+                            )
                         }
 
                         else -> {
@@ -102,12 +95,12 @@ class ShowerRemoteDataSource(
     }
 
     private suspend fun executeGet(path: String): String {
-        val response = client.newCall(buildGetRequest(path)).await()
+        val response = client.newCall(buildGetRequest(path)).awaitResponse()
         return response.use { bodyResponse ->
             val raw = bodyResponse.body.string()
             if (!bodyResponse.isSuccessful) {
                 // 无 problem detail 的非 2xx 属传输族：统一网络文案（业务原文仅认 detail）。
-                error(problemDetail(raw) ?: ShowerApiConfig.NETWORK_FAILURE_MESSAGE)
+                error(showerProblemDetail(raw, log) ?: ShowerApiConfig.NETWORK_FAILURE_MESSAGE)
             }
             raw
         }
@@ -190,11 +183,11 @@ class ShowerRemoteDataSource(
                 .post(body)
                 .header(ShowerApiConfig.HEADER_CONTENT_TYPE, ShowerApiConfig.CONTENT_TYPE_JSON)
                 .build()
-        val response = client.newCall(request).await()
+        val response = client.newCall(request).awaitResponse()
         return response.use { bodyResponse ->
             val raw = bodyResponse.body.string()
             if (!bodyResponse.isSuccessful) {
-                error(problemDetail(raw) ?: ShowerApiConfig.NETWORK_FAILURE_MESSAGE)
+                error(showerProblemDetail(raw, log) ?: ShowerApiConfig.NETWORK_FAILURE_MESSAGE)
             }
             raw
         }
@@ -221,44 +214,6 @@ class ShowerRemoteDataSource(
 
     /** 水控板：读板配置与状态（原始 `data.boards[]` 由调用方解析）。 */
     suspend fun waterStatus(): Result<String> = getJson(ShowerApiConfig.PATH_WATER_STATUS)
-
-    private fun problemDetail(raw: String): String? =
-        runCatching {
-            Json
-                .parseToJsonElement(raw)
-                .jsonObject["detail"]
-                ?.jsonPrimitive
-                ?.contentOrNull
-        }.onFailure { error -> OperationTrace.failure(log, error, "浴室错误详情解析失败") }
-            .getOrNull()
-
-    private suspend fun Call.await(): Response =
-        suspendCancellableCoroutine { continuation ->
-            continuation.invokeOnCancellation { cancel() }
-            enqueue(
-                object : Callback {
-                    override fun onFailure(
-                        call: Call,
-                        e: IOException,
-                    ) {
-                        if (continuation.isActive) {
-                            continuation.resumeWithException(e)
-                        }
-                    }
-
-                    override fun onResponse(
-                        call: Call,
-                        response: Response,
-                    ) {
-                        if (continuation.isActive) {
-                            continuation.resume(response)
-                        } else {
-                            response.close()
-                        }
-                    }
-                },
-            )
-        }
 }
 
 private const val HTTP_NOT_FOUND = 404

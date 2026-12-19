@@ -1,7 +1,7 @@
 package com.ryanliu.flash.shower.data.source.remote
 
-import com.ryanliu.flash.shower.data.ShowerCredentials
-import com.ryanliu.flash.shower.data.ShowerCredentialsHolder
+import com.ryanliu.flash.shower.data.ShowerAuthSession
+import com.ryanliu.flash.shower.data.ShowerAuthSessionHolder
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.mockwebserver.MockResponse
@@ -21,17 +21,17 @@ import org.robolectric.annotation.Config
 internal class ShowerAuthInterceptorTest {
     private lateinit var server: MockWebServer
     private lateinit var client: OkHttpClient
-    private val credentialsHolder = ShowerCredentialsHolder()
+    private val sessionHolder = ShowerAuthSessionHolder()
 
     @Before
     fun setUp() {
-        credentialsHolder.markHydrated()
+        sessionHolder.markHydrated()
         server = MockWebServer()
         server.start()
         client =
             OkHttpClient
                 .Builder()
-                .addInterceptor(ShowerAuthInterceptor(credentialsHolder))
+                .addInterceptor(ShowerAuthInterceptor(sessionHolder))
                 .build()
     }
 
@@ -41,20 +41,22 @@ internal class ShowerAuthInterceptorTest {
     }
 
     @Test
-    fun intercept_withApikey_setsBearer() {
-        credentialsHolder.set(ShowerCredentials(apikey = "key-1"))
+    fun intercept_withSession_setsBearer() {
+        sessionHolder.set(
+            ShowerAuthSession(accessToken = "token-1", refreshToken = "refresh-1"),
+        )
         server.enqueue(MockResponse().setBody("{}"))
         client
             .newCall(
                 Request.Builder().url(server.url("/api/v1/devices")).build(),
             ).execute()
             .use {}
-        assertEquals("Bearer key-1", server.takeRequest().getHeader("Authorization"))
+        assertEquals("Bearer token-1", server.takeRequest().getHeader("Authorization"))
     }
 
     @Test
-    fun intercept_withoutApikey_anonymous() {
-        credentialsHolder.set(ShowerCredentials())
+    fun intercept_withoutSession_anonymous() {
+        sessionHolder.set(ShowerAuthSession())
         server.enqueue(MockResponse().setBody("{}"))
         client
             .newCall(

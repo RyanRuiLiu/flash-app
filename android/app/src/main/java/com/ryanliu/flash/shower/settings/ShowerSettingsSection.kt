@@ -1,6 +1,5 @@
 package com.ryanliu.flash.shower.settings
 
-import android.content.ClipData
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.background
@@ -23,8 +22,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -39,14 +38,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -60,7 +57,7 @@ import kotlinx.coroutines.launch
 private const val PASSWORD_FIELD_WEIGHT = 0.8f
 
 /**
- * 浴室状态设置分区：API Key 登录（已登录一行 + 退出登录，输入内容保留）+ 账密组（可增删），
+ * 浴室状态设置分区：Ryan Liu 账号登录态（当前账号 + 登录/退出登录）+ 账密组（可增删），
  * 添加账号与保存在同一行。
  */
 @Composable
@@ -69,7 +66,11 @@ fun ShowerSettingsSection(
     viewModel: ShowerSettingsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val uriHandler = LocalUriHandler.current
     FlashToastEffect(messages = viewModel.messages)
+    LaunchedEffect(viewModel, uriHandler) {
+        viewModel.browserUrls.collect { url -> uriHandler.openUri(url) }
+    }
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
             text = "浴室状态",
@@ -81,18 +82,7 @@ fun ShowerSettingsSection(
                     vertical = Tokens.SpacingXSmall,
                 ),
         )
-        if (uiState.isLoggedIn) {
-            ShowerApiKeyRow(
-                savedApikey = uiState.savedApikey,
-                onAction = viewModel::onAction,
-                onCopy = { viewModel.showMessage("已复制") },
-            )
-        } else {
-            ShowerApiKeyField(
-                uiState = uiState,
-                onAction = viewModel::onAction,
-            )
-        }
+        ShowerAccountRow(uiState = uiState, onAction = viewModel::onAction)
         // 长按拖拽排序：拖动行浮起跟手，松手按落位重排（列表顺序即分配优先级）。
         ShowerPairRows(
             pairs = uiState.pairInputs,
@@ -109,65 +99,30 @@ fun ShowerSettingsSection(
     }
 }
 
-/** 已登录态：API Key 行（点击复制）+ 退出登录；退出仅清除已保存 API Key。 */
+/** 账号行：已登录显示当前账号与退出登录，未登录显示登录入口。 */
 @Composable
-private fun ShowerApiKeyRow(
-    savedApikey: String,
-    onAction: (ShowerSettingsAction) -> Unit,
-    onCopy: () -> Unit,
-) {
-    val clipboard = LocalClipboard.current
-    val scope = rememberCoroutineScope()
-    ListItem(
-        headlineContent = { Text(text = "API Key") },
-        supportingContent = {
-            Text(
-                text = savedApikey,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        },
-        trailingContent = {
-            OutlinedButton(onClick = { onAction(ShowerSettingsAction.Logout) }) {
-                Text(text = "退出登录")
-            }
-        },
-        modifier =
-            Modifier.clickable(enabled = savedApikey.isNotBlank()) {
-                scope.launch {
-                    clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("apikey", savedApikey)))
-                }
-                onCopy()
-            },
-    )
-}
-
-/** 未登录态：API Key 输入框 + 行尾登录（保存即登录）。 */
-@Composable
-private fun ShowerApiKeyField(
+private fun ShowerAccountRow(
     uiState: ShowerSettingsUiState,
     onAction: (ShowerSettingsAction) -> Unit,
 ) {
-    OutlinedTextField(
-        value = uiState.apikeyInput,
-        onValueChange = { onAction(ShowerSettingsAction.ApikeyChange(it)) },
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Tokens.SpacingLarge, vertical = Tokens.SpacingXSmall),
-        label = { Text(text = "API Key") },
-        singleLine = true,
-        keyboardOptions =
-            KeyboardOptions(
-                keyboardType = KeyboardType.Text,
-                imeAction = ImeAction.Next,
-            ),
-        trailingIcon = {
-            TextButton(
-                onClick = { onAction(ShowerSettingsAction.Login) },
-                enabled = uiState.apikeyInput.isNotBlank(),
+    ListItem(
+        headlineContent = { Text(text = "Ryan Liu 账号") },
+        supportingContent = {
+            Text(text = if (uiState.isLoggedIn) uiState.accountLabel else "未登录")
+        },
+        trailingContent = {
+            OutlinedButton(
+                onClick = {
+                    onAction(
+                        if (uiState.isLoggedIn) {
+                            ShowerSettingsAction.Logout
+                        } else {
+                            ShowerSettingsAction.Login
+                        },
+                    )
+                },
             ) {
-                Text(text = "登录")
+                Text(text = if (uiState.isLoggedIn) "退出登录" else "登录")
             }
         },
     )

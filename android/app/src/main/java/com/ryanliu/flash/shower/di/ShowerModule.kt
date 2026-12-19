@@ -8,13 +8,21 @@ import androidx.datastore.preferences.preferencesDataStoreFile
 import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.core.security.FlashKeystoreSecretCipher
 import com.ryanliu.flash.core.security.FlashSecretCipher
+import com.ryanliu.flash.shower.data.ShowerAuthRepository
+import com.ryanliu.flash.shower.data.ShowerAuthRepositoryImpl
+import com.ryanliu.flash.shower.data.ShowerAuthSessionHolder
 import com.ryanliu.flash.shower.data.ShowerCredentialsHolder
 import com.ryanliu.flash.shower.data.ShowerLiveStateStore
 import com.ryanliu.flash.shower.data.ShowerRepository
 import com.ryanliu.flash.shower.data.ShowerRepositoryImpl
+import com.ryanliu.flash.shower.data.ShowerTokenRefresher
+import com.ryanliu.flash.shower.data.source.local.ShowerAuthLocalDataSource
 import com.ryanliu.flash.shower.data.source.local.ShowerLocalDataSource
 import com.ryanliu.flash.shower.data.source.remote.ShowerApiConfig
+import com.ryanliu.flash.shower.data.source.remote.ShowerAuthConfig
 import com.ryanliu.flash.shower.data.source.remote.ShowerAuthInterceptor
+import com.ryanliu.flash.shower.data.source.remote.ShowerAuthRemoteDataSource
+import com.ryanliu.flash.shower.data.source.remote.ShowerAuthenticator
 import com.ryanliu.flash.shower.data.source.remote.ShowerLiveDataSource
 import com.ryanliu.flash.shower.data.source.remote.ShowerRemoteDataSource
 import dagger.Module
@@ -71,6 +79,11 @@ annotation class ShowerLiveOkHttpClient
 @Retention(AnnotationRetention.BINARY)
 annotation class ShowerHttpOkHttpClient
 
+/** 浴室账号中心令牌客户端限定符。 */
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class ShowerAuthHttpOkHttpClient
+
 /** 浴室模块 Hilt 装配。 */
 @Module
 @InstallIn(SingletonComponent::class)
@@ -126,38 +139,79 @@ internal object ShowerModule {
             )
         // 磁盘水合异步进行；HTTP 首请求经 Holder 水合门控等待，主线程不再阻塞。
         // 数据流终止（磁盘损坏等）时置位门控并落日志：请求按内存凭据继续，不做无界等待。
+        launchDataStoreCollection(
+            scope = scope,
+            dataStore = dataStore,
+            onStored = { stored -> source.syncHolder(stored) },
+            onTerminated = { error ->
+                OperationTrace.event(
+                    logger = log,
+                    action = "storage-read",
+                    category = "database",
+                    outcome = "failure",
+                    message =
+                        "shower credentials data flow terminated, " +
+                            "using in-memory credentials",
+                    error,
+                )
+                credentialsHolder.markHydrated()
+            },
+        )
+        return source
+    }
+
+    @Provides
+    @Singleton
+    fun provideAuthLocalDataSource(
+        @ShowerDataStore dataStore: DataStore<Preferences>,
+        authSessionHolder: ShowerAuthSessionHolder,
+        @ShowerSecretCipher secretCipher: FlashSecretCipher,
+        @ShowerCoroutineScope scope: CoroutineScope,
+    ): ShowerAuthLocalDataSource {
+        val source =
+            ShowerAuthLocalDataSource(
+                dataStore = dataStore,
+                sessionHolder = authSessionHolder,
+                secretCipher = secretCipher,
+            )
+        launchDataStoreCollection(
+            scope = scope,
+            dataStore = dataStore,
+            onStored = { stored -> source.syncHolder(stored) },
+            onTerminated = { error ->
+                OperationTrace.event(
+                    logger = log,
+                    action = "storage-read",
+                    category = "database",
+                    outcome = "failure",
+                    message =
+                        "shower auth session data flow terminated, " +
+                            "using in-memory session",
+                    error,
+                )
+                authSessionHolder.markHydrated()
+            },
+        )
+        return source
+    }
+
+    private fun launchDataStoreCollection(
+        scope: CoroutineScope,
+        dataStore: DataStore<Preferences>,
+        onStored: suspend (Preferences) -> Unit,
+        onTerminated: (Throwable) -> Unit,
+    ) {
         scope.launch {
             try {
-                dataStore.data.collect { stored -> source.syncHolder(stored) }
+                dataStore.data.collect { stored -> onStored(stored) }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: IllegalStateException) {
-                OperationTrace.event(
-                    logger = log,
-                    action = "storage-read",
-                    category = "database",
-                    outcome = "failure",
-                    message =
-                        "shower credentials data flow terminated, " +
-                            "using in-memory credentials",
-                    error,
-                )
-                credentialsHolder.markHydrated()
+                onTerminated(error)
             } catch (error: IOException) {
-                OperationTrace.event(
-                    logger = log,
-                    action = "storage-read",
-                    category = "database",
-                    outcome = "failure",
-                    message =
-                        "shower credentials data flow terminated, " +
-                            "using in-memory credentials",
-                    error,
-                )
-                credentialsHolder.markHydrated()
+                onTerminated(error)
             }
         }
-        return source
     }
 
     @Provides
@@ -168,6 +222,14 @@ internal object ShowerModule {
     @Provides
     @Singleton
     fun provideRepository(impl: ShowerRepositoryImpl): ShowerRepository = impl
+
+    @Provides
+    @Singleton
+    fun provideAuthRepository(impl: ShowerAuthRepositoryImpl): ShowerAuthRepository = impl
+
+    @Provides
+    @Singleton
+    fun provideTokenRefresher(impl: ShowerAuthRepositoryImpl): ShowerTokenRefresher = impl
 
     @Provides
     @Singleton
@@ -185,19 +247,52 @@ internal object ShowerModule {
     @Provides
     @Singleton
     @ShowerHttpOkHttpClient
-    fun provideHttpOkHttpClient(credentialsHolder: ShowerCredentialsHolder): OkHttpClient =
+    fun provideHttpOkHttpClient(
+        sessionHolder: ShowerAuthSessionHolder,
+        tokenRefresher: ShowerTokenRefresher,
+    ): OkHttpClient =
         OkHttpClient
             .Builder()
             .connectTimeout(ShowerApiConfig.BOOTSTRAP_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .readTimeout(ShowerApiConfig.COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .writeTimeout(ShowerApiConfig.COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .callTimeout(ShowerApiConfig.COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            .addInterceptor(ShowerAuthInterceptor(credentialsHolder))
+            .authenticator(ShowerAuthenticator(tokenRefresher))
+            .addInterceptor(ShowerAuthInterceptor(sessionHolder))
             .addInterceptor(
                 HttpLoggingInterceptor { message -> httpLog.info(message) }.apply {
                     level = HttpLoggingInterceptor.Level.BODY
                 },
             ).build()
+
+    @Provides
+    @Singleton
+    @ShowerAuthHttpOkHttpClient
+    fun provideAuthHttpOkHttpClient(): OkHttpClient =
+        OkHttpClient
+            .Builder()
+            .connectTimeout(ShowerApiConfig.COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .readTimeout(ShowerApiConfig.COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .writeTimeout(ShowerApiConfig.COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .callTimeout(ShowerApiConfig.COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .addInterceptor(
+                HttpLoggingInterceptor { message -> httpLog.info(message) }.apply {
+                    level = HttpLoggingInterceptor.Level.BODY
+                },
+            ).build()
+
+    @Provides
+    @Singleton
+    fun provideAuthRemoteDataSource(
+        @ShowerAuthHttpOkHttpClient client: OkHttpClient,
+        @ShowerIoDispatcher ioDispatcher: CoroutineDispatcher,
+    ): ShowerAuthRemoteDataSource =
+        ShowerAuthRemoteDataSource(
+            client = client,
+            authBaseUrl = ShowerAuthConfig.ISSUER.toHttpUrl(),
+            apiBaseUrl = ShowerApiConfig.HTTPS_BASE.toHttpUrl(),
+            ioDispatcher = ioDispatcher,
+        )
 
     @Provides
     @Singleton

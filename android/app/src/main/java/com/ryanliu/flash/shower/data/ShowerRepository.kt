@@ -9,7 +9,7 @@ internal const val SHOWER_COMMAND_OK_MESSAGE = "操作成功"
 /** 浴室状态模块内凭据与实时喷头 SSOT 的唯一仓库入口；主页与协调器仅经此触达远端。 */
 @Suppress("TooManyFunctions")
 interface ShowerRepository {
-    /** 本地凭据；hydrate 后立刻持有当前值。 */
+    /** 本地账号密码对；hydrate 后立刻持有当前值。 */
     val credentials: StateFlow<ShowerCredentials>
 
     /** 本机 WSS 是否已连接。 */
@@ -33,7 +33,7 @@ interface ShowerRepository {
     /** 最近一次 bootstrap 刷新是否失败。 */
     val liveRefreshFailed: StateFlow<Boolean>
 
-    /** 保存浴室凭据（apikey 与账密组），写入即持久化生效。 */
+    /** 保存浴室账号密码对，写入即持久化生效。 */
     suspend fun saveCredentials(credentials: ShowerCredentials)
 
     /** 喷头分配（HTTP 命令，账密随请求体）；成功携带归一后的服务端提示文案（空串表示无文案）。 */

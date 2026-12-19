@@ -1,5 +1,7 @@
 package com.ryanliu.flash.shower.home
 
+import com.ryanliu.flash.shower.data.ShowerAuthRepository
+import com.ryanliu.flash.shower.data.ShowerAuthSession
 import com.ryanliu.flash.shower.data.ShowerCredentialPair
 import com.ryanliu.flash.shower.data.ShowerCredentials
 import com.ryanliu.flash.shower.data.ShowerDoor
@@ -11,6 +13,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -33,6 +36,7 @@ internal class ShowerSessionCommandCoordinatorTest {
     private val testDispatcher = StandardTestDispatcher()
     private val scope = CoroutineScope(testDispatcher + SupervisorJob())
     private val repository = FakeShowerRepository()
+    private val authRepository = FakeShowerAuthRepository()
     private lateinit var coordinator: ShowerSessionCommandCoordinator
 
     @Before
@@ -41,6 +45,7 @@ internal class ShowerSessionCommandCoordinatorTest {
         coordinator =
             ShowerSessionCommandCoordinator(
                 repository = repository,
+                authRepository = authRepository,
                 messageBus = ShowerHomeMessageBus(),
                 scope = scope,
             )
@@ -142,10 +147,22 @@ internal class ShowerSessionCommandCoordinatorTest {
             assertEquals(listOf(1 to "A"), repository.assignCalls)
         }
 
+    @Test
+    fun loggedOut_doesNotAssign() =
+        runTest {
+            givenCredentialPairs("A")
+            authRepository.session.value = ShowerAuthSession()
+            repository.doors.value = listOf(freeDoor(1))
+
+            coordinator.onDoorClick(freeDoor(1))
+            advanceUntilIdle()
+
+            assertTrue(repository.assignCalls.isEmpty())
+        }
+
     private fun givenCredentialPairs(vararg studentIds: String) {
         repository.credentials.value =
             ShowerCredentials(
-                apikey = "apikey",
                 pairs = studentIds.map { studentId -> ShowerCredentialPair(studentId, "123456") },
             )
         repository.deviceOnline.value = true
@@ -221,6 +238,26 @@ internal class ShowerSessionCommandCoordinatorTest {
         override fun setLiveRefreshInFlight(inFlight: Boolean) = Unit
 
         override fun applyLiveRefreshOutcome(result: Result<Unit>) = Unit
+    }
+
+    private class FakeShowerAuthRepository : ShowerAuthRepository {
+        override val session: MutableStateFlow<ShowerAuthSession> =
+            MutableStateFlow(
+                ShowerAuthSession(
+                    accessToken = "token",
+                    refreshToken = "refresh",
+                    username = "ryan",
+                    name = "Ryan",
+                ),
+            )
+        override val messages: MutableSharedFlow<String> = MutableSharedFlow()
+
+        override fun beginAuthorization(): Result<String> =
+            Result.success("https://auth.ryanliu.cn/login/oauth/authorize")
+
+        override fun handleAuthorizationRedirect(uri: String) = Unit
+
+        override suspend fun logout() = Unit
     }
 
     private companion object {

@@ -55,7 +55,7 @@ internal object ShowerApiConfig {
     /** OkHttp 协议层 ping 间隔（秒）。 */
     const val WSS_PING_INTERVAL_SECONDS = 30L
 
-    /** HTTP Bearer 认证（apikey）。 */
+    /** 业务接口的 HTTP Bearer 认证（Ryan Liu 账号中心访问令牌）。 */
     const val HEADER_AUTHORIZATION = "Authorization"
     const val AUTH_BEARER_PREFIX = "Bearer "
     const val HEADER_CONTENT_TYPE = "Content-Type"

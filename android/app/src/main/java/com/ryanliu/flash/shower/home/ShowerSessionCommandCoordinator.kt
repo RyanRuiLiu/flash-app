@@ -2,6 +2,7 @@ package com.ryanliu.flash.shower.home
 
 import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.shower.data.SHOWER_COMMAND_OK_MESSAGE
+import com.ryanliu.flash.shower.data.ShowerAuthRepository
 import com.ryanliu.flash.shower.data.ShowerCredentialPair
 import com.ryanliu.flash.shower.data.ShowerDoor
 import com.ryanliu.flash.shower.data.ShowerRepository
@@ -37,6 +38,7 @@ class ShowerSessionCommandCoordinator
     @Inject
     constructor(
         private val repository: ShowerRepository,
+        private val authRepository: ShowerAuthRepository,
         private val messageBus: ShowerHomeMessageBus,
         @ShowerCoroutineScope private val scope: CoroutineScope,
     ) {
@@ -66,13 +68,15 @@ class ShowerSessionCommandCoordinator
                 return
             }
             val credentials = repository.credentials.value
+            val isConfigured =
+                authRepository.session.value.isLoggedIn && credentials.pairs.isNotEmpty()
             val action =
                 ShowerDoorClickActions.resolve(
                     door = door,
                     doors = repository.doors.value,
                     busyStudentIds = pendingAssignStudentIds.value,
                     pairs = credentials.pairs,
-                    isConfigured = credentials.isConfigured,
+                    isConfigured = isConfigured,
                     deviceOnline = repository.deviceOnline.value,
                 )
             when (action) {
@@ -344,7 +348,7 @@ class ShowerSessionCommandCoordinator
         private companion object {
             /** 分配成功后等实时帧确认的上限：推送每秒一轮，留数轮余量。 */
             const val ASSIGN_CONFIRM_TIMEOUT_MS = 5_000L
-            const val UNCONFIGURED_TOAST = "请先在设置中填写 API Key 与账号密码"
+            const val UNCONFIGURED_TOAST = "请先在设置中登录 Ryan Liu 账号并配置账号密码"
             const val ALL_PAIRS_BUSY_TOAST = "所有配置的账号均在占用中"
         }
     }
