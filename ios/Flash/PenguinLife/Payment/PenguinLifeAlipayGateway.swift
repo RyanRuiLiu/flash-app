@@ -39,9 +39,10 @@ final class PenguinLifeAlipayGateway: PenguinLifeWasherPaymentGateway {
     @discardableResult
     func handleOpenURL(_ url: URL) -> Bool {
         guard let service = AlipaySDK.defaultService() else { return false }
-        return service.processOrder(withPaymentResult: url) { [weak self] resultDic in
+        service.processOrder(withPaymentResult: url) { [weak self] resultDic in
             self?.finishRawResult(resultDic)
         }
+        return true
     }
 
     /// 解析支付宝 SDK 结果字典（`resultStatus` / `memo`）。

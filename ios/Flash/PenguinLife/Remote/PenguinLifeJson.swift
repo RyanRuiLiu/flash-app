@@ -80,7 +80,7 @@ enum PenguinLifeJson {
 
 /// 宽松字段解码工具：远端 DTO 的数值/布尔/字符串字段在服务端类型漂移时仍可解析。
 enum FlexibleField {
-    static func string(_ container: KeyedDecodingContainer<some CodingKey>, _ key: some CodingKey) -> String? {
+    static func string<K: CodingKey>(_ container: KeyedDecodingContainer<K>, _ key: K) -> String? {
         if let value = try? container.decodeIfPresent(String.self, forKey: key) {
             return value
         }
@@ -96,7 +96,7 @@ enum FlexibleField {
         return nil
     }
 
-    static func int(_ container: KeyedDecodingContainer<some CodingKey>, _ key: some CodingKey) -> Int? {
+    static func int<K: CodingKey>(_ container: KeyedDecodingContainer<K>, _ key: K) -> Int? {
         if let value = try? container.decodeIfPresent(Int.self, forKey: key) {
             return value
         }
@@ -109,7 +109,7 @@ enum FlexibleField {
         return nil
     }
 
-    static func int64(_ container: KeyedDecodingContainer<some CodingKey>, _ key: some CodingKey) -> Int64? {
+    static func int64<K: CodingKey>(_ container: KeyedDecodingContainer<K>, _ key: K) -> Int64? {
         if let value = try? container.decodeIfPresent(Int64.self, forKey: key) {
             return value
         }
@@ -119,7 +119,7 @@ enum FlexibleField {
         return nil
     }
 
-    static func bool(_ container: KeyedDecodingContainer<some CodingKey>, _ key: some CodingKey) -> Bool? {
+    static func bool<K: CodingKey>(_ container: KeyedDecodingContainer<K>, _ key: K) -> Bool? {
         if let value = try? container.decodeIfPresent(Bool.self, forKey: key) {
             return value
         }
