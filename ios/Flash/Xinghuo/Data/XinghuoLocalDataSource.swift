@@ -132,9 +132,8 @@ final class XinghuoLocalDataSource {
             return .ok(enabled: enabled, session: XinghuoSession())
         }
         let account = decodeField(accountRaw)
-        let password = decodeField(passwordRaw)
         let token = decodeField(tokenRaw)
-        guard let account, let password, let token else {
+        guard let account, decodeField(passwordRaw) != nil, let token else {
             return .corrupt
         }
         return .ok(enabled: enabled, session: XinghuoSession(token: token, account: account))

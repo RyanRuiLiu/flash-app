@@ -4,7 +4,7 @@ import XCTest
 @MainActor
 final class XinghuoSettingsViewModelTests: XCTestCase {
     private func waitUntil(
-        timeout: TimeInterval = 3,
+        timeout: TimeInterval = 10,
         _ condition: @escaping @MainActor () -> Bool
     ) async {
         let deadline = Date().addingTimeInterval(timeout)

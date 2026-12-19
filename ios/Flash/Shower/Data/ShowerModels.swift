@@ -113,11 +113,12 @@ struct ShowerCredentials: Equatable {
         return scalars.allSatisfy { $0.value >= 48 && $0.value <= 57 }
     }
 
-    /// 密码输入规范化：仅保留 ASCII 数字并截取前 6 位，与密码校验规则一致。
+    /// 密码输入规范化：全角数字转为半角，仅保留 ASCII 数字并截取前 6 位，与密码校验规则一致。
     static func normalizePasswordInput(_ value: String) -> String {
+        let halfwidth = value.applyingTransform(.fullwidthToHalfwidth, reverse: false) ?? value
         var result = ""
         var count = 0
-        for scalar in value.unicodeScalars where scalar.value >= 48 && scalar.value <= 57 {
+        for scalar in halfwidth.unicodeScalars where scalar.value >= 48 && scalar.value <= 57 {
             result.unicodeScalars.append(scalar)
             count += 1
             if count == passwordLength {
