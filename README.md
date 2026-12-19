@@ -49,7 +49,17 @@ xcodebuild build-for-testing \
   CODE_SIGNING_ALLOWED=NO
 ```
 
-无 macOS 环境时，推送涉及 `ios/` 的变更由 GitHub Actions 工作流 `.github/workflows/ios.yml` 在 macOS runner 上执行同等构建与单元测试。
+无 macOS 环境时，推送涉及 `ios/` 的变更由 GitHub Actions 工作流 `.github/workflows/ios.yml` 在 macOS runner 上执行同等构建与单元测试；同一工作流的 `unsigned-ipa` 任务产出未签名真机 IPA，并由 `ios-port` 分支的最新提交更新到预发布页 `ios-latest`。
+
+### iOS 真机安装（无 Mac）
+
+未签名 IPA 需在 Windows 上使用个人 Apple ID 重签后侧载，免费证书有效期 7 天：
+
+1. 从本仓库 Releases 页下载最新资产 `Flash-unsigned.ipa`。
+2. Windows 安装 Apple Devices（Microsoft Store）与爱思助手或 Sideloadly，USB 连接 iPhone（需 iOS 26 及以上）并信任电脑。
+3. 在 iPhone「设置 → 隐私与安全性 → 开发者模式」开启开发者模式并按提示重启。
+4. 用爱思助手「工具箱 → IPA 签名 → 使用 Apple ID 签名」或 Sideloadly 选择该 IPA 与 Apple ID 完成签名并安装。
+5. 首次打开前在 iPhone「设置 → 通用 → VPN 与设备管理」信任对应开发者证书；7 天到期后重复步骤 4 重新签名安装。
 
 ## 维护
 
