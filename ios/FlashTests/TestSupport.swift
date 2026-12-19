@@ -1,4 +1,6 @@
 import Foundation
+import XCTest
+@testable import Flash
 
 /// URLProtocol 桩：按请求顺序返回预置响应，并记录请求头与请求体（表单已解码为可读字节）。
 final class StubURLProtocol: URLProtocol {
