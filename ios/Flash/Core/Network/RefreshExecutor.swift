@@ -76,7 +76,7 @@ actor RefreshExecutor {
             result = outcome.result
             totalAttempts += outcome.attempts
             epochChanged = networkWatcher.currentEpoch() != epoch
-        } while epochChanged && totalAttempts < maxTotalAttempts
+        } while epochChanged && !isSuccess(result) && totalAttempts < maxTotalAttempts
         return result
     }
 
@@ -141,25 +141,87 @@ actor RefreshExecutor {
         epoch: Int,
         attempt: Int
     ) async -> AttemptOutcome {
-        await withTaskGroup(of: AttemptEvent.self) { group in
-            group.addTask {
-                let result = await block(attempt)
-                return .completed(result)
+        let event = await AttemptGate().wait(
+            networkWatcher: networkWatcher,
+            epoch: epoch,
+            attempt: attempt,
+            block: block
+        )
+        switch event {
+        case .completed(let result):
+            return AttemptOutcome(result: result, stale: false)
+        case .epochChanged:
+            return AttemptOutcome(result: .failure(RefreshFailure.stale), stale: true)
+        }
+    }
+
+    /// 单次尝试竞速：业务块完成、网络代次变化、任务取消三者先到者生效并立即返回，不等待不响应取消的业务块。
+    private final class AttemptGate: @unchecked Sendable {
+        private let lock = NSLock()
+        private var continuation: CheckedContinuation<AttemptEvent, Never>?
+        private var finishedEvent: AttemptEvent?
+        private var blockTask: Task<Void, Never>?
+        private var watcherTask: Task<Void, Never>?
+
+        func wait(
+            networkWatcher: NetworkWatcher,
+            epoch: Int,
+            attempt: Int,
+            block: @escaping @Sendable (Int) async -> Result<Void, Error>
+        ) async -> AttemptEvent {
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { (continuation: CheckedContinuation<AttemptEvent, Never>) in
+                    lock.lock()
+                    if let finishedEvent {
+                        lock.unlock()
+                        continuation.resume(returning: finishedEvent)
+                        return
+                    }
+                    self.continuation = continuation
+                    lock.unlock()
+                    let blockTask = Task {
+                        let result = await block(attempt)
+                        self.finish(.completed(result))
+                    }
+                    let watcherTask = Task {
+                        await networkWatcher.waitForEpochChange(from: epoch)
+                        if !Task.isCancelled {
+                            self.finish(.epochChanged)
+                        }
+                    }
+                    lock.lock()
+                    if finishedEvent != nil {
+                        lock.unlock()
+                        blockTask.cancel()
+                        watcherTask.cancel()
+                    } else {
+                        self.blockTask = blockTask
+                        self.watcherTask = watcherTask
+                        lock.unlock()
+                    }
+                }
+            } onCancel: {
+                self.finish(.completed(.failure(CancellationError())))
             }
-            group.addTask {
-                await networkWatcher.waitForEpochChange(from: epoch)
-                return .epochChanged
+        }
+
+        private func finish(_ event: AttemptEvent) {
+            lock.lock()
+            guard finishedEvent == nil else {
+                lock.unlock()
+                return
             }
-            guard let first = await group.next() else {
-                return AttemptOutcome(result: .failure(RefreshFailure.notStarted), stale: false)
+            finishedEvent = event
+            let continuation = continuation
+            self.continuation = nil
+            let blockTask = blockTask
+            let watcherTask = watcherTask
+            lock.unlock()
+            if case .epochChanged = event {
+                blockTask?.cancel()
             }
-            group.cancelAll()
-            switch first {
-            case .completed(let result):
-                return AttemptOutcome(result: result, stale: false)
-            case .epochChanged:
-                return AttemptOutcome(result: .failure(RefreshFailure.stale), stale: true)
-            }
+            watcherTask?.cancel()
+            continuation?.resume(returning: event)
         }
     }
 

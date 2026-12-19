@@ -59,11 +59,11 @@ final class XinghuoRepositoryImpl: XinghuoRepository {
     }
 
     private func reloginWithStoredCredentialsLocked() async throws -> String {
+        let generation = nextGeneration()
         guard let credentials = local.storedCredentials() else {
             throw XinghuoError.business(Self.notLoggedInMessage)
         }
         return try await OperationTrace.run(logger: logger, action: "xinghuo-token-refresh") {
-            let generation = nextGeneration()
             let token = try await loginLocked(
                 account: credentials.account,
                 password: credentials.password,
