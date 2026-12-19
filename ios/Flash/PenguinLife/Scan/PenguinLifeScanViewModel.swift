@@ -96,7 +96,7 @@ final class PenguinLifeScanViewModel: ObservableObject {
             guard let self else { return }
             do {
                 try await OperationTrace.run(logger: self.logger, action: "scan-resolve") {
-                    await self.resolvePayload(payload)
+                    try await self.resolvePayload(payload)
                 }
             } catch {
                 // 错误已在操作内记录
@@ -105,7 +105,7 @@ final class PenguinLifeScanViewModel: ObservableObject {
         }
     }
 
-    private func resolvePayload(_ payload: PenguinLifeScanQrPayload) async {
+    private func resolvePayload(_ payload: PenguinLifeScanQrPayload) async throws {
         do {
             let scanV2 = try await deviceRepository.fetchScanV2(
                 idTypeKey: payload.idType.queryKey,

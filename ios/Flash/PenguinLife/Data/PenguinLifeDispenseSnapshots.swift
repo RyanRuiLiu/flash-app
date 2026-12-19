@@ -113,7 +113,7 @@ extension PenguinLifeGoodsDetailDto {
             goodsId: String(goodsId),
             name: name,
             imei: imei,
-            orgId: orgId.map(String.init),
+            orgId: orgId.map { String($0) },
             shopId: shopId,
             deviceErrorCode: deviceErrorCode,
             deviceErrorMsg: deviceErrorMsg,
