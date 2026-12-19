@@ -1,0 +1,19 @@
+import Foundation
+
+/// 星火助手本地配置与会话 SSOT 的唯一仓库入口。
+protocol XinghuoRepository {
+    /// 本地配置（开关）与当前会话；hydrate 后立刻持有当前值。
+    var settings: XinghuoSettingsState { get }
+
+    /// 切换启用开关（持久化）。
+    func setEnabled(_ enabled: Bool)
+
+    /// 账密登录：成功后持久化登录信息与会话。
+    func login(account: String, password: String) async throws
+
+    /// 退出登录：清除本地登录信息；服务端无注销接口，token 不作废。
+    func logout() throws
+
+    /// 确保可用会话 token：有则复用；无凭据报未登录；有凭据自动重登。失败 message 为用户文案。
+    func ensureSessionToken() async throws -> String
+}
