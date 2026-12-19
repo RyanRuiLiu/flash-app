@@ -15,13 +15,12 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -88,7 +87,7 @@ internal class ShowerAuthRepositoryImplTest {
         assertEquals("/login/oauth/authorize", url.encodedPath)
         assertEquals("code", url.queryParameter("response_type"))
         assertEquals("8eff473bdb7b6de0d59f", url.queryParameter("client_id"))
-        assertEquals("com.ryanliu.flash://oauth2redirect", url.queryParameter("redirect_uri"))
+        assertEquals("com.ryanliu.flash:/oauth2redirect", url.queryParameter("redirect_uri"))
         assertEquals("openid profile", url.queryParameter("scope"))
         assertEquals("https://ntu-shower.ryanliu.cn", url.queryParameter("resource"))
         assertEquals("S256", url.queryParameter("code_challenge_method"))
@@ -129,7 +128,8 @@ internal class ShowerAuthRepositoryImplTest {
                 ) { withTimeout(5_000) { repository.messages.first() } }
 
             repository.handleAuthorizationRedirect(
-                "com.ryanliu.flash://oauth2redirect?code=code-1&state=$state",
+                "com.ryanliu.flash:/oauth2redirect" +
+                    "?code=code-1&state=$state&iss=https%3A%2F%2Fauth.ryanliu.cn",
             )
             val session = withTimeout(5_000) { repository.session.first { it.isLoggedIn } }
             assertEquals("access-1", session.accessToken)
@@ -141,9 +141,10 @@ internal class ShowerAuthRepositoryImplTest {
 
             val tokenRequest = server.takeRequest()
             assertEquals("/api/login/oauth/access_token", tokenRequest.path)
-            val tokenBody = Json.parseToJsonElement(tokenRequest.body.readUtf8()).jsonObject
-            val verifier = tokenBody["code_verifier"]?.jsonPrimitive?.content.orEmpty()
+            val tokenForm = formParameters(tokenRequest)
+            val verifier = tokenForm["code_verifier"].orEmpty()
             assertEquals(challenge, ShowerPkce.challenge(verifier))
+            assertEquals("com.ryanliu.flash:/oauth2redirect", tokenForm["redirect_uri"])
             val meRequest = server.takeRequest()
             assertEquals("/api/v1/auth/me", meRequest.path)
             assertEquals("Bearer access-1", meRequest.getHeader("Authorization"))
@@ -159,12 +160,43 @@ internal class ShowerAuthRepositoryImplTest {
                 ) { withTimeout(5_000) { repository.messages.first() } }
 
             repository.handleAuthorizationRedirect(
-                "com.ryanliu.flash://oauth2redirect?code=code-1&state=wrong-state",
+                "com.ryanliu.flash:/oauth2redirect" +
+                    "?code=code-1&state=wrong-state&iss=https%3A%2F%2Fauth.ryanliu.cn",
             )
 
             assertEquals("登录请求已失效，请重新登录", message.await())
             assertEquals(0, server.requestCount)
             assertFalse(repository.session.value.isLoggedIn)
+        }
+
+    @Test
+    fun authorizationRedirect_issuerMismatch_rejectedWithoutNetwork() =
+        runBlocking {
+            val authorizationUrl = repository.beginAuthorization().getOrThrow().toHttpUrl()
+            val state = authorizationUrl.queryParameter("state").orEmpty()
+            val message =
+                async(
+                    start = CoroutineStart.UNDISPATCHED,
+                ) { withTimeout(5_000) { repository.messages.first() } }
+
+            repository.handleAuthorizationRedirect(
+                "com.ryanliu.flash:/oauth2redirect" +
+                    "?code=code-1&state=$state&iss=https%3A%2F%2Fevil.example",
+            )
+
+            assertEquals("登录失败，请重试", message.await())
+            assertEquals(0, server.requestCount)
+            assertFalse(repository.session.value.isLoggedIn)
+        }
+
+    @Test
+    fun authorizationRedirect_unregisteredRedirectUri_ignored() =
+        runBlocking {
+            repository.beginAuthorization().getOrThrow()
+            repository.handleAuthorizationRedirect(
+                "com.ryanliu.flash://oauth2redirect?code=code-1&state=state&iss=https%3A%2F%2Fauth.ryanliu.cn",
+            )
+            assertEquals(0, server.requestCount)
         }
 
     @Test
@@ -177,7 +209,8 @@ internal class ShowerAuthRepositoryImplTest {
                 ) { withTimeout(5_000) { repository.messages.first() } }
 
             repository.handleAuthorizationRedirect(
-                "com.ryanliu.flash://oauth2redirect?error=access_denied",
+                "com.ryanliu.flash:/oauth2redirect" +
+                    "?error=access_denied&iss=https%3A%2F%2Fauth.ryanliu.cn",
             )
 
             assertEquals("登录失败，请重试", message.await())
@@ -209,9 +242,10 @@ internal class ShowerAuthRepositoryImplTest {
             assertEquals("Ryan", refreshed?.name)
             assertEquals("new-access", repository.session.value.accessToken)
             val request = server.takeRequest()
-            assertEquals("/api/login/oauth/refresh_token", request.path)
-            val body = Json.parseToJsonElement(request.body.readUtf8()).jsonObject
-            assertEquals("old-refresh", body["refresh_token"]?.jsonPrimitive?.content)
+            assertEquals("/api/login/oauth/access_token", request.path)
+            val form = formParameters(request)
+            assertEquals("refresh_token", form["grant_type"])
+            assertEquals("old-refresh", form["refresh_token"])
         }
 
     @Test
@@ -281,8 +315,16 @@ internal class ShowerAuthRepositoryImplTest {
             val request = server.takeRequest(5, TimeUnit.SECONDS)
             assertNotNull(request)
             assertEquals("/api/login/oauth/revoke", request?.requestUrl?.encodedPath)
-            assertEquals("refresh-1", request?.requestUrl?.queryParameter("token"))
-            assertEquals("refresh_token", request?.requestUrl?.queryParameter("token_type_hint"))
-            assertEquals("8eff473bdb7b6de0d59f", request?.requestUrl?.queryParameter("client_id"))
+            assertNull(request?.requestUrl?.queryParameter("token"))
+            val form = formParameters(requireNotNull(request))
+            assertEquals("refresh-1", form["token"])
+            assertEquals("refresh_token", form["token_type_hint"])
+            assertEquals("8eff473bdb7b6de0d59f", form["client_id"])
         }
+
+    private fun formParameters(request: RecordedRequest): Map<String, String> {
+        val encoded = request.body.readUtf8()
+        val url = "https://example.invalid/?$encoded".toHttpUrl()
+        return url.queryParameterNames.associateWith { name -> url.queryParameter(name).orEmpty() }
+    }
 }

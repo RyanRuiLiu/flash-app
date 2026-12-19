@@ -75,15 +75,25 @@ class ShowerAuthRepositoryImpl
             }
 
         override fun handleAuthorizationRedirect(uri: String) {
-            val parsed = uri.toUri()
-            if (parsed.scheme == ShowerAuthConfig.CALLBACK_SCHEME &&
-                parsed.host == ShowerAuthConfig.CALLBACK_HOST
-            ) {
-                handleRedirectUri(parsed)
+            if (ShowerAuthConfig.matchesRedirectUri(uri)) {
+                handleRedirectUri(uri.toUri())
             }
         }
 
         private fun handleRedirectUri(parsed: Uri) {
+            val issuer = parsed.getQueryParameter(ShowerAuthConfig.PARAM_ISSUER)
+            if (issuer != ShowerAuthConfig.ISSUER_ID) {
+                pendingAuthorization.set(null)
+                OperationTrace.event(
+                    logger = log,
+                    action = "shower-auth-callback",
+                    category = "process",
+                    outcome = "failure",
+                    message = "shower authorization callback rejected: issuer mismatch",
+                )
+                emitMessage(LOGIN_FAILED_MESSAGE)
+                return
+            }
             val error = parsed.getQueryParameter(ShowerAuthConfig.PARAM_ERROR)
             when {
                 !error.isNullOrBlank() -> {

@@ -59,6 +59,7 @@ internal object ShowerApiConfig {
     const val HEADER_AUTHORIZATION = "Authorization"
     const val AUTH_BEARER_PREFIX = "Bearer "
     const val HEADER_CONTENT_TYPE = "Content-Type"
+    const val HEADER_ACCEPT = "Accept"
     const val CONTENT_TYPE_JSON = "application/json; charset=utf-8"
 
     const val FIELD_DOOR_NO = "door_no"

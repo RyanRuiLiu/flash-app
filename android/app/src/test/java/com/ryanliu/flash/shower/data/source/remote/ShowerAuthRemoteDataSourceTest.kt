@@ -2,19 +2,18 @@ package com.ryanliu.flash.shower.data.source.remote
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-/** 账号中心远端数据源回归测试：令牌交换、刷新、账号信息与撤销请求形状。 */
+/** 账号中心远端数据源回归测试：标准表单编码的令牌交换、刷新、账号信息与撤销请求形状。 */
 internal class ShowerAuthRemoteDataSourceTest {
     private lateinit var server: MockWebServer
     private lateinit var source: ShowerAuthRemoteDataSource
@@ -38,7 +37,7 @@ internal class ShowerAuthRemoteDataSourceTest {
     }
 
     @Test
-    fun exchangeAuthorizationCode_postsCasdoorJsonAndParsesToken() =
+    fun exchangeAuthorizationCode_postsRfc6749FormAndParsesToken() =
         runBlocking {
             server.enqueue(
                 MockResponse().setBody(
@@ -58,21 +57,24 @@ internal class ShowerAuthRemoteDataSourceTest {
             val request = server.takeRequest()
             assertEquals("POST", request.method)
             assertEquals("/api/login/oauth/access_token", request.path)
-            assertTrue(request.getHeader("Content-Type").orEmpty().startsWith("application/json"))
-            val body = Json.parseToJsonElement(request.body.readUtf8()).jsonObject
-            assertEquals("authorization_code", body["grant_type"]?.jsonPrimitive?.content)
-            assertEquals("8eff473bdb7b6de0d59f", body["client_id"]?.jsonPrimitive?.content)
-            assertEquals("code-1", body["code"]?.jsonPrimitive?.content)
-            assertEquals("verifier-1", body["code_verifier"]?.jsonPrimitive?.content)
-            assertEquals(
-                "com.ryanliu.flash://oauth2redirect",
-                body["redirect_uri"]?.jsonPrimitive?.content,
+            assertTrue(
+                request
+                    .getHeader("Content-Type")
+                    .orEmpty()
+                    .startsWith("application/x-www-form-urlencoded"),
             )
-            assertEquals("https://ntu-shower.ryanliu.cn", body["resource"]?.jsonPrimitive?.content)
+            assertEquals("application/json; charset=utf-8", request.getHeader("Accept"))
+            val form = formParameters(request)
+            assertEquals("authorization_code", form["grant_type"])
+            assertEquals("8eff473bdb7b6de0d59f", form["client_id"])
+            assertEquals("code-1", form["code"])
+            assertEquals("verifier-1", form["code_verifier"])
+            assertEquals("com.ryanliu.flash:/oauth2redirect", form["redirect_uri"])
+            assertEquals("https://ntu-shower.ryanliu.cn", form["resource"])
         }
 
     @Test
-    fun refreshToken_postsRotateRequest() =
+    fun refreshToken_postsRotateGrantToTokenEndpoint() =
         runBlocking {
             server.enqueue(
                 MockResponse().setBody(
@@ -83,12 +85,19 @@ internal class ShowerAuthRemoteDataSourceTest {
             assertEquals("access-2", token.accessToken)
             assertEquals("refresh-2", token.refreshToken)
             val request = server.takeRequest()
-            assertEquals("/api/login/oauth/refresh_token", request.path)
-            val body = Json.parseToJsonElement(request.body.readUtf8()).jsonObject
-            assertEquals("refresh_token", body["grant_type"]?.jsonPrimitive?.content)
-            assertEquals("refresh-1", body["refresh_token"]?.jsonPrimitive?.content)
-            assertEquals("8eff473bdb7b6de0d59f", body["client_id"]?.jsonPrimitive?.content)
-            assertEquals("https://ntu-shower.ryanliu.cn", body["resource"]?.jsonPrimitive?.content)
+            assertEquals("POST", request.method)
+            assertEquals("/api/login/oauth/access_token", request.path)
+            assertTrue(
+                request
+                    .getHeader("Content-Type")
+                    .orEmpty()
+                    .startsWith("application/x-www-form-urlencoded"),
+            )
+            val form = formParameters(request)
+            assertEquals("refresh_token", form["grant_type"])
+            assertEquals("refresh-1", form["refresh_token"])
+            assertEquals("8eff473bdb7b6de0d59f", form["client_id"])
+            assertEquals("https://ntu-shower.ryanliu.cn", form["resource"])
         }
 
     @Test
@@ -135,15 +144,31 @@ internal class ShowerAuthRemoteDataSourceTest {
         }
 
     @Test
-    fun revokeRefreshToken_sendsRfc7009QueryParameters() =
+    fun revokeRefreshToken_postsRfc7009FormBody() =
         runBlocking {
             server.enqueue(MockResponse().setResponseCode(200))
             source.revokeRefreshToken("refresh-1").getOrThrow()
             val request = server.takeRequest()
             assertEquals("POST", request.method)
             assertEquals("/api/login/oauth/revoke", request.requestUrl?.encodedPath)
-            assertEquals("refresh-1", request.requestUrl?.queryParameter("token"))
-            assertEquals("refresh_token", request.requestUrl?.queryParameter("token_type_hint"))
-            assertEquals("8eff473bdb7b6de0d59f", request.requestUrl?.queryParameter("client_id"))
+            assertNull(request.requestUrl?.queryParameter("token"))
+            assertTrue(
+                request
+                    .getHeader("Content-Type")
+                    .orEmpty()
+                    .startsWith("application/x-www-form-urlencoded"),
+            )
+            val form = formParameters(request)
+            assertEquals("refresh-1", form["token"])
+            assertEquals("refresh_token", form["token_type_hint"])
+            assertEquals("8eff473bdb7b6de0d59f", form["client_id"])
         }
+
+    private fun formParameters(
+        request: okhttp3.mockwebserver.RecordedRequest,
+    ): Map<String, String> {
+        val encoded = request.body.readUtf8()
+        val url = "https://example.invalid/?$encoded".toHttpUrl()
+        return url.queryParameterNames.associateWith { name -> url.queryParameter(name).orEmpty() }
+    }
 }
