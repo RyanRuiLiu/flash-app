@@ -331,7 +331,7 @@
 
 ### 7.1 修复范围与决策依据
 
-- 范围：`ios-port` 独立分支的全部 iOS 源码与测试（`ios/Flash/**`、`ios/FlashTests/**`），并按用户“整个项目都修、不只某个模块”的要求同步修复 Android 端同源缺陷（`android/app/src/main/java/com/ryanliu/flash/**` 与既有测试文件）；两端最终展示行为一致，内部实现各自遵循平台推荐做法（iOS 使用 Keychain/AVFoundation/Task 取消处理器等，Android 使用 Keystore/Compose/OkHttp/Kotlin 协程等）。
+- 范围：`main` 分支的全部 iOS 源码与测试（`ios/Flash/**`、`ios/FlashTests/**`），并按用户“整个项目都修、不只某个模块”的要求同步修复 Android 端同源缺陷（`android/app/src/main/java/com/ryanliu/flash/**` 与既有测试文件）；两端最终展示行为一致，内部实现各自遵循平台推荐做法（iOS 使用 Keychain/AVFoundation/Task 取消处理器等，Android 使用 Keystore/Compose/OkHttp/Kotlin 协程等）。
 - 依据等级：官方文档原文 / 项目既有惯例 / Android 源码对照 / 静态推断。已实际获取的官方依据：
   - Apple Security：`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`（重启后首次解锁前不可访问、ThisDeviceOnly 不迁移）与 `SecItemAdd`（Keychain 读写返回 OSStatus）。
   - Apple AVFoundation：`AVCaptureDevice.lockForConfiguration()`（修改 `focusMode` 等硬件属性前必须先成功加锁）。
@@ -383,10 +383,10 @@
 ### 7.4 CI 与验证记录
 
 - 首轮修复提交 `df3e330`（`fix(ios): 修复代码自查发现的逻辑与并发问题`）：GitHub Actions `iOS` 运行 `50522844244`，`build`（Build for testing + Run unit tests）与 `unsigned-ipa` 均成功。
-- 后续提交 `d64fdf2` 经同一工作流验证：运行 `50524444107`，`build` 与 `unsigned-ipa` 均成功，`ios-latest` Release 的 `Flash-unsigned.ipa` 已对应 `d64fdf2`。
+- 后续提交 `d64fdf2` 经同一工作流验证：运行 `50524444107`，`build` 与 `unsigned-ipa` 均成功，未签名 IPA 已对应 `d64fdf2`。
 - Android 端同源缺陷修复后在 Windows 本机执行 `android/gradlew.bat` 的 `:app:testDebugUnitTest`、`:app:ktlintCheck`、`:app:detekt`、`:app:lintDebug`，全部通过；未执行 Android 仪器化/真机测试。
-- 提交 `4b161a3` 触发 GitHub Actions `iOS` 运行 `50527694480`：`build` 与 `unsigned-ipa` 均成功，`ios-latest` 的 `Flash-unsigned.ipa` 已更新（1,846,575 字节，资产更新时间 2026-12-19 19:10:50 UTC）。
-- 本次记录更新随 Android 修复提交一并推送，提交命中 `.github/workflows/ios.yml` 的 `ios/**` 触发路径，由工作流重新构建并发布对应最新提交的未签名 IPA；最终运行编号与结果以交付说明为准。
+- 提交 `4b161a3` 触发 GitHub Actions iOS 运行 `50527694480`：`build` 与 `unsigned-ipa` 均成功，未签名 IPA 已更新（1,846,575 字节，资产更新时间 2026-12-19 19:10:50 UTC）。
+- 本次记录更新随 `main` 合并提交推送，提交命中 `.github/workflows/ios.yml` 的 `ios/**` 触发路径；发布改为 `main` 基线与不可变版本标签 `ios-v2.0.0+5`（annotated tag）的正式 Release，旧预发布页与轻量标签已清除，最终运行编号与结果以交付说明为准。
 
 ### 7.5 Android 端同源缺陷修复与验证
 

@@ -13,8 +13,8 @@
 
 ### 环境要求
 
-- JDK 21
-- Android SDK 37
+- JDK 17 及以上（Android Gradle Plugin 9.5 最低要求 JDK 17；本机验证版本为 JDK 25）
+- Android SDK 37（compileSdk 37.1）
 
 ### 构建与门禁
 
@@ -49,13 +49,13 @@ xcodebuild build-for-testing \
   CODE_SIGNING_ALLOWED=NO
 ```
 
-无 macOS 环境时，推送涉及 `ios/` 的变更由 GitHub Actions 工作流 `.github/workflows/ios.yml` 在 macOS runner 上执行同等构建与单元测试；同一工作流的 `unsigned-ipa` 任务产出未签名真机 IPA，并由 `ios-port` 分支的最新提交更新到预发布页 `ios-latest`。
+无 macOS 环境时，推送涉及 `ios/` 的 `main` 分支变更由 GitHub Actions 工作流 `.github/workflows/ios.yml` 在 macOS runner 上执行同等构建与单元测试，并将未签名真机 IPA 上传为工作流产物。版本发布使用带平台前缀的 SemVer 不可变标签（当前为 `ios-v2.0.0+5`，Git annotated tag）：推送 `ios-v*` 标签时工作流创建正式 GitHub Release 并上传 `Flash-ios-unsigned.ipa`，最新正式版可从 `releases/latest/download/Flash-ios-unsigned.ipa` 下载。
 
 ### iOS 真机安装（无 Mac）
 
 未签名 IPA 需在 Windows 上使用个人 Apple ID 重签后侧载，免费证书有效期 7 天：
 
-1. 从本仓库 Releases 页下载最新资产 `Flash-unsigned.ipa`。
+1. 从本仓库 Releases 页下载最新正式版资产 `Flash-ios-unsigned.ipa`。
 2. Windows 安装 Apple Devices（Microsoft Store）与爱思助手或 Sideloadly，USB 连接 iPhone（需 iOS 26 及以上）并信任电脑。
 3. 在 iPhone「设置 → 隐私与安全性 → 开发者模式」开启开发者模式并按提示重启。
 4. 用爱思助手「工具箱 → IPA 签名 → 使用 Apple ID 签名」或 Sideloadly 选择该 IPA 与 Apple ID 完成签名并安装。
