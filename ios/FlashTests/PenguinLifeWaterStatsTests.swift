@@ -63,13 +63,16 @@ final class PenguinLifeWaterStatsTests: XCTestCase {
 
     func testAggregateIgnoresOrdersOutsideWindow() {
         let orders = [
+            orderAt("2026-11-07 23:59:59", volumeMl: 400, amountYuan: "0.80"),
             orderAt("2026-11-12 23:00:00", volumeMl: 500, amountYuan: "1.00"),
-            orderAt("2026-11-15 00:00:00", volumeMl: 500, amountYuan: "1.00"),
+            orderAt("2026-11-15 00:00:00", volumeMl: 600, amountYuan: "1.20"),
         ]
         let stats = aggregateWaterStats(orders: orders, boundaries: boundaries())
         XCTAssertEqual(stats.today.orderCount, 0)
         XCTAssertEqual(stats.yesterday.orderCount, 0)
-        XCTAssertEqual(stats.last7Days.orderCount, 0)
+        XCTAssertEqual(stats.last7Days.orderCount, 1)
+        XCTAssertEqual(stats.last7Days.volumeMl, 500)
+        XCTAssertEqual(stats.last7Days.amountYuan, Decimal(string: "1.00"))
     }
 
     func testParseCreateTimeValidAndInvalid() {
