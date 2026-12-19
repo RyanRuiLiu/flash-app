@@ -35,6 +35,7 @@ data class ShowerPairInput(
 data class ShowerSettingsUiState(
     val isLoggedIn: Boolean = false,
     val accountLabel: String = "",
+    val accountId: String = "",
     val pairInputs: List<ShowerPairInput> = emptyList(),
     val isSaving: Boolean = false,
 ) {
@@ -119,6 +120,7 @@ class ShowerSettingsViewModel
                 ShowerSettingsUiState(
                     isLoggedIn = session.isLoggedIn,
                     accountLabel = session.accountLabel,
+                    accountId = session.subject,
                     pairInputs = form.pairInputs,
                     isSaving = form.isSaving,
                 )

@@ -43,6 +43,7 @@ internal class ShowerAuthLocalDataSourceTest {
                 ShowerAuthSession(
                     accessToken = "access-1",
                     refreshToken = "refresh-1",
+                    subject = "subject-1",
                     username = "ryan",
                     name = "Ryan",
                 )

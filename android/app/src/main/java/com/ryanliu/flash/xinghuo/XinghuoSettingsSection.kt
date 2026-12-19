@@ -88,7 +88,13 @@ private fun XinghuoLoggedInRows(
     val scope = rememberCoroutineScope()
     ListItem(
         headlineContent = { Text(text = "当前账号") },
-        supportingContent = { Text(text = uiState.session.account) },
+        supportingContent = {
+            Text(
+                text = uiState.session.account,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
         trailingContent = {
             OutlinedButton(onClick = viewModel::logout) {
                 Text(text = "退出登录")

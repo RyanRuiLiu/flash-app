@@ -111,7 +111,13 @@ private fun PenguinLifeLoggedInRow(
     val accountLabel = uiState.session.phone.ifBlank { "已登录" }
     ListItem(
         headlineContent = { Text(text = "当前账号") },
-        supportingContent = { Text(text = accountLabel) },
+        supportingContent = {
+            Text(
+                text = accountLabel,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
         trailingContent = {
             OutlinedButton(onClick = onLogout) {
                 Text(text = "退出登录")

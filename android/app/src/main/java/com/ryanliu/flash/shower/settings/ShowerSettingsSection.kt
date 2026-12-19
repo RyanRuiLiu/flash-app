@@ -1,5 +1,6 @@
 package com.ryanliu.flash.shower.settings
 
+import android.content.ClipData
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.background
@@ -38,12 +39,15 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -82,7 +86,11 @@ fun ShowerSettingsSection(
                     vertical = Tokens.SpacingXSmall,
                 ),
         )
-        ShowerAccountRow(uiState = uiState, onAction = viewModel::onAction)
+        ShowerAccountRow(
+            uiState = uiState,
+            onAction = viewModel::onAction,
+            onCopy = { viewModel.showMessage("已复制") },
+        )
         // 长按拖拽排序：拖动行浮起跟手，松手按落位重排（列表顺序即分配优先级）。
         ShowerPairRows(
             pairs = uiState.pairInputs,
@@ -99,16 +107,23 @@ fun ShowerSettingsSection(
     }
 }
 
-/** 账号行：已登录显示当前账号与退出登录，未登录显示登录入口。 */
+/** 账号行：已登录显示当前账号与退出登录（点击复制账号 ID），未登录显示登录入口。 */
 @Composable
 private fun ShowerAccountRow(
     uiState: ShowerSettingsUiState,
     onAction: (ShowerSettingsAction) -> Unit,
+    onCopy: () -> Unit,
 ) {
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
     ListItem(
         headlineContent = { Text(text = "Ryan Liu 账号") },
         supportingContent = {
-            Text(text = if (uiState.isLoggedIn) uiState.accountLabel else "未登录")
+            Text(
+                text = if (uiState.isLoggedIn) uiState.accountLabel else "未登录",
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         },
         trailingContent = {
             OutlinedButton(
@@ -125,6 +140,17 @@ private fun ShowerAccountRow(
                 Text(text = if (uiState.isLoggedIn) "退出登录" else "登录")
             }
         },
+        modifier =
+            Modifier.clickable(
+                enabled = uiState.isLoggedIn && uiState.accountId.isNotBlank(),
+            ) {
+                scope.launch {
+                    clipboard.setClipEntry(
+                        ClipEntry(ClipData.newPlainText("account_id", uiState.accountId)),
+                    )
+                }
+                onCopy()
+            },
     )
 }
 

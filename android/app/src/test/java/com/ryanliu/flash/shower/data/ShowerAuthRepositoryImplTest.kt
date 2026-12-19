@@ -134,6 +134,7 @@ internal class ShowerAuthRepositoryImplTest {
             val session = withTimeout(5_000) { repository.session.first { it.isLoggedIn } }
             assertEquals("access-1", session.accessToken)
             assertEquals("refresh-1", session.refreshToken)
+            assertEquals("sub-1", session.subject)
             assertEquals("ryan", session.username)
             assertEquals("Ryan", session.name)
             assertEquals("登录成功", message.await())

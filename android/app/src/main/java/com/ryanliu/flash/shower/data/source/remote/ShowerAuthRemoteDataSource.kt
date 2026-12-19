@@ -27,8 +27,9 @@ data class ShowerAuthToken(
     val refreshToken: String,
 )
 
-/** ntu-shower `/api/v1/auth/me` 返回的账号展示信息。 */
+/** ntu-shower `/api/v1/auth/me` 返回的账号标识与展示信息。 */
 data class ShowerMe(
+    val subject: String,
     val username: String,
     val name: String,
 )
@@ -116,10 +117,14 @@ class ShowerAuthRemoteDataSource(
                     body
                 }
             val dto = ShowerJson.decodeFromString<ShowerMeResponseDto>(raw)
+            if (dto.subject.isBlank()) {
+                error("账号信息缺少 subject")
+            }
             if (dto.username.isBlank()) {
                 error("账号信息缺少 username")
             }
             ShowerMe(
+                subject = dto.subject,
                 username = dto.username,
                 name = dto.name.ifBlank { dto.username },
             )
@@ -238,6 +243,7 @@ private data class ShowerTokenResponseDto(
 
 @Serializable
 private data class ShowerMeResponseDto(
+    val subject: String = "",
     val username: String = "",
     val name: String = "",
 )

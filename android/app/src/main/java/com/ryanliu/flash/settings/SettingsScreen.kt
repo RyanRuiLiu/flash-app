@@ -24,6 +24,8 @@ import com.ryanliu.flash.xinghuo.XinghuoSettingsSection
 
 /**
  * 设置页：配置平铺壳层；各数据源包提供自己的设置分区，在此拼装。
+ *
+ * 分区顺序：胖乖生活、星火助手、浴室状态；星火助手紧随其服务的胖乖生活域。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -52,8 +54,8 @@ fun SettingsScreen(onNavigateBack: () -> Unit) {
                     .imePadding(),
         ) {
             PenguinLifeSettingsSection()
-            ShowerSettingsSection()
             XinghuoSettingsSection()
+            ShowerSettingsSection()
         }
     }
 }

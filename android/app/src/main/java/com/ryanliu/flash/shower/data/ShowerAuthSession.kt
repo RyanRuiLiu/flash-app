@@ -12,6 +12,7 @@ import kotlinx.serialization.Serializable
 data class ShowerAuthSession(
     val accessToken: String = "",
     val refreshToken: String = "",
+    val subject: String = "",
     val username: String = "",
     val name: String = "",
 ) {
@@ -19,12 +20,7 @@ data class ShowerAuthSession(
     val isLoggedIn: Boolean
         get() = accessToken.isNotBlank() && refreshToken.isNotBlank()
 
-    /** 设置页展示的账号文案：姓名与用户名同时存在时并列显示。 */
+    /** 设置页展示的账号文案：优先显示姓名，姓名缺失时使用用户名。 */
     val accountLabel: String
-        get() =
-            when {
-                name.isBlank() -> username
-                username.isBlank() || name == username -> name
-                else -> "$name（$username）"
-            }
+        get() = name.ifBlank { username }
 }

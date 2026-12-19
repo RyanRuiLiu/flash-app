@@ -126,6 +126,7 @@ internal class ShowerAuthRemoteDataSourceTest {
                 ),
             )
             val me = source.fetchMe("access-1").getOrThrow()
+            assertEquals("sub-1", me.subject)
             assertEquals("ryan", me.username)
             assertEquals("Ryan", me.name)
             val request = server.takeRequest()

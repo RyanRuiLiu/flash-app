@@ -265,6 +265,7 @@ class ShowerAuthRepositoryImpl
                     ShowerAuthSession(
                         accessToken = token.accessToken,
                         refreshToken = token.refreshToken,
+                        subject = me.subject,
                         username = me.username,
                         name = me.name,
                     )
