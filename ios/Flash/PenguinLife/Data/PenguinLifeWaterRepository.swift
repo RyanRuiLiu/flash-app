@@ -26,11 +26,24 @@ protocol PenguinLifeWaterRepository: AnyObject {
     /// 刷新近 7 天饮水订单明细；分页未完成或任一详情最终失败时整次失败，不写部分统计。
     func refreshWaterOrders() async throws -> PenguinLifeWaterOrdersSnapshot
 
+    /// 仅当会话仍有效时提交快照；会话已变更时放弃本次刷新结果。
+    func refreshWaterOrders(isCurrent: @escaping () -> Bool) async throws -> PenguinLifeWaterOrdersSnapshot
+
     /// 清空详情缓存与订单快照（登出时随会话一并清理）。
     func clearCaches() async
 
     /// 重置订单快照（刷新失败时清旧数据，卡片以「—」呈现）。
     func resetOrdersSnapshot()
+}
+
+extension PenguinLifeWaterRepository {
+    /// 仅当会话仍有效时提交快照；会话已变更时放弃本次刷新结果。
+    func refreshWaterOrders(isCurrent: @escaping () -> Bool) async throws -> PenguinLifeWaterOrdersSnapshot {
+        guard isCurrent() else { throw CancellationError() }
+        let snapshot = try await refreshWaterOrders()
+        guard isCurrent() else { throw CancellationError() }
+        return snapshot
+    }
 }
 
 /// 饮水订单仓库实现。
@@ -40,8 +53,14 @@ final class PenguinLifeWaterRepositoryImpl: PenguinLifeWaterRepository {
     private let detailCache: PenguinLifeWaterDetailCache
     private let now: () -> Date
     private let timeZone: TimeZone
+    private let snapshotLock = NSLock()
+    private var storedOrdersSnapshot: PenguinLifeWaterOrdersSnapshot?
 
-    private(set) var ordersSnapshot: PenguinLifeWaterOrdersSnapshot?
+    var ordersSnapshot: PenguinLifeWaterOrdersSnapshot? {
+        snapshotLock.lock()
+        defer { snapshotLock.unlock() }
+        return storedOrdersSnapshot
+    }
 
     init(
         remote: PenguinLifeRemoteDataSource,
@@ -57,22 +76,33 @@ final class PenguinLifeWaterRepositoryImpl: PenguinLifeWaterRepository {
 
     func clearCaches() async {
         await detailCache.clear()
-        ordersSnapshot = nil
+        replaceOrdersSnapshot(nil)
     }
 
     func resetOrdersSnapshot() {
-        ordersSnapshot = nil
+        replaceOrdersSnapshot(nil)
     }
 
     func refreshWaterOrders() async throws -> PenguinLifeWaterOrdersSnapshot {
+        try await refreshWaterOrders(isCurrent: { true })
+    }
+
+    func refreshWaterOrders(isCurrent: @escaping () -> Bool) async throws -> PenguinLifeWaterOrdersSnapshot {
         await detailCache.ensureLoaded()
         let boundaries = PenguinLifeWaterDayBoundaries(now: now(), timeZone: timeZone)
         let listItems = try await paginateWaterOrders(boundaries: boundaries)
         let candidates = filterCandidates(listItems, boundaries: boundaries)
         let included = try await fetchIncludedOrders(candidates)
         let snapshot = PenguinLifeWaterOrdersSnapshot(orders: included, boundaries: boundaries)
-        ordersSnapshot = snapshot
+        guard isCurrent() else { throw CancellationError() }
+        replaceOrdersSnapshot(snapshot)
         return snapshot
+    }
+
+    private func replaceOrdersSnapshot(_ snapshot: PenguinLifeWaterOrdersSnapshot?) {
+        snapshotLock.lock()
+        storedOrdersSnapshot = snapshot
+        snapshotLock.unlock()
     }
 
     /// 分页拉取饮水订单，直到覆盖近 7 天窗口或短页；超过上限整次失败。
@@ -84,6 +114,7 @@ final class PenguinLifeWaterRepositoryImpl: PenguinLifeWaterRepository {
         var page = 1
         while page <= PenguinLifeWaterPaging.maxPages {
             let envelope = try await fetchOrderListPage(page: page)
+            try envelope.requireSuccess()
             let pageItems = extractPageItems(envelope)
             var fresh: [[String: JSONValue]] = []
             for item in pageItems {

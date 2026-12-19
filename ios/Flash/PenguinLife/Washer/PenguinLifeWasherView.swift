@@ -92,7 +92,7 @@ struct PenguinLifeWasherView: View {
                 skuSection(skus: skus, selectedSkuId: uiState.selectedSkuId, enabled: interactive)
                 Divider().overlay(FlashColors.outlineVariant)
             }
-            if selectedSku?.attach != 0 && !attachGroups.isEmpty {
+            if let attach = selectedSku?.attach, attach != 0, !attachGroups.isEmpty {
                 attachSection(
                     groups: attachGroups,
                     selectedSkuIds: uiState.selectedAttachSkuIds,
@@ -169,6 +169,8 @@ struct PenguinLifeWasherView: View {
         ].compactMap { $0 }
         let subtitle = subtitleParts.joined(separator: " · ")
         let contentColor = sku.scanAvailable ? FlashColors.onSurface : FlashColors.onSurfaceVariant
+        let priceText =
+            sku.discountPrice?.trimmedNonBlank ?? sku.price?.trimmedNonBlank
         return Button {
             viewModel.onAction(.selectSku(skuId: sku.skuId))
         } label: {
@@ -184,7 +186,7 @@ struct PenguinLifeWasherView: View {
                     }
                 }
                 Spacer(minLength: FlashTokens.spacingXSmall)
-                Text("¥\(sku.discountPrice ?? sku.price ?? "")")
+                Text(priceText.map { "¥\($0)" } ?? "¥")
                     .font(FlashTypography.bodyMedium)
                     .foregroundStyle(contentColor)
                     .padding(.trailing, FlashTokens.spacingXSmall)

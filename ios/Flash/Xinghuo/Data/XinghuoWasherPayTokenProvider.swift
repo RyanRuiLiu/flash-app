@@ -143,7 +143,7 @@ final class XinghuoWasherPayTokenProvider: WasherPayTokenProvider {
         let finalEnvelope: XinghuoEnvelope
         if envelope.isUnauthorized {
             do {
-                _ = try await repository.ensureSessionToken()
+                _ = try await repository.refreshSessionToken()
                 finalEnvelope = try unwrapTransport(await block())
             } catch is CancellationError {
                 throw CancellationError()

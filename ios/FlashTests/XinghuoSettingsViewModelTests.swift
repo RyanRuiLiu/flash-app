@@ -114,4 +114,8 @@ private final class FakeSettingsRepository: XinghuoRepository {
     func ensureSessionToken() async throws -> String {
         settings.session.token
     }
+
+    func refreshSessionToken() async throws -> String {
+        settings.session.token
+    }
 }

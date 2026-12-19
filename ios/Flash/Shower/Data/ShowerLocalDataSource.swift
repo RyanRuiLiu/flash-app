@@ -101,6 +101,14 @@ final class ShowerLocalDataSource {
             switch decryptAndDecodePairs(raw) {
             case .success(let pairs):
                 loaded = pairs
+            case .storageUnavailable:
+                OperationTrace.subEvent(
+                    logger,
+                    "storage-read",
+                    "failure",
+                    "shower credential pairs keychain unavailable, keeping local credential pairs"
+                )
+                loaded = ShowerCredentials()
             case .corrupt:
                 OperationTrace.subEvent(
                     logger,
@@ -157,6 +165,7 @@ final class ShowerLocalDataSource {
     private enum DecodeOutcome {
         case success(ShowerCredentials)
         case corrupt
+        case storageUnavailable
     }
 
     private func decryptAndDecodePairs(_ raw: String) -> DecodeOutcome {
@@ -166,6 +175,16 @@ final class ShowerLocalDataSource {
         } else {
             do {
                 plaintext = try secretCipher.decrypt(raw)
+            } catch let error as FlashCipherError where error.isKeychainFailure {
+                let status = error.keychainStatus ?? -1
+                OperationTrace.event(
+                    logger: logger,
+                    action: "storage-read",
+                    category: "database",
+                    outcome: "failure",
+                    message: "shower credentials decrypt keychain unavailable status=\(status)"
+                )
+                return .storageUnavailable
             } catch {
                 OperationTrace.failure(logger, error, "浴室本地凭据解密失败")
                 return .corrupt
@@ -215,6 +234,14 @@ final class ShowerAuthLocalDataSource {
             switch decryptAndDecodeSession(raw) {
             case .success(let session):
                 loaded = session
+            case .storageUnavailable:
+                OperationTrace.subEvent(
+                    logger,
+                    "storage-read",
+                    "failure",
+                    "shower auth session keychain unavailable, keeping local session"
+                )
+                loaded = ShowerAuthSession()
             case .corrupt:
                 OperationTrace.subEvent(
                     logger,
@@ -271,6 +298,7 @@ final class ShowerAuthLocalDataSource {
     private enum DecodeOutcome {
         case success(ShowerAuthSession)
         case corrupt
+        case storageUnavailable
     }
 
     private func decryptAndDecodeSession(_ raw: String) -> DecodeOutcome {
@@ -280,6 +308,16 @@ final class ShowerAuthLocalDataSource {
         } else {
             do {
                 plaintext = try secretCipher.decrypt(raw)
+            } catch let error as FlashCipherError where error.isKeychainFailure {
+                let status = error.keychainStatus ?? -1
+                OperationTrace.event(
+                    logger: logger,
+                    action: "storage-read",
+                    category: "database",
+                    outcome: "failure",
+                    message: "shower auth session decrypt keychain unavailable status=\(status)"
+                )
+                return .storageUnavailable
             } catch {
                 OperationTrace.failure(logger, error, "浴室本地会话解密失败")
                 return .corrupt

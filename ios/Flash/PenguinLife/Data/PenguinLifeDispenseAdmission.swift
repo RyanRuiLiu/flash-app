@@ -58,13 +58,15 @@ func resolveOutlineCoordinates(
     deviceRepository: PenguinLifeDeviceRepository,
     orgId: Int64,
     goodsId: String
-) async -> (Double, Double) {
+) async throws -> (Double, Double) {
     do {
         let outline = try await deviceRepository.fetchShopOutline(orgId: orgId, goodsId: goodsId)
         if let lat = outline.lat, let lng = outline.lng {
             return (lat, lng)
         }
         return (PenguinLifeAdmissionConstants.fallbackCoordinate, PenguinLifeAdmissionConstants.fallbackCoordinate)
+    } catch let error as CancellationError {
+        throw error
     } catch {
         OperationTrace.failure(dispenseAdmissionLogger, error, "店铺轮廓获取失败，回退零坐标")
         return (PenguinLifeAdmissionConstants.fallbackCoordinate, PenguinLifeAdmissionConstants.fallbackCoordinate)
@@ -172,7 +174,7 @@ func runDispenseAdmission(
     }
     let identity = try validateAfterPaymentIdentity(snapshot)
     let sku = try await deviceRepository.fetchWaterSku(goodsId: device.goodsId)
-    let coordinates = await resolveOutlineCoordinates(
+    let coordinates = try await resolveOutlineCoordinates(
         deviceRepository: deviceRepository,
         orgId: identity.orgId,
         goodsId: device.goodsId

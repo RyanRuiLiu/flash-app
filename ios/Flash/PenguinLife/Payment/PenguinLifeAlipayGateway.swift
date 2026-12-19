@@ -4,9 +4,16 @@ import Foundation
 final class PenguinLifeAlipayGateway: PenguinLifeWasherPaymentGateway {
     static let shared = PenguinLifeAlipayGateway()
 
+    private struct PendingPayment {
+        let id: UUID
+        let continuation: CheckedContinuation<PenguinLifeWasherPaymentResult, Never>
+    }
+
     private let logger = FlashLogger(name: "PenguinLifeAlipayGateway")
     private let lock = NSLock()
-    private var pending: CheckedContinuation<PenguinLifeWasherPaymentResult, Never>?
+    private var pending: PendingPayment?
+    private var activeIds = Set<UUID>()
+    private var cancelledBeforeRegister = Set<UUID>()
     private let scheme: String
 
     init(scheme: String = "flash") {
@@ -18,20 +25,45 @@ final class PenguinLifeAlipayGateway: PenguinLifeWasherPaymentGateway {
             return .failed(message: "支付参数为空")
         }
         OperationTrace.subEvent(logger, "alipay-pay", nil, "alipay payment started")
-        return await withCheckedContinuation { continuation in
-            lock.lock()
-            pending = continuation
-            lock.unlock()
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                guard let service = AlipaySDK.defaultService() else {
-                    self.finishRawResult(nil)
+        let paymentId = UUID()
+        lock.lock()
+        activeIds.insert(paymentId)
+        lock.unlock()
+        return await withTaskCancellationHandler {
+            return await withCheckedContinuation { continuation in
+                lock.lock()
+                if cancelledBeforeRegister.remove(paymentId) != nil || Task.isCancelled {
+                    activeIds.remove(paymentId)
+                    lock.unlock()
+                    continuation.resume(returning: .cancelled)
                     return
                 }
-                service.payOrder(orderInfo, fromScheme: self.scheme) { [weak self] resultDic in
-                    self?.finishRawResult(resultDic)
+                let previous = pending
+                if let previous {
+                    activeIds.remove(previous.id)
+                    cancelledBeforeRegister.remove(previous.id)
+                }
+                pending = PendingPayment(id: paymentId, continuation: continuation)
+                lock.unlock()
+                if let previous {
+                    previous.continuation.resume(
+                        returning: .failed(message: "支付请求已被新的支付请求取代")
+                    )
+                }
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    guard self.isPending(id: paymentId) else { return }
+                    guard let service = AlipaySDK.defaultService() else {
+                        self.finishRawResult(nil, expectedId: paymentId)
+                        return
+                    }
+                    service.payOrder(orderInfo, fromScheme: self.scheme) { [weak self] resultDic in
+                        self?.finishRawResult(resultDic, expectedId: paymentId)
+                    }
                 }
             }
+        } onCancel: { [weak self] in
+            self?.cancelPending(id: paymentId)
         }
     }
 
@@ -68,8 +100,40 @@ final class PenguinLifeAlipayGateway: PenguinLifeWasherPaymentGateway {
         }
     }
 
-    private func finishRawResult(_ resultDic: [AnyHashable: Any]?) {
+    private func isPending(id: UUID) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return pending?.id == id
+    }
+
+    private func cancelPending(id: UUID) {
+        lock.lock()
+        guard let current = pending, current.id == id else {
+            if activeIds.contains(id) {
+                cancelledBeforeRegister.insert(id)
+            }
+            lock.unlock()
+            return
+        }
+        pending = nil
+        activeIds.remove(id)
+        cancelledBeforeRegister.remove(id)
+        lock.unlock()
+        OperationTrace.subEvent(logger, "alipay-pay", "unknown", "alipay payment cancelled by task")
+        current.continuation.resume(returning: .cancelled)
+    }
+
+    private func finishRawResult(_ resultDic: [AnyHashable: Any]?, expectedId: UUID? = nil) {
         let paymentResult = Self.parseAlipayResult(resultDic)
+        lock.lock()
+        guard let current = pending, expectedId == nil || current.id == expectedId else {
+            lock.unlock()
+            return
+        }
+        pending = nil
+        activeIds.remove(current.id)
+        cancelledBeforeRegister.remove(current.id)
+        lock.unlock()
         switch paymentResult {
         case .success:
             OperationTrace.subEvent(logger, "alipay-pay", "success", "alipay payment succeeded")
@@ -83,10 +147,6 @@ final class PenguinLifeAlipayGateway: PenguinLifeWasherPaymentGateway {
                 "alipay payment failed: \(message ?? "")"
             )
         }
-        lock.lock()
-        let continuation = pending
-        pending = nil
-        lock.unlock()
-        continuation?.resume(returning: paymentResult)
+        current.continuation.resume(returning: paymentResult)
     }
 }

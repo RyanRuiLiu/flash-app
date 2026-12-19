@@ -51,6 +51,7 @@ struct FlashOutlinedField<Trailing: View>: View {
     let label: String
     @Binding var text: String
     var keyboardType: UIKeyboardType = .default
+    var isSecure: Bool = false
     @ViewBuilder let trailing: () -> Trailing
 
     var body: some View {
@@ -59,12 +60,19 @@ struct FlashOutlinedField<Trailing: View>: View {
                 .font(FlashTypography.labelMedium)
                 .foregroundStyle(FlashColors.onSurfaceVariant)
             HStack(spacing: FlashTokens.spacingXSmall) {
-                TextField("", text: $text)
-                    .font(FlashTypography.bodyLarge)
-                    .foregroundStyle(FlashColors.onSurface)
-                    .keyboardType(keyboardType)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
+                Group {
+                    if isSecure {
+                        SecureField("", text: $text)
+                            .keyboardType(keyboardType)
+                    } else {
+                        TextField("", text: $text)
+                            .keyboardType(keyboardType)
+                    }
+                }
+                .font(FlashTypography.bodyLarge)
+                .foregroundStyle(FlashColors.onSurface)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
                 trailing()
             }
             .padding(.horizontal, FlashTokens.spacingMedium)
@@ -82,10 +90,16 @@ struct FlashOutlinedField<Trailing: View>: View {
 }
 
 extension FlashOutlinedField where Trailing == EmptyView {
-    init(label: String, text: Binding<String>, keyboardType: UIKeyboardType = .default) {
+    init(
+        label: String,
+        text: Binding<String>,
+        keyboardType: UIKeyboardType = .default,
+        isSecure: Bool = false
+    ) {
         self.label = label
         self._text = text
         self.keyboardType = keyboardType
+        self.isSecure = isSecure
         self.trailing = { EmptyView() }
     }
 }

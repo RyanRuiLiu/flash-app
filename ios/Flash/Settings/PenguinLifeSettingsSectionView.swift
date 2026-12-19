@@ -136,7 +136,7 @@ struct PenguinLifeSettingsSectionView: View {
                 text: Binding(
                     get: { viewModel.uiState.phoneInput },
                     set: { value in
-                        let digits = value.filter(\.isNumber)
+                        let digits = Self.asciiDigits(value)
                         viewModel.onLoginFieldChange(field: .phone, value: String(digits.prefix(Self.phoneLengthMax)))
                     }
                 ),
@@ -147,7 +147,7 @@ struct PenguinLifeSettingsSectionView: View {
                 text: Binding(
                     get: { viewModel.uiState.verifyInput },
                     set: { value in
-                        viewModel.onLoginFieldChange(field: .verify, value: value.filter(\.isNumber))
+                        viewModel.onLoginFieldChange(field: .verify, value: Self.asciiDigits(value))
                     }
                 ),
                 keyboardType: .numberPad
@@ -171,7 +171,9 @@ struct PenguinLifeSettingsSectionView: View {
     /// 获取验证码动作：宽度以最宽文案锚定，冷却倒计时切换时不抖动。
     private var sendCodeAction: some View {
         let cooldown = viewModel.uiState.sendCodeCooldownSeconds
-        let enabled = viewModel.uiState.phoneInput.count == Self.phoneLengthMax && cooldown == 0
+        let enabled = viewModel.uiState.phoneInput.count == Self.phoneLengthMax
+            && cooldown == 0
+            && !viewModel.uiState.isSendingCode
         return Button {
             viewModel.sendLoginCode()
         } label: {
@@ -246,6 +248,10 @@ struct PenguinLifeSettingsSectionView: View {
                 return "Token 登录"
             }
         }
+    }
+
+    private static func asciiDigits(_ value: String) -> String {
+        String(value.unicodeScalars.filter { $0.value >= 48 && $0.value <= 57 })
     }
 
     private static let phoneLengthMax = 11

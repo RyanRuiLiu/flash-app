@@ -440,6 +440,7 @@ final class ShowerLiveDataSource {
             self.failWaiters(error: timeout)
             self.stateStore.applyLiveRefreshOutcome(.failure(timeout))
             self.clearHungSocketRef()
+            self.publishState(isSocketConnected: false)
             self.bumpBackoffAndScheduleSilentReconnect()
         }
         lock.lock()
@@ -735,7 +736,16 @@ final class ShowerLiveDataSource {
         }
         switch ShowerLiveMapping.messageType(message) {
         case ShowerLiveMapping.typeDoorUpdate:
-            let parsed = ShowerLiveMapping.parseDoorUpdate(message)
+            guard let parsed = ShowerLiveMapping.parseDoorUpdate(message) else {
+                OperationTrace.event(
+                    logger: logger,
+                    action: "shower-wss-parse",
+                    category: "network",
+                    outcome: "failure",
+                    message: "wss door.update missing doors payload, ignored"
+                )
+                return
+            }
             lock.lock()
             doors = parsed
             doorsVersion += 1

@@ -73,16 +73,18 @@ final class PenguinLifeSettingsViewModel: ObservableObject {
 
     /// 发送登录验证码并开始 60 秒冷却；仅作用于发送按钮。
     func sendLoginCode() {
+        guard !uiState.isSendingCode else { return }
         let phone = uiState.phoneInput
         if phone.trimmedNonBlank == nil {
             showMessage("请输入手机号")
             return
         }
+        uiState.isSendingCode = true
         Task { [weak self] in
             guard let self else { return }
+            defer { self.uiState.isSendingCode = false }
             do {
                 try await OperationTrace.run(logger: self.logger, action: "penguinlife-send-code") {
-                    self.uiState.isSendingCode = true
                     do {
                         try await self.sessionRepository.sendLoginCode(phone: phone)
                         self.startCooldown()
@@ -91,7 +93,6 @@ final class PenguinLifeSettingsViewModel: ObservableObject {
                         self.showMessage(penguinLifeUserMessage(error))
                         OperationTrace.failure(self.logger, error, "send login code failed")
                     }
-                    self.uiState.isSendingCode = false
                 }
             } catch {
                 // OperationTrace 已记录失败。
@@ -101,26 +102,28 @@ final class PenguinLifeSettingsViewModel: ObservableObject {
 
     /// 短信验证码登录；成功后同步本地会话状态。
     func login() {
+        guard !uiState.isLoggingIn else { return }
         let phone = uiState.phoneInput
         let verify = uiState.verifyInput
         if phone.trimmedNonBlank == nil || verify.trimmedNonBlank == nil {
             showMessage("请输入手机号与验证码")
             return
         }
+        uiState.isLoggingIn = true
         Task { [weak self] in
             guard let self else { return }
+            defer { self.uiState.isLoggingIn = false }
             do {
                 try await OperationTrace.run(logger: self.logger, action: "penguinlife-login") {
-                    self.uiState.isLoggingIn = true
                     do {
                         try await self.sessionRepository.login(phone: phone, verify: verify)
                         self.uiState.session = self.sessionHolder.session
+                        self.uiState.verifyInput = ""
                         OperationTrace.success(self.logger, "login completed")
                     } catch {
                         self.showMessage(penguinLifeUserMessage(error))
                         OperationTrace.failure(self.logger, error, "login failed")
                     }
-                    self.uiState.isLoggingIn = false
                 }
             } catch {
                 // OperationTrace 已记录失败。
@@ -130,16 +133,18 @@ final class PenguinLifeSettingsViewModel: ObservableObject {
 
     /// 导入既有 token 登录；成功后同步本地会话状态。
     func importToken() {
+        guard !uiState.isImporting else { return }
         let token = uiState.tokenInput
         guard let trimmedToken = token.trimmedNonBlank else {
             showMessage("请输入 Token")
             return
         }
+        uiState.isImporting = true
         Task { [weak self] in
             guard let self else { return }
+            defer { self.uiState.isImporting = false }
             do {
                 try await OperationTrace.run(logger: self.logger, action: "penguinlife-import-token") {
-                    self.uiState.isImporting = true
                     do {
                         try await self.sessionRepository.importSession(token: trimmedToken)
                         self.uiState.session = self.sessionHolder.session
@@ -148,7 +153,6 @@ final class PenguinLifeSettingsViewModel: ObservableObject {
                         self.showMessage(penguinLifeUserMessage(error))
                         OperationTrace.failure(self.logger, error, "token import failed")
                     }
-                    self.uiState.isImporting = false
                 }
             } catch {
                 // OperationTrace 已记录失败。
@@ -168,6 +172,7 @@ final class PenguinLifeSettingsViewModel: ObservableObject {
 
     /// 确认：注销服务端会话并清除本地；token 已作废，登录输入清空。
     func confirmLogout() {
+        cancelCooldown()
         Task { [weak self] in
             guard let self else { return }
             do {
@@ -201,6 +206,7 @@ final class PenguinLifeSettingsViewModel: ObservableObject {
 
     /// 确认：仅清除本地登录信息；服务端 token 仍有效，Token 登录框预填原 token。
     func confirmClearLocalSession() {
+        cancelCooldown()
         Task { [weak self] in
             guard let self else { return }
             do {
@@ -241,8 +247,13 @@ final class PenguinLifeSettingsViewModel: ObservableObject {
         }
     }
 
-    private func startCooldown() {
+    private func cancelCooldown() {
         cooldownTask?.cancel()
+        cooldownTask = nil
+    }
+
+    private func startCooldown() {
+        cancelCooldown()
         cooldownTask = Task { [weak self] in
             guard let self else { return }
             for remaining in stride(from: Self.cooldownSeconds, through: 1, by: -1) {

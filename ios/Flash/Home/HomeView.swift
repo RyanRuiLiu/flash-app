@@ -87,7 +87,8 @@ struct HomeView: View {
         async let balance: Void = balanceCardViewModel.refreshAwait(reason: trigger)
         async let water: Void = waterCardViewModel.refreshAwait(reason: trigger)
         async let washer: Void = cardViewModel.refreshAwait(reason: trigger)
-        _ = await (balance, water, washer)
+        async let shower: Void = showerCardViewModel.refreshAwait()
+        _ = await (balance, water, washer, shower)
     }
 
     private func logRefresh(_ trigger: String) {

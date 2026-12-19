@@ -29,9 +29,16 @@ final class PenguinLifeWasherRunningOrderStore {
 
     /// 登记一笔建单成功的运行订单；同订单号原位更新。落盘失败静默（内存链路不受影响）。
     func register(_ entry: PenguinLifeWasherRunningOrderEntry) {
+        let decoded = decodeState()
+        guard decoded.writable else { return }
         do {
-            let current = decode().filter { $0.orderId != entry.orderId }
-            preferences.set(try encode(current + [entry]), forKey: Self.key)
+            var current = decoded.entries
+            if let index = current.firstIndex(where: { $0.orderId == entry.orderId }) {
+                current[index] = entry
+            } else {
+                current.append(entry)
+            }
+            preferences.set(try encode(current), forKey: Self.key)
             OperationTrace.subEvent(
                 logger,
                 "storage-write",
@@ -50,8 +57,10 @@ final class PenguinLifeWasherRunningOrderStore {
 
     /// 移除登记（已完成/已失效/会话失效）；落盘失败静默，下次刷新重剔。
     func remove(orderId: String) {
+        let decoded = decodeState()
+        guard decoded.writable else { return }
         do {
-            let remaining = decode().filter { $0.orderId != orderId }
+            let remaining = decoded.entries.filter { $0.orderId != orderId }
             preferences.set(try encode(remaining), forKey: Self.key)
             OperationTrace.subEvent(
                 logger,
@@ -70,12 +79,25 @@ final class PenguinLifeWasherRunningOrderStore {
     }
 
     private func decode() -> [PenguinLifeWasherRunningOrderEntry] {
+        decodeState().entries
+    }
+
+    private func decodeState() -> (entries: [PenguinLifeWasherRunningOrderEntry], writable: Bool) {
         guard let raw = preferences.string(forKey: Self.key), !raw.isEmpty else {
-            return []
+            return ([], true)
         }
         do {
             let plaintext = try secretCipher.decrypt(raw)
-            return try JSONDecoder().decode([PenguinLifeWasherRunningOrderEntry].self, from: Data(plaintext.utf8))
+            let entries = try JSONDecoder().decode([PenguinLifeWasherRunningOrderEntry].self, from: Data(plaintext.utf8))
+            return (entries, true)
+        } catch let error as FlashCipherError where error.isKeychainFailure {
+            OperationTrace.subEvent(
+                logger,
+                "storage-read",
+                "failure",
+                "running order keychain unavailable, preserving stored list"
+            )
+            return ([], false)
         } catch {
             OperationTrace.subEvent(
                 logger,
@@ -83,7 +105,7 @@ final class PenguinLifeWasherRunningOrderStore {
                 "failure",
                 "running order cipher corrupt, using empty list: \(error.localizedDescription)"
             )
-            return []
+            return ([], true)
         }
     }
 
@@ -126,8 +148,10 @@ final class PenguinLifeWasherScannedStore {
 
     /// 登记一台扫码洗衣机（同 goodsId 原位更新名称与订单引用）；落盘失败静默。
     func register(_ entry: PenguinLifeWasherScannedEntry) {
+        let decoded = decodeState()
+        guard decoded.writable else { return }
         do {
-            var current = decode()
+            var current = decoded.entries
             if let index = current.firstIndex(where: { $0.goodsId == entry.goodsId }) {
                 current[index] = entry
             } else {
@@ -152,8 +176,10 @@ final class PenguinLifeWasherScannedStore {
 
     /// 移除登记（订单完成 / 失效 / 服务端判非）；落盘失败静默，下次刷新重剔。
     func remove(goodsId: String) {
+        let decoded = decodeState()
+        guard decoded.writable else { return }
         do {
-            let remaining = decode().filter { $0.goodsId != goodsId }
+            let remaining = decoded.entries.filter { $0.goodsId != goodsId }
             preferences.set(try encode(remaining), forKey: Self.key)
             OperationTrace.subEvent(
                 logger,
@@ -172,12 +198,25 @@ final class PenguinLifeWasherScannedStore {
     }
 
     private func decode() -> [PenguinLifeWasherScannedEntry] {
+        decodeState().entries
+    }
+
+    private func decodeState() -> (entries: [PenguinLifeWasherScannedEntry], writable: Bool) {
         guard let raw = preferences.string(forKey: Self.key), !raw.isEmpty else {
-            return []
+            return ([], true)
         }
         do {
             let plaintext = try secretCipher.decrypt(raw)
-            return try JSONDecoder().decode([PenguinLifeWasherScannedEntry].self, from: Data(plaintext.utf8))
+            let entries = try JSONDecoder().decode([PenguinLifeWasherScannedEntry].self, from: Data(plaintext.utf8))
+            return (entries, true)
+        } catch let error as FlashCipherError where error.isKeychainFailure {
+            OperationTrace.subEvent(
+                logger,
+                "storage-read",
+                "failure",
+                "scanned washer keychain unavailable, preserving stored list"
+            )
+            return ([], false)
         } catch {
             OperationTrace.subEvent(
                 logger,
@@ -185,7 +224,7 @@ final class PenguinLifeWasherScannedStore {
                 "failure",
                 "scanned washer cipher corrupt, using empty list: \(error.localizedDescription)"
             )
-            return []
+            return ([], true)
         }
     }
 

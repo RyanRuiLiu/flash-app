@@ -18,6 +18,8 @@ struct XinghuoEnvelope: Decodable, Equatable {
         code == Self.codeUnauthorized
     }
 
+    static let codeUnauthorized = 401
+
     /// 业务失败时抛出错误，`message` 为服务端文案；文案缺失时回落统一失败文案。
     func requireOk() throws {
         if !isOk {
@@ -62,7 +64,6 @@ struct XinghuoEnvelope: Decodable, Equatable {
     }
 
     private static let codeOk = 0
-    private static let codeUnauthorized = 401
     private static let failureMessage = "操作失败"
     private static let decodeFailureMessage = "响应数据解析失败"
 }

@@ -114,6 +114,14 @@ final class XinghuoApiClient {
                 outcome: "failure",
                 message: "\(method) \(path) http status=\(httpResponse.statusCode)"
             )
+            if httpResponse.statusCode == 401 {
+                let serverMessage = (try? JSONDecoder().decode(XinghuoEnvelope.self, from: data))?.msg
+                return XinghuoEnvelope(
+                    code: XinghuoEnvelope.codeUnauthorized,
+                    msg: serverMessage?.trimmedNonBlank ?? "登录已失效",
+                    data: nil
+                )
+            }
             throw XinghuoError.network("HTTP \(httpResponse.statusCode)")
         }
         do {

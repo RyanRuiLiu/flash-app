@@ -346,7 +346,7 @@ extension Optional where Wrapped == JSONValue {
         case .object(let object):
             switch object["markMinutes"] {
             case .number(let number):
-                return Int(number)
+                return NSDecimalNumber(decimal: number).intValue
             case .string(let text):
                 return Int(text)
             default:

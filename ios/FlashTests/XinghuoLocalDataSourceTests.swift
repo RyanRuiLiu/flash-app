@@ -64,6 +64,27 @@ final class XinghuoLocalDataSourceTests: XCTestCase {
         XCTAssertNil(local.storedCredentials())
     }
 
+    func testHydrateKeychainUnavailableKeepsStoredCredentialsAndLogsOutInMemory() {
+        preferences.set(true, forKey: XinghuoPreferenceKeys.enabled)
+        preferences.set("enc:a1", forKey: XinghuoPreferenceKeys.account)
+        preferences.set("enc:pw", forKey: XinghuoPreferenceKeys.password)
+        preferences.set("enc:tk-1", forKey: XinghuoPreferenceKeys.token)
+        let unavailable = XinghuoLocalDataSource(
+            preferences: preferences,
+            sessionHolder: holder,
+            secretCipher: KeychainUnavailableCipher()
+        )
+
+        unavailable.hydrate()
+
+        XCTAssertFalse(holder.session.isLoggedIn)
+        XCTAssertFalse(unavailable.settings.session.isLoggedIn)
+        XCTAssertTrue(unavailable.settings.enabled)
+        XCTAssertEqual(preferences.string(forKey: XinghuoPreferenceKeys.account), "enc:a1")
+        XCTAssertEqual(preferences.string(forKey: XinghuoPreferenceKeys.password), "enc:pw")
+        XCTAssertEqual(preferences.string(forKey: XinghuoPreferenceKeys.token), "enc:tk-1")
+    }
+
     func testSaveLoginEncryptsFieldsAndPublishesSession() throws {
         local.hydrate()
         try local.saveLogin(session: XinghuoSession(token: "tk-1", account: "a1"), password: "pw")

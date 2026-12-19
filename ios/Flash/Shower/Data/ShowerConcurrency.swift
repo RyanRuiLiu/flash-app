@@ -1,41 +1,69 @@
 import Foundation
 
-/// 异步互斥锁：按申请顺序串行执行异步临界区。
+/// 异步互斥锁：按申请顺序串行执行异步临界区；等待期间取消时抛出 CancellationError。
 final class ShowerAsyncMutex {
     private let lock = NSLock()
     private var isLocked = false
-    private var waiters: [CheckedContinuation<Void, Never>] = []
+    private var waiters: [(id: UUID, continuation: CheckedContinuation<Void, Error>)] = []
 
-    func withLock<T>(_ operation: () async throws -> T) async rethrows -> T {
-        await acquire()
+    func withLock<T>(_ operation: () async throws -> T) async throws -> T {
+        try await acquire()
+        if Task.isCancelled {
+            release()
+            throw CancellationError()
+        }
         defer { release() }
         return try await operation()
     }
 
-    private func acquire() async {
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            lock.lock()
-            if !isLocked {
-                isLocked = true
-                lock.unlock()
-                continuation.resume()
-            } else {
-                waiters.append(continuation)
-                lock.unlock()
+    private func acquire() async throws {
+        if Task.isCancelled { throw CancellationError() }
+        let waiterId = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                lock.lock()
+                if Task.isCancelled {
+                    lock.unlock()
+                    continuation.resume(throwing: CancellationError())
+                    return
+                }
+                if !isLocked {
+                    isLocked = true
+                    lock.unlock()
+                    continuation.resume()
+                } else {
+                    waiters.append((id: waiterId, continuation: continuation))
+                    lock.unlock()
+                }
             }
+        } onCancel: {
+            self.cancelWaiter(id: waiterId)
         }
     }
 
+    private func cancelWaiter(id: UUID) {
+        let cancelled: CheckedContinuation<Void, Error>?
+        lock.lock()
+        if let index = waiters.firstIndex(where: { $0.id == id }) {
+            cancelled = waiters.remove(at: index).continuation
+        } else {
+            cancelled = nil
+        }
+        lock.unlock()
+        cancelled?.resume(throwing: CancellationError())
+    }
+
     private func release() {
+        let next: CheckedContinuation<Void, Error>?
         lock.lock()
         if waiters.isEmpty {
             isLocked = false
-            lock.unlock()
+            next = nil
         } else {
-            let next = waiters.removeFirst()
-            lock.unlock()
-            next.resume()
+            next = waiters.removeFirst().continuation
         }
+        lock.unlock()
+        next?.resume()
     }
 }
 

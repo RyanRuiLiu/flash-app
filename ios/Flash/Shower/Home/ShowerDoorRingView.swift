@@ -74,6 +74,17 @@ struct ShowerDoorProgressRing: View {
         )
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(contentDescription)
+        .accessibilityAddTraits(clickEnabled ? .isButton : AccessibilityTraits())
+        .accessibilityAction {
+            if clickEnabled {
+                onClick()
+            }
+        }
+        .accessibilityAction(named: Text("水控开关")) {
+            if clickEnabled {
+                onLongClick()
+            }
+        }
         .animation(.easeInOut(duration: 0.25), value: progress)
         .animation(.easeInOut(duration: 0.25), value: isMine)
         .animation(.easeInOut(duration: 0.25), value: waterStroke)

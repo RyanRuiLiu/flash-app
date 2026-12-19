@@ -3,7 +3,7 @@ import Foundation
 /// 通用 JSON 值：用于解析结构不固定的载荷与弱类型字段。
 enum JSONValue: Codable, Equatable {
     case string(String)
-    case number(Double)
+    case number(Decimal)
     case bool(Bool)
     case object([String: JSONValue])
     case array([JSONValue])
@@ -15,7 +15,7 @@ enum JSONValue: Codable, Equatable {
             self = .null
         } else if let value = try? container.decode(Bool.self) {
             self = .bool(value)
-        } else if let value = try? container.decode(Double.self) {
+        } else if let value = try? container.decode(Decimal.self) {
             self = .number(value)
         } else if let value = try? container.decode(String.self) {
             self = .string(value)
@@ -60,10 +60,7 @@ enum JSONValue: Codable, Equatable {
         case .string(let value):
             return value
         case .number(let value):
-            if value.rounded() == value, abs(value) < 9_007_199_254_740_992 {
-                return String(Int64(value))
-            }
-            return String(value)
+            return NSDecimalNumber(decimal: value).stringValue
         case .bool(let value):
             return value ? "true" : "false"
         case .object, .array, .null:

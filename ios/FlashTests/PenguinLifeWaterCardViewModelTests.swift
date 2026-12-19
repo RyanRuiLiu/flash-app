@@ -30,6 +30,36 @@ private final class FakeWaterCardWaterRepository: PenguinLifeWaterRepository {
     }
 }
 
+private final class GatedWaterCardWaterRepository: PenguinLifeWaterRepository {
+    var snapshot: PenguinLifeWaterOrdersSnapshot?
+    private(set) var refreshStarted = false
+    private(set) var resetCalls = 0
+    private var continuation: CheckedContinuation<PenguinLifeWaterOrdersSnapshot, Error>?
+
+    var ordersSnapshot: PenguinLifeWaterOrdersSnapshot? { snapshot }
+
+    func refreshWaterOrders() async throws -> PenguinLifeWaterOrdersSnapshot {
+        refreshStarted = true
+        return try await withCheckedThrowingContinuation { continuation in
+            self.continuation = continuation
+        }
+    }
+
+    func complete(_ value: PenguinLifeWaterOrdersSnapshot) {
+        continuation?.resume(returning: value)
+        continuation = nil
+    }
+
+    func clearCaches() async {
+        snapshot = nil
+    }
+
+    func resetOrdersSnapshot() {
+        resetCalls += 1
+        snapshot = nil
+    }
+}
+
 @MainActor
 final class PenguinLifeWaterCardViewModelTests: XCTestCase {
     private let suiteName = "PenguinLifeWaterCardViewModelTests"
@@ -136,6 +166,30 @@ final class PenguinLifeWaterCardViewModelTests: XCTestCase {
         holder.set(PenguinLifeSession())
         await waitUntil { viewModel.uiState.stats == nil }
         XCTAssertGreaterThanOrEqual(repository.resetCalls, 1)
+    }
+
+    func testLogoutDuringRefreshDiscardsLateResult() async {
+        let preferences = makeTestPreferences(suiteName)
+        let filterStore = PenguinLifeWaterFilterStore(preferences: preferences)
+        let repository = GatedWaterCardWaterRepository()
+        let holder = PenguinLifeSessionHolder()
+        let viewModel = PenguinLifeWaterCardViewModel(
+            waterRepository: repository,
+            sessionHolder: holder,
+            filterStore: filterStore,
+            networkWatcher: NetworkWatcher()
+        )
+        holder.set(PenguinLifeSession(token: "token-1", phone: "13800000000"))
+        await waitUntil { repository.refreshStarted && viewModel.uiState.isLoggedIn }
+        holder.set(PenguinLifeSession())
+        await waitUntil { !viewModel.uiState.isLoggedIn && viewModel.uiState.stats == nil }
+
+        repository.complete(makeSnapshot())
+        try? await Task.sleep(nanoseconds: 80_000_000)
+
+        XCTAssertFalse(viewModel.uiState.isLoggedIn)
+        XCTAssertNil(viewModel.uiState.stats)
+        XCTAssertNil(repository.ordersSnapshot)
     }
 
     func testStaleFilterPrefFallsBackToAllLabel() {

@@ -91,6 +91,39 @@ final class XinghuoRepositoryTests: XCTestCase {
         XCTAssertFalse(holder.session.isLoggedIn)
     }
 
+    func testRefreshSessionTokenIgnoresCachedTokenAndPersistsNewLogin() async throws {
+        StubURLProtocol.enqueue("""
+        {"code":0,"msg":"成功","data":{"token":"tk-1"}}
+        """)
+        try await repository.login(account: "a1", password: "pw")
+        StubURLProtocol.enqueue("""
+        {"code":0,"msg":"成功","data":{"token":"tk-2"}}
+        """)
+
+        let token = try await repository.refreshSessionToken()
+
+        XCTAssertEqual(token, "tk-2")
+        XCTAssertEqual(holder.session.token, "tk-2")
+        XCTAssertEqual(StubURLProtocol.requestCount, 2)
+        let refreshBody = try xinghuoRequestBody(StubURLProtocol.requests.last)
+        XCTAssertEqual(refreshBody["account"] as? String, "a1")
+        XCTAssertEqual(refreshBody["password"] as? String, "pw")
+        XCTAssertEqual(preferences.string(forKey: XinghuoPreferenceKeys.token), "enc:tk-2")
+    }
+
+    func testHttpUnauthorizedMapsToUnauthorizedEnvelopeMessage() async {
+        StubURLProtocol.enqueue("""
+        {"code":401,"msg":"会话已过期"}
+        """, statusCode: 401)
+        do {
+            try await repository.login(account: "a1", password: "pw")
+            XCTFail("expected failure")
+        } catch {
+            XCTAssertEqual(xinghuoUserMessage(error), "会话已过期")
+        }
+        XCTAssertFalse(holder.session.isLoggedIn)
+    }
+
     func testEnsureSessionTokenReturnsCurrentTokenWithoutRequest() async throws {
         holder.set(XinghuoSession(token: "tk-current", account: "a1"))
         let token = try await repository.ensureSessionToken()

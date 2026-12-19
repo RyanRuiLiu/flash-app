@@ -200,6 +200,7 @@ final class PenguinLifeDispenseController: ObservableObject {
             "water unlock prepared orderNo=\(unlock.orderNo) msgId=\(unlock.msgId)"
         )
         let acknowledged = await waterSyncRepository.awaitMsgSyncAck(msgId: unlock.msgId)
+        if Task.isCancelled { throw CancellationError() }
         guard acknowledged else {
             OperationTrace.failure(logger, nil, "water msg sync timeout msgId=\(unlock.msgId)")
             fatal(goodsId: facts.goodsId, text: deviceResponseTimeoutMessage)
@@ -239,8 +240,10 @@ final class PenguinLifeDispenseController: ObservableObject {
             throw error
         } catch {
             OperationTrace.failure(logger, error, "结束用水失败")
-            let text = penguinLifeUserMessage(error)
-            fatal(goodsId: goodsId, text: text.trimmedNonBlank == nil ? settleFailedMessage : text)
+            fatal(
+                goodsId: goodsId,
+                text: penguinLifeBusinessMessageOrNull(error) ?? settleFailedMessage
+            )
             return
         }
         if let skuId {
@@ -294,6 +297,8 @@ final class PenguinLifeDispenseController: ObservableObject {
     ) async throws -> Bool {
         switch evaluateWaterSyncPoll(snapshot) {
         case .continueImmediate:
+            // 空快照时短暂退避，避免服务端连续返回空载荷时形成无间隔轮询。
+            try await Task.sleep(nanoseconds: Self.waterSyncNullRetryMs * 1_000_000)
             return false
         case .continueAfterDelay:
             try await Task.sleep(nanoseconds: Self.waterSyncPollMs * 1_000_000)
@@ -334,6 +339,7 @@ final class PenguinLifeDispenseController: ObservableObject {
     }
 
     private static let waterSyncPollMs: UInt64 = 1_500
+    private static let waterSyncNullRetryMs: UInt64 = 300
     private let settleFailedMessage = "结算失败"
     private let usageEndedMessage = "使用结束"
     private let deviceFaultMessage = "设备故障"

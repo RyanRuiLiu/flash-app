@@ -73,6 +73,15 @@ final class ShowerModelsTests: XCTestCase {
         XCTAssertEqual(decoded.name, "")
     }
 
+    func testJsonSupportInt_rejectsOverflowAndFraction() {
+        XCTAssertEqual(ShowerJsonSupport.int(NSNumber(value: 42)), 42)
+        XCTAssertEqual(ShowerJsonSupport.int("42"), 42)
+        XCTAssertNil(ShowerJsonSupport.int(NSNumber(value: 1.5)))
+        XCTAssertNil(ShowerJsonSupport.int(NSNumber(value: Double(Int.max))))
+        XCTAssertNil(ShowerJsonSupport.int(NSNumber(value: -1.0e20)))
+        XCTAssertNil(ShowerJsonSupport.int(NSNumber(value: true)))
+    }
+
     // MARK: - 凭据规则
 
     func testIsValidPassword_onlySixAsciiDigits() {

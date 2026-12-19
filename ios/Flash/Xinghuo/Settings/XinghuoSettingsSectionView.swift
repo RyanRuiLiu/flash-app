@@ -102,12 +102,13 @@ struct XinghuoSettingsSectionView: View {
                     set: { viewModel.onAccountChange($0) }
                 )
             )
-            XinghuoSecureField(
+            FlashOutlinedField(
                 label: "密码",
                 text: Binding(
                     get: { viewModel.uiState.passwordInput },
                     set: { viewModel.onPasswordChange($0) }
-                )
+                ),
+                isSecure: true
             )
             FlashFilledButton(
                 label: viewModel.uiState.isLoggingIn ? "登录中…" : "登录",
@@ -120,34 +121,5 @@ struct XinghuoSettingsSectionView: View {
             .padding(.top, FlashTokens.spacingXSmall)
         }
         .padding(.horizontal, FlashTokens.spacingLarge)
-    }
-}
-
-/// 与 `FlashOutlinedField` 同外观的密码输入框。
-private struct XinghuoSecureField: View {
-    let label: String
-    @Binding var text: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label)
-                .font(FlashTypography.labelMedium)
-                .foregroundStyle(FlashColors.onSurfaceVariant)
-            SecureField("", text: $text)
-                .font(FlashTypography.bodyLarge)
-                .foregroundStyle(FlashColors.onSurface)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .padding(.horizontal, FlashTokens.spacingMedium)
-                .frame(minHeight: 48)
-                .background(
-                    FlashColors.surfaceContainerLowest,
-                    in: RoundedRectangle(cornerRadius: FlashTokens.smallCornerRadius, style: .continuous)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: FlashTokens.smallCornerRadius, style: .continuous)
-                        .strokeBorder(FlashColors.outlineVariant, lineWidth: 1)
-                )
-        }
     }
 }

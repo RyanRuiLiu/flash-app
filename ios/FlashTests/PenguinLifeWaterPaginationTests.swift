@@ -116,6 +116,42 @@ final class PenguinLifeWaterPaginationTests: XCTestCase {
         XCTAssertNil(repository.ordersSnapshot)
     }
 
+    func testRefreshListBusinessFailureFailsAndKeepsExistingSnapshot() async throws {
+        StubURLProtocol.enqueue(page([orderJson(id: "o1", hoursAgo: 1)]))
+        enqueueDetails(1)
+        let repository = makeRepository()
+        let first = try await repository.refreshWaterOrders()
+        StubURLProtocol.reset()
+        StubURLProtocol.enqueue("""
+        {"code":2,"msg":"请登录"}
+        """)
+
+        do {
+            _ = try await repository.refreshWaterOrders()
+            XCTFail("expected business failure")
+        } catch {
+            // 列表业务失败：整次刷新失败，不得以空页覆盖既有快照。
+        }
+        XCTAssertEqual(repository.ordersSnapshot, first)
+        XCTAssertEqual(StubURLProtocol.requestCount, 1)
+    }
+
+    func testJSONValuePreservesLargeIntegerPrecision() throws {
+        let json = Data(#"{"id":9223372036854775807,"amount":0.50}"#.utf8)
+        let value = try PenguinLifeJson.decode(JSONValue.self, from: json)
+        guard case .object(let object) = value else {
+            XCTFail("expected object")
+            return
+        }
+        XCTAssertEqual(object["id"]?.primitiveContent, "9223372036854775807")
+        XCTAssertEqual(
+            Decimal(string: object["amount"]?.primitiveContent ?? ""),
+            Decimal(string: "0.5")
+        )
+        let items = parseWasherOrderListItems(.object(["list": .array([value])]))
+        XCTAssertEqual(items.first?.field("id"), "9223372036854775807")
+    }
+
     func testRefreshDetailRetriesOnceThenSucceeds() async throws {
         StubURLProtocol.enqueue(page([orderJson(id: "o1", hoursAgo: 1)]))
         StubURLProtocol.enqueue("""

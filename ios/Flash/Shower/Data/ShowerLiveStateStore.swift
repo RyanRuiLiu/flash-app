@@ -10,7 +10,8 @@ final class ShowerLiveStateStore {
     let hasCompletedLiveRefresh = CurrentValueSubject<Bool, Never>(false)
     let liveRefreshFailed = CurrentValueSubject<Bool, Never>(false)
 
-    private let lock = NSLock()
+    // 递归锁：订阅回调内再次发布状态时避免同线程重入死锁。
+    private let lock = NSRecursiveLock()
 
     func publishLiveState(
         isSocketConnected: Bool,

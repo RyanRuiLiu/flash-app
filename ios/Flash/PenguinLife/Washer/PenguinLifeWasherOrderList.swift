@@ -71,8 +71,7 @@ private extension Dictionary where Key == String, Value == JSONValue {
             case .string(let text):
                 fields[key] = text
             case .number(let number):
-                fields[key] = number == number.rounded() && abs(number) < 1e15
-                    ? String(Int64(number)) : String(number)
+                fields[key] = NSDecimalNumber(decimal: number).stringValue
             case .bool(let flag):
                 fields[key] = flag ? "true" : "false"
             case .null, .object, .array:
@@ -89,8 +88,7 @@ private extension Dictionary where Key == String, Value == JSONValue {
                     case .string(let text):
                         itemFields[key] = text
                     case .number(let number):
-                        itemFields[key] = number == number.rounded() && abs(number) < 1e15
-                            ? String(Int64(number)) : String(number)
+                        itemFields[key] = NSDecimalNumber(decimal: number).stringValue
                     case .bool(let flag):
                         itemFields[key] = flag ? "true" : "false"
                     case .null, .object, .array:

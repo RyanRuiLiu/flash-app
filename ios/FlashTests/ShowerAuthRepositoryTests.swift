@@ -358,6 +358,56 @@ final class ShowerAuthRepositoryTests: XCTestCase {
         XCTAssertFalse(sut.local.session.value.isLoggedIn)
     }
 
+    func testRefreshSession_transportFailureKeepsSessionWithoutExpiredMessage() async throws {
+        StubURLProtocol.reset()
+        defer { StubURLProtocol.reset() }
+        let sut = makeSUT()
+        try sut.local.saveSession(
+            ShowerAuthSession(
+                accessToken: "old-access",
+                refreshToken: "old-refresh",
+                subject: "sub-1",
+                username: "ryan",
+                name: "Ryan"
+            )
+        )
+        StubURLProtocol.enqueue("", statusCode: 500)
+
+        let refreshed = await sut.repository.refreshSession(failedAccessToken: "old-access")
+
+        XCTAssertNil(refreshed)
+        XCTAssertTrue(sut.inbox.messages.isEmpty)
+        XCTAssertTrue(sut.repository.session.value.isLoggedIn)
+        XCTAssertEqual(sut.repository.session.value.accessToken, "old-access")
+        XCTAssertTrue(sut.local.session.value.isLoggedIn)
+    }
+
+    func testRefreshSession_nonInvalidGrantOAuthErrorKeepsSession() async throws {
+        StubURLProtocol.reset()
+        defer { StubURLProtocol.reset() }
+        let sut = makeSUT()
+        try sut.local.saveSession(
+            ShowerAuthSession(
+                accessToken: "old-access",
+                refreshToken: "old-refresh",
+                subject: "sub-1",
+                username: "ryan",
+                name: "Ryan"
+            )
+        )
+        StubURLProtocol.enqueue(
+            #"{"error":"invalid_client","error_description":"client rejected"}"#,
+            statusCode: 400
+        )
+
+        let refreshed = await sut.repository.refreshSession(failedAccessToken: "old-access")
+
+        XCTAssertNil(refreshed)
+        XCTAssertTrue(sut.inbox.messages.isEmpty)
+        XCTAssertTrue(sut.repository.session.value.isLoggedIn)
+        XCTAssertEqual(sut.repository.session.value.accessToken, "old-access")
+    }
+
     func testRefreshSession_loggedOut_returnsNilWithoutNetwork() async {
         StubURLProtocol.reset()
         defer { StubURLProtocol.reset() }

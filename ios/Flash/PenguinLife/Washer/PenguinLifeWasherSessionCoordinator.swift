@@ -6,6 +6,7 @@ private struct PaymentAbort: Error {}
 /// 测价/渠道失败：`userMessage` 为可直接展示的用户文案；价格任务静默处理，确认路径透出。
 private struct PricingFailure: Error {
     let userMessage: String
+    var isAuthFailure: Bool = false
 }
 
 /// 洗衣机选程序 → 支付 → 启动 → 运行详情的唯一状态机。
@@ -49,6 +50,8 @@ final class PenguinLifeWasherSessionCoordinator: ObservableObject {
 
     /// 进入选程序页：设备信息、SKU 与附加商品三路并发加载；token 由测价任务补缺失领取。
     func start(goodsId: String, imei: String, deviceName: String) {
+        // 支付链进行中重进页面不重置状态机，避免在途支付结果被加载态覆盖。
+        guard paymentTask == nil else { return }
         loadTask?.cancel()
         cancelPriceTask()
         state = .loadingDevice(goodsId: goodsId, deviceName: deviceName)
@@ -71,9 +74,11 @@ final class PenguinLifeWasherSessionCoordinator: ObservableObject {
     }
 
     private func runLoad(goodsId: String, imei: String, deviceName: String) async {
+        guard !Task.isCancelled else { return }
         OperationTrace.subEvent(logger, "washer-load", nil, "washer load start goodsId=\(goodsId)")
         do {
             let parts = try await loadDeviceParts(goodsId: goodsId)
+            guard !Task.isCancelled else { return }
             // 预选上次选中的洗衣类型（全局）；无记录时取第一个可扫码机型。
             let lastSkuName = lastSkuStore.lastSkuName
             let defaultSku =
@@ -167,7 +172,8 @@ final class PenguinLifeWasherSessionCoordinator: ObservableObject {
         guard paymentTask == nil,
               case .selectingSku(let current, _, _, _, _, _, _, _) = state,
               let item = current.attachItems.first(where: { $0.skuId == attachSkuId }),
-              current.selectedSku?.attach != 0
+              let attach = current.selectedSku?.attach,
+              attach != 0
         else { return }
         let wasSelected = current.selectedAttachSkuIds.contains(attachSkuId)
         let categorySkuIds = Set(
@@ -373,13 +379,12 @@ final class PenguinLifeWasherSessionCoordinator: ObservableObject {
         }
         priceTask = nil
         priceGeneration += 1
-        let latest = currentSelectingSession ?? session
-        publishPrice(latest, priced: nil, loading: true)
+        publishPrice(session, priced: nil, loading: true)
         let priced: PenguinLifeWasherSession
         do {
-            priced = try await ensurePriced(latest)
+            priced = try await ensurePriced(session)
         } catch let failure as PricingFailure {
-            try abort(latest, failure.userMessage, error: failure)
+            try abort(session, failure.userMessage, error: failure)
         }
         let withOrder = try await createOrder(priced)
         try await prepayAndPay(withOrder)
@@ -829,7 +834,8 @@ final class PenguinLifeWasherSessionCoordinator: ObservableObject {
             updated.payMethod = try await resolvePayMethod(session)
             return updated
         } catch let failure as PricingFailure {
-            guard session.payToken != nil else { throw failure }
+            // 仅截取会话登录态被拒时作废 token 重领；价格缺失、无渠道等业务失败直接透出。
+            guard session.payToken != nil, failure.isAuthFailure else { throw failure }
             // 价格与 token 无关（preview 保留），仅作废 token 重领后重查渠道。
             var cleared = session
             cleared.payToken = nil
@@ -870,7 +876,8 @@ final class PenguinLifeWasherSessionCoordinator: ObservableObject {
         } catch {
             if Task.isCancelled { throw CancellationError() }
             throw PricingFailure(
-                userMessage: pricingStepMessage(error, PenguinLifeWasherSessionCopy.payFailed)
+                userMessage: pricingStepMessage(error, PenguinLifeWasherSessionCopy.payFailed),
+                isAuthFailure: isNotLoggedIn(error)
             )
         }
     }
@@ -890,7 +897,7 @@ final class PenguinLifeWasherSessionCoordinator: ObservableObject {
         if needsLocation {
             try abort(session, PenguinLifeWasherSessionCopy.locationRequired)
         }
-        let location = await resolveLocation(session)
+        let location = try await resolveLocation(session)
         state = .creatingOrder(session: session)
         // 截取模式：promotions 为显式选中项 + 排除条目（实付与测算净价一致）；
         // 原生模式：仅排除条目，优惠由服务端自动选优。
@@ -1262,14 +1269,7 @@ final class PenguinLifeWasherSessionCoordinator: ObservableObject {
         }
     }
 
-    private var currentSelectingSession: PenguinLifeWasherSession? {
-        if case .selectingSku(let session, _, _, _, _, _, _, _) = state {
-            return session
-        }
-        return nil
-    }
-
-    private func resolveLocation(_ session: PenguinLifeWasherSession) async -> (String, String) {
+    private func resolveLocation(_ session: PenguinLifeWasherSession) async throws -> (String, String) {
         guard let orgIdText = session.device.orgId, let orgId = Int64(orgIdText) else {
             return Self.zeroLocation
         }
@@ -1279,6 +1279,8 @@ final class PenguinLifeWasherSessionCoordinator: ObservableObject {
                 return Self.zeroLocation
             }
             return (String(lat), String(lng))
+        } catch let error as CancellationError {
+            throw error
         } catch {
             OperationTrace.failure(logger, error, "门店轮廓获取失败，回退零坐标")
             return Self.zeroLocation

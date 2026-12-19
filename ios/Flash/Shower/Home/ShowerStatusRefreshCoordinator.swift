@@ -66,8 +66,13 @@ final class ShowerStatusRefreshCoordinator: @unchecked Sendable {
         await Task.yield()
         try? await Task.sleep(nanoseconds: 1_000_000)
         defer { repository.setLiveRefreshInFlight(false) }
-        let waiter = await bootstrapMutex.withLock {
-            beginWaiter()
+        let waiter: ShowerBootstrapWaiter
+        do {
+            waiter = try await bootstrapMutex.withLock {
+                beginWaiter()
+            }
+        } catch {
+            return .failure(error)
         }
         let result = await repository.awaitLiveBootstrap(waiter)
         if case .failure(let error) = result {

@@ -1,5 +1,15 @@
 import Foundation
 
+/// 令牌端点返回的 OAuth 错误响应（RFC 6749 §5.2）；`code` 为协议定义的 error 字段。
+struct ShowerOAuthFailure: Error, LocalizedError, Equatable {
+    let code: String
+    let message: String
+
+    var errorDescription: String? {
+        message
+    }
+}
+
 /// 令牌端点返回的访问/刷新令牌对。
 struct ShowerAuthToken: Equatable {
     let accessToken: String
@@ -63,7 +73,8 @@ final class ShowerAuthRemoteDataSource {
                 ShowerAuthConfig.paramRefreshToken: refreshToken,
                 ShowerAuthConfig.paramClientId: ShowerAuthConfig.clientId,
                 ShowerAuthConfig.paramResource: ShowerAuthConfig.resource,
-            ]
+            ],
+            classifyOAuthError: true
         )
         return try parseToken(raw)
     }
@@ -116,7 +127,11 @@ final class ShowerAuthRemoteDataSource {
         }
     }
 
-    private func sendTokenRequest(path: String, fields: [String: String]) async throws -> String {
+    private func sendTokenRequest(
+        path: String,
+        fields: [String: String],
+        classifyOAuthError: Bool = false
+    ) async throws -> String {
         let url = try resolve(authBaseURL, path: path, failureMessage: "无法解析令牌端点地址: \(path)")
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
@@ -126,6 +141,9 @@ final class ShowerAuthRemoteDataSource {
         let (data, response) = try await httpClient.send(request)
         let raw = String(decoding: data, as: UTF8.self)
         if !(200...299).contains(response.statusCode) {
+            if classifyOAuthError, let failure = oauthFailure(raw) {
+                throw failure
+            }
             throw ShowerBusinessError(oauthError(raw) ?? ShowerApiConfig.networkFailureMessage)
         }
         return raw
@@ -143,6 +161,18 @@ final class ShowerAuthRemoteDataSource {
             throw ShowerBusinessError("令牌响应 token_type 非 Bearer: \(dto.tokenType)")
         }
         return ShowerAuthToken(accessToken: dto.accessToken, refreshToken: dto.refreshToken)
+    }
+
+    private func oauthFailure(_ raw: String) -> ShowerOAuthFailure? {
+        guard let data = raw.data(using: .utf8),
+              let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let code = ShowerJsonSupport.string(object[ShowerAuthConfig.paramError]),
+              code.trimmedNonBlank != nil else {
+            return nil
+        }
+        let description = ShowerJsonSupport.string(object[ShowerAuthConfig.paramErrorDescription])
+        let message = description?.trimmedNonBlank != nil ? description! : code
+        return ShowerOAuthFailure(code: code, message: message)
     }
 
     private func oauthError(_ raw: String) -> String? {

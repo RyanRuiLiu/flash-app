@@ -285,6 +285,7 @@ final class PenguinLifeWasherCardViewModel: ObservableObject {
         let entry: PenguinLifeWasherRunningOrderEntry
         let order: PenguinLifeWasherRunningOrder?
         let error: Error?
+        var keepRegistration: Bool = false
     }
 
     /// 登记订单：逐笔按订单号查询运行态与故障；终态或会话失效即移除登记。
@@ -302,6 +303,15 @@ final class PenguinLifeWasherCardViewModel: ObservableObject {
                             orderId: entry.orderId,
                             payToken: entry.payToken
                         )
+                        // 订单状态未知（响应缺字段）不算终结，保留登记待下次刷新。
+                        if detail.orderStatus == nil {
+                            return RegisteredFetchOutcome(
+                                entry: entry,
+                                order: nil,
+                                error: nil,
+                                keepRegistration: true
+                            )
+                        }
                         guard let order = detail.toWasherRunningOrder(goodsId: entry.goodsId) else {
                             return RegisteredFetchOutcome(entry: entry, order: nil, error: nil)
                         }
@@ -336,6 +346,14 @@ final class PenguinLifeWasherCardViewModel: ObservableObject {
                     OperationTrace.failure(logger, error, "登记订单判定失效，移除登记")
                     runningOrderStore.remove(orderId: entry.orderId)
                 }
+            } else if outcome.keepRegistration {
+                OperationTrace.event(
+                    logger: logger,
+                    action: "washer-register-unknown-status",
+                    category: "process",
+                    outcome: nil,
+                    message: "登记订单状态未知，保留登记待重试 orderId=\(entry.orderId)"
+                )
             } else {
                 runningOrderStore.remove(orderId: entry.orderId)
             }

@@ -27,13 +27,7 @@ enum ShowerJsonSupport {
             if CFGetTypeID(number) == CFBooleanGetTypeID() {
                 return nil
             }
-            let double = number.doubleValue
-            guard double.rounded() == double,
-                  double >= Double(Int.min),
-                  double <= Double(Int.max) else {
-                return nil
-            }
-            return Int(double)
+            return Int(exactly: number.doubleValue)
         }
         if let string = value as? String {
             return Int(string)

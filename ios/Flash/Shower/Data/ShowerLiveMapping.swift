@@ -27,10 +27,13 @@ enum ShowerLiveMapping {
         return clientNowSeconds - Double(serverSeconds)
     }
 
-    /// 解析 `door.update` 载荷中的门列表。
-    static func parseDoorUpdate(_ message: [String: Any]) -> [ShowerDoor] {
-        let payload = ShowerJsonSupport.object(message["payload"])
-        return parseDoors(ShowerJsonSupport.array(payload?["doors"]))
+    /// 解析 `door.update` 载荷中的门列表；载荷或 `doors` 字段缺失返回 nil（不覆盖本地快照），显式空数组返回空列表。
+    static func parseDoorUpdate(_ message: [String: Any]) -> [ShowerDoor]? {
+        guard let payload = ShowerJsonSupport.object(message["payload"]),
+              let doorsArray = ShowerJsonSupport.array(payload["doors"]) else {
+            return nil
+        }
+        return parseDoors(doorsArray)
     }
 
     /// 解析 `device.update` 的在线标志；字段缺失时为 nil。

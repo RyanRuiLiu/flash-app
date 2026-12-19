@@ -65,6 +65,58 @@ final class XinghuoWasherPayTokenProviderTests: XCTestCase {
         XCTAssertEqual(StubURLProtocol.requests[2].url?.path, "/api/machine/select")
     }
 
+    func testAcquireSessionExpiredRealRepositoryRelogsAndRetriesWithNewToken() async throws {
+        let suite = "XinghuoPayTokenProviderRealRepo-\(UUID().uuidString)"
+        defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        let preferences = makeTestPreferences(suite)
+        let local = XinghuoLocalDataSource(
+            preferences: preferences,
+            sessionHolder: holder,
+            secretCipher: XinghuoPassThroughCipher()
+        )
+        local.hydrate()
+        try local.saveLogin(
+            session: XinghuoSession(token: "old-token", account: "a1"),
+            password: "pw"
+        )
+        let repository = XinghuoRepositoryImpl(
+            local: local,
+            remote: makeXinghuoStubRemote(holder: holder),
+            sessionHolder: holder
+        )
+        let realProvider = XinghuoWasherPayTokenProvider(
+            repository: repository,
+            remote: makeXinghuoStubRemote(holder: holder)
+        )
+        StubURLProtocol.reset()
+        StubURLProtocol.enqueue(machineListNqtJson)
+        StubURLProtocol.enqueue("""
+        {"code":401,"msg":"登录已失效"}
+        """)
+        StubURLProtocol.enqueue("""
+        {"code":0,"msg":"成功","data":{"token":"new-token"}}
+        """)
+        StubURLProtocol.enqueue(selectJson)
+
+        let prepared = await realProvider.prepareTokenSource(
+            goodsId: Self.goodsId5,
+            imei: Self.imei5,
+            orgId: Self.orgId,
+            deviceName: Self.deviceName
+        )
+        let source = try prepared.get()
+        let result = await source.acquireToken()
+
+        XCTAssertEqual(try result.get(), "session-token")
+        XCTAssertEqual(holder.session.token, "new-token")
+        XCTAssertEqual(StubURLProtocol.requestCount, 4)
+        XCTAssertEqual(StubURLProtocol.requests[2].url?.path, "/api/login")
+        XCTAssertEqual(
+            StubURLProtocol.requests[3].value(forHTTPHeaderField: "Authorization"),
+            "Bearer new-token"
+        )
+    }
+
     func testAcquireUnboundTargetAutoBindsWithImeiAndSelects() async throws {
         StubURLProtocol.enqueue(machineListWithoutTargetJson)
         StubURLProtocol.enqueue(bindJson)
@@ -279,6 +331,11 @@ private final class FakeXinghuoRepository: XinghuoRepository {
     func logout() throws {}
 
     func ensureSessionToken() async throws -> String {
+        try await login(account: "account", password: "password")
+        return "fresh-token"
+    }
+
+    func refreshSessionToken() async throws -> String {
         try await login(account: "account", password: "password")
         return "fresh-token"
     }

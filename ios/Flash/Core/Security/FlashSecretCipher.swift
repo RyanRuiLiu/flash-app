@@ -14,6 +14,16 @@ enum FlashCipherError: Error, LocalizedError {
             return "密钥链操作失败：\(status)"
         }
     }
+
+    var isKeychainFailure: Bool {
+        if case .keychain = self { return true }
+        return false
+    }
+
+    var keychainStatus: OSStatus? {
+        if case .keychain(let status) = self { return status }
+        return nil
+    }
 }
 
 /// 敏感字段加解密契约。
@@ -26,6 +36,9 @@ protocol FlashSecretCipher {
 ///
 /// 密文格式：`kc1:` + Base64(combined)；combined 为 12 字节 nonce、密文与 16 字节认证标签。
 final class FlashKeychainSecretCipher: FlashSecretCipher {
+    private static let keyCacheLock = NSLock()
+    private static var keyCache: [String: SymmetricKey] = [:]
+
     private let keyAlias: String
     private let service: String
 
@@ -48,24 +61,45 @@ final class FlashKeychainSecretCipher: FlashSecretCipher {
             throw FlashCipherError.invalidCiphertext
         }
         let encoded = String(ciphertext.dropFirst(Self.ciphertextPrefix.count))
-        guard
-            let combined = Data(base64Encoded: encoded),
-            let box = try? AES.GCM.SealedBox(combined: combined),
-            let plaintext = try? AES.GCM.open(box, using: try keychainKey()),
-            let text = String(data: plaintext, encoding: .utf8)
-        else {
+        guard let combined = Data(base64Encoded: encoded) else {
+            throw FlashCipherError.invalidCiphertext
+        }
+        let box: AES.GCM.SealedBox
+        do {
+            box = try AES.GCM.SealedBox(combined: combined)
+        } catch {
+            throw FlashCipherError.invalidCiphertext
+        }
+        let key = try keychainKey()
+        let plaintext: Data
+        do {
+            plaintext = try AES.GCM.open(box, using: key)
+        } catch {
+            throw FlashCipherError.invalidCiphertext
+        }
+        guard let text = String(data: plaintext, encoding: .utf8) else {
             throw FlashCipherError.invalidCiphertext
         }
         return text
     }
 
+    /// 同一 service/keyAlias 的密钥读取或首次生成在进程内串行化，避免并发首生成互相覆盖。
     private func keychainKey() throws -> SymmetricKey {
+        let cacheKey = "\(service)|\(keyAlias)"
+        Self.keyCacheLock.lock()
+        defer { Self.keyCacheLock.unlock() }
+        if let cached = Self.keyCache[cacheKey] {
+            return cached
+        }
         if let existing = try loadKeyData() {
-            return SymmetricKey(data: existing)
+            let key = SymmetricKey(data: existing)
+            Self.keyCache[cacheKey] = key
+            return key
         }
         let generated = SymmetricKey(size: .bits256)
         let data = generated.withUnsafeBytes { Data($0) }
         try storeKeyData(data)
+        Self.keyCache[cacheKey] = generated
         return generated
     }
 

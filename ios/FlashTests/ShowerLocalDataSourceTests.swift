@@ -64,6 +64,52 @@ final class ShowerLocalDataSourceTests: XCTestCase {
         XCTAssertTrue(holder.isHydrated())
     }
 
+    func testKeychainUnavailable_keepsStoredSessionAndCredentials() throws {
+        let preferences = makePreferences()
+        let authHolder = ShowerAuthSessionHolder()
+        let authSource = ShowerAuthLocalDataSource(
+            preferences: preferences,
+            sessionHolder: authHolder,
+            secretCipher: ShowerTestPassThroughCipher()
+        )
+        let session = ShowerAuthSession(accessToken: "access-1", refreshToken: "refresh-1")
+        try authSource.saveSession(session)
+        let credentialsHolder = ShowerCredentialsHolder()
+        let credentialsSource = ShowerLocalDataSource(
+            preferences: preferences,
+            credentialsHolder: credentialsHolder,
+            secretCipher: ShowerTestPassThroughCipher()
+        )
+        try credentialsSource.saveCredentials(
+            ShowerCredentials(pairs: [ShowerCredentialPair(studentId: "1001", password: "123456")])
+        )
+        let savedSessionRaw = preferences.string(forKey: ShowerPreferenceKeys.authSession)
+        let savedPairsRaw = preferences.string(forKey: ShowerPreferenceKeys.pairs)
+        let cipher = KeychainUnavailableCipher()
+        let hydratedAuthHolder = ShowerAuthSessionHolder()
+        let hydratedAuthSource = ShowerAuthLocalDataSource(
+            preferences: preferences,
+            sessionHolder: hydratedAuthHolder,
+            secretCipher: cipher
+        )
+        let hydratedCredentialsHolder = ShowerCredentialsHolder()
+        let hydratedCredentialsSource = ShowerLocalDataSource(
+            preferences: preferences,
+            credentialsHolder: hydratedCredentialsHolder,
+            secretCipher: cipher
+        )
+
+        hydratedAuthSource.hydrate()
+        hydratedCredentialsSource.hydrate()
+
+        XCTAssertFalse(hydratedAuthHolder.session.isLoggedIn)
+        XCTAssertTrue(hydratedCredentialsHolder.credentials.pairs.isEmpty)
+        XCTAssertTrue(hydratedAuthHolder.isHydrated())
+        XCTAssertTrue(hydratedCredentialsHolder.isHydrated())
+        XCTAssertEqual(preferences.string(forKey: ShowerPreferenceKeys.authSession), savedSessionRaw)
+        XCTAssertEqual(preferences.string(forKey: ShowerPreferenceKeys.pairs), savedPairsRaw)
+    }
+
     func testStoredLoggedOutJson_isTreatedAsCorruptAndCleared() {
         let preferences = makePreferences()
         preferences.set(#"pt:{"access_token":"","refresh_token":""}"#, forKey: ShowerPreferenceKeys.authSession)

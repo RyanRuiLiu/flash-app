@@ -93,10 +93,19 @@ final class PenguinLifeScanCameraController: NSObject, ObservableObject, AVCaptu
             self?.hasFlashUnit = device.hasTorch
         }
         session.sessionPreset = .high
-        if device.isFocusPointOfInterestSupported {
-            try? device.lockForConfiguration()
+        guard device.isFocusModeSupported(.continuousAutoFocus) else { return }
+        do {
+            try device.lockForConfiguration()
+            defer { device.unlockForConfiguration() }
             device.focusMode = .continuousAutoFocus
-            device.unlockForConfiguration()
+        } catch {
+            OperationTrace.event(
+                logger: logger,
+                action: "scan-camera",
+                category: "process",
+                outcome: "failure",
+                message: "camera focus configuration failed: \(OperationTrace.describe(error))"
+            )
         }
     }
 
@@ -115,7 +124,13 @@ final class PenguinLifeScanCameraController: NSObject, ObservableObject, AVCaptu
                 self?.torchOn = enabled
             }
         } catch {
-            _ = error
+            OperationTrace.event(
+                logger: logger,
+                action: "scan-camera",
+                category: "process",
+                outcome: "failure",
+                message: "camera torch configuration failed: \(OperationTrace.describe(error))"
+            )
         }
     }
 

@@ -18,6 +18,21 @@ final class XinghuoPassThroughCipher: FlashSecretCipher {
     }
 }
 
+/// 密钥链不可用替身：解密统一抛出 keychain 错误，用于验证水合不清空本地存储。
+final class KeychainUnavailableCipher: FlashSecretCipher {
+    enum Unsupported: Error {
+        case encrypt
+    }
+
+    func encrypt(_ plaintext: String) throws -> String {
+        throw Unsupported.encrypt
+    }
+
+    func decrypt(_ ciphertext: String) throws -> String {
+        throw FlashCipherError.keychain(-34018)
+    }
+}
+
 /// 构造指向 URLProtocol 桩的星火远端数据源。
 func makeXinghuoStubRemote(holder: XinghuoSessionHolder) -> XinghuoRemoteDataSource {
     let client = XinghuoApiClient(

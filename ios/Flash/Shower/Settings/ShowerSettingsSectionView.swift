@@ -139,7 +139,8 @@ struct ShowerSettingsSectionView: View {
                 FlashOutlinedField(
                     label: "密码",
                     text: passwordBinding(index: index),
-                    keyboardType: .numberPad
+                    keyboardType: .numberPad,
+                    isSecure: true
                 )
                 .frame(width: passwordWidth)
                 Button {

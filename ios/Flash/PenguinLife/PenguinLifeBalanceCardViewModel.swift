@@ -18,6 +18,7 @@ final class PenguinLifeBalanceCardViewModel: ObservableObject {
     private let sessionHolder: PenguinLifeSessionHolder
     private let refreshExecutor: RefreshExecutor
     private var sessionObserverId: UUID?
+    private var sessionGeneration = 0
 
     @Published private(set) var uiState: PenguinLifeBalanceCardUiState
 
@@ -39,6 +40,7 @@ final class PenguinLifeBalanceCardViewModel: ObservableObject {
 
     private func handleSessionChange(_ session: PenguinLifeSession) {
         let wasLoggedIn = uiState.isLoggedIn
+        sessionGeneration += 1
         uiState.isLoggedIn = session.isLoggedIn
         // 未登录 → 登录跃迁时刷新一次；退出登录时清展示。
         if !wasLoggedIn && session.isLoggedIn {
@@ -59,7 +61,8 @@ final class PenguinLifeBalanceCardViewModel: ObservableObject {
     /// 等待本次刷新执行器结束（下拉刷新等待其完成）。
     func refreshAwait(reason: String = "entry") async {
         guard uiState.isLoggedIn else { return }
-        _ = await refreshExecutor.run(reason: reason) { [weak self] _ in
+        let scope = sessionGeneration
+        _ = await refreshExecutor.run(scope: scope, reason: reason) { [weak self] _ in
             guard let self else { return .success(()) }
             return await self.refreshOnce()
         }
@@ -71,23 +74,44 @@ final class PenguinLifeBalanceCardViewModel: ObservableObject {
         }
     }
 
+    private func isCurrentSession(generation: Int, token: String) -> Bool {
+        generation == sessionGeneration
+            && sessionHolder.session.isLoggedIn
+            && sessionHolder.session.token == token
+    }
+
     private func refreshOnce() async -> Result<Void, Error> {
+        let generation = sessionGeneration
+        let token = sessionHolder.session.token
+        guard isCurrentSession(generation: generation, token: token) else {
+            return .failure(CancellationError())
+        }
         do {
             try await OperationTrace.run(logger: logger, action: "balance-refresh") {
                 uiState.isLoading = true
                 uiState.refreshFailed = false
-                defer {
-                    uiState.isLoading = false
-                    uiState.hasCompletedRefresh = true
-                }
                 do {
                     let balance = try await balanceRepository.fetchBalance()
+                    guard isCurrentSession(generation: generation, token: token) else {
+                        throw CancellationError()
+                    }
+                    uiState.isLoading = false
+                    uiState.hasCompletedRefresh = true
                     uiState.balance = balance
                     OperationTrace.success(logger, "balance refreshed")
                 } catch let error as CancellationError {
+                    if isCurrentSession(generation: generation, token: token) {
+                        uiState.isLoading = false
+                        uiState.hasCompletedRefresh = true
+                    }
                     throw error
                 } catch {
+                    guard isCurrentSession(generation: generation, token: token) else {
+                        throw CancellationError()
+                    }
                     // 失败清旧余额：卡片以「—」呈现，不保留过期数据。
+                    uiState.isLoading = false
+                    uiState.hasCompletedRefresh = true
                     uiState.balance = nil
                     uiState.refreshFailed = true
                     OperationTrace.failure(logger, error, "balance refresh failed")

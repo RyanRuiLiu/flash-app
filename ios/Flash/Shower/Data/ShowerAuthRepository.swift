@@ -32,6 +32,7 @@ final class ShowerAuthRepositoryImpl: ShowerAuthRepository, ShowerTokenRefresher
     private struct PendingAuthorization {
         let state: String
         let codeVerifier: String
+        let authorizationGeneration: Int64
     }
 
     private let logger = FlashLogger(name: "ShowerAuthRepositoryImpl")
@@ -43,6 +44,7 @@ final class ShowerAuthRepositoryImpl: ShowerAuthRepository, ShowerTokenRefresher
 
     private let lock = NSLock()
     private var pendingAuthorization: PendingAuthorization?
+    private var authorizationGeneration: Int64 = 0
     private var sessionGeneration: Int64 = 0
     private let refreshMutex = ShowerAsyncMutex()
     private let commitMutex = ShowerAsyncMutex()
@@ -58,7 +60,13 @@ final class ShowerAuthRepositoryImpl: ShowerAuthRepository, ShowerTokenRefresher
             let codeVerifier = ShowerPkce.newCodeVerifier()
             let state = ShowerPkce.newState()
             lock.lock()
-            pendingAuthorization = PendingAuthorization(state: state, codeVerifier: codeVerifier)
+            authorizationGeneration += 1
+            let generation = authorizationGeneration
+            pendingAuthorization = PendingAuthorization(
+                state: state,
+                codeVerifier: codeVerifier,
+                authorizationGeneration: generation
+            )
             lock.unlock()
             return .success(try buildAuthorizationURL(state: state, codeVerifier: codeVerifier))
         } catch {
@@ -82,9 +90,7 @@ final class ShowerAuthRepositoryImpl: ShowerAuthRepository, ShowerTokenRefresher
             items.first { $0.name == name }?.value
         }
         if query(ShowerAuthConfig.paramIssuer) != ShowerAuthConfig.issuerID {
-            lock.lock()
-            pendingAuthorization = nil
-            lock.unlock()
+            invalidatePendingAuthorization()
             OperationTrace.event(
                 logger: logger,
                 action: "shower-auth-callback",
@@ -96,9 +102,7 @@ final class ShowerAuthRepositoryImpl: ShowerAuthRepository, ShowerTokenRefresher
             return
         }
         if let error = query(ShowerAuthConfig.paramError), error.trimmedNonBlank != nil {
-            lock.lock()
-            pendingAuthorization = nil
-            lock.unlock()
+            invalidatePendingAuthorization()
             OperationTrace.event(
                 logger: logger,
                 action: "shower-auth-callback",
@@ -116,6 +120,9 @@ final class ShowerAuthRepositoryImpl: ShowerAuthRepository, ShowerTokenRefresher
         pendingAuthorization = nil
         lock.unlock()
         guard let pending, state == pending.state, code.trimmedNonBlank != nil else {
+            lock.lock()
+            authorizationGeneration += 1
+            lock.unlock()
             OperationTrace.event(
                 logger: logger,
                 action: "shower-auth-callback",
@@ -132,9 +139,7 @@ final class ShowerAuthRepositoryImpl: ShowerAuthRepository, ShowerTokenRefresher
     }
 
     func logout() async throws {
-        lock.lock()
-        pendingAuthorization = nil
-        lock.unlock()
+        invalidatePendingAuthorization()
         let current = session.value
         incrementGeneration()
         try await commitMutex.withLock {
@@ -167,15 +172,19 @@ final class ShowerAuthRepositoryImpl: ShowerAuthRepository, ShowerTokenRefresher
     }
 
     func refreshSession(failedAccessToken: String) async -> ShowerAuthSession? {
-        await refreshMutex.withLock { () async -> ShowerAuthSession? in
-            let current = session.value
-            if !current.isLoggedIn {
-                return nil
+        do {
+            return try await refreshMutex.withLock { () async -> ShowerAuthSession? in
+                let current = session.value
+                if !current.isLoggedIn {
+                    return nil
+                }
+                if current.accessToken != failedAccessToken {
+                    return current
+                }
+                return await self.refreshAndCommit(current: current)
             }
-            if current.accessToken != failedAccessToken {
-                return current
-            }
-            return await self.refreshAndCommit(current: current)
+        } catch {
+            return nil
         }
     }
 
@@ -184,6 +193,18 @@ final class ShowerAuthRepositoryImpl: ShowerAuthRepository, ShowerTokenRefresher
         let token: ShowerAuthToken
         do {
             token = try await remoteDataSource.refreshToken(current.refreshToken)
+        } catch let error as ShowerOAuthFailure where error.code == "invalid_grant" {
+            OperationTrace.event(
+                logger: logger,
+                action: "shower-auth-refresh",
+                category: "network",
+                outcome: "failure",
+                message: "shower refresh token rejected: invalid_grant"
+            )
+            if await clearSessionIfGeneration(generation) {
+                emitMessage(Self.sessionExpiredMessage)
+            }
+            return nil
         } catch {
             OperationTrace.event(
                 logger: logger,
@@ -192,9 +213,6 @@ final class ShowerAuthRepositoryImpl: ShowerAuthRepository, ShowerTokenRefresher
                 outcome: "failure",
                 message: "shower token refresh failed: \(OperationTrace.describe(error))"
             )
-            if await clearSessionIfGeneration(generation) {
-                emitMessage(Self.sessionExpiredMessage)
-            }
             return nil
         }
         let updated = ShowerAuthSession(
@@ -218,32 +236,40 @@ final class ShowerAuthRepositoryImpl: ShowerAuthRepository, ShowerTokenRefresher
     }
 
     private func commitRefreshedSession(generation: Int64, updated: ShowerAuthSession) async -> Bool {
-        await commitMutex.withLock { () async -> Bool in
-            if self.currentGeneration() != generation {
-                return false
+        do {
+            return try await commitMutex.withLock { () async -> Bool in
+                if self.currentGeneration() != generation {
+                    return false
+                }
+                do {
+                    try self.localDataSource.saveSession(updated)
+                    return true
+                } catch {
+                    OperationTrace.failure(self.logger, error, "shower refreshed session persist failed")
+                    return false
+                }
             }
-            do {
-                try self.localDataSource.saveSession(updated)
-                return true
-            } catch {
-                OperationTrace.failure(self.logger, error, "shower refreshed session persist failed")
-                return false
-            }
+        } catch {
+            return false
         }
     }
 
     private func clearSessionIfGeneration(_ generation: Int64) async -> Bool {
-        await commitMutex.withLock { () async -> Bool in
-            if self.currentGeneration() != generation {
-                return false
+        do {
+            return try await commitMutex.withLock { () async -> Bool in
+                if self.currentGeneration() != generation {
+                    return false
+                }
+                do {
+                    try self.localDataSource.clearSession()
+                    return true
+                } catch {
+                    OperationTrace.failure(self.logger, error, "shower auth session clear failed")
+                    return false
+                }
             }
-            do {
-                try self.localDataSource.clearSession()
-                return true
-            } catch {
-                OperationTrace.failure(self.logger, error, "shower auth session clear failed")
-                return false
-            }
+        } catch {
+            return false
         }
     }
 
@@ -257,7 +283,13 @@ final class ShowerAuthRepositoryImpl: ShowerAuthRepository, ShowerTokenRefresher
                 )
             } catch {
                 OperationTrace.failure(self.logger, error, "shower authorization code exchange failed")
-                self.emitMessage(Self.loginFailedMessage)
+                if self.isAuthorizationCurrent(pending.authorizationGeneration) {
+                    self.emitMessage(Self.loginFailedMessage)
+                }
+                return
+            }
+            guard self.isAuthorizationCurrent(pending.authorizationGeneration) else {
+                await self.revokeTokenQuietly(token.refreshToken)
                 return
             }
             let me: ShowerMe
@@ -265,18 +297,14 @@ final class ShowerAuthRepositoryImpl: ShowerAuthRepository, ShowerTokenRefresher
                 me = try await self.remoteDataSource.fetchMe(accessToken: token.accessToken)
             } catch {
                 OperationTrace.failure(self.logger, error, "shower account profile fetch failed")
-                do {
-                    try await self.remoteDataSource.revokeRefreshToken(token.refreshToken)
-                } catch {
-                    OperationTrace.event(
-                        logger: self.logger,
-                        action: "shower-auth-revoke",
-                        category: "network",
-                        outcome: "failure",
-                        message: "shower login rollback revoke failed: \(OperationTrace.describe(error))"
-                    )
+                await self.revokeTokenQuietly(token.refreshToken)
+                if self.isAuthorizationCurrent(pending.authorizationGeneration) {
+                    self.emitMessage(Self.loginFailedMessage)
                 }
-                self.emitMessage(Self.loginFailedMessage)
+                return
+            }
+            guard self.isAuthorizationCurrent(pending.authorizationGeneration) else {
+                await self.revokeTokenQuietly(token.refreshToken)
                 return
             }
             let newSession = ShowerAuthSession(
@@ -286,18 +314,54 @@ final class ShowerAuthRepositoryImpl: ShowerAuthRepository, ShowerTokenRefresher
                 username: me.username,
                 name: me.name
             )
-            self.incrementGeneration()
+            let committed: Bool
             do {
-                try await self.commitMutex.withLock {
-                    try self.localDataSource.saveSession(newSession)
-                }
+                committed = try await self.commitAuthorizationSession(
+                    newSession,
+                    authorizationGeneration: pending.authorizationGeneration
+                )
             } catch {
                 OperationTrace.failure(self.logger, error, "shower auth session persist failed")
-                self.emitMessage(Self.loginFailedMessage)
+                await self.revokeTokenQuietly(token.refreshToken)
+                if self.isAuthorizationCurrent(pending.authorizationGeneration) {
+                    self.emitMessage(Self.loginFailedMessage)
+                }
+                return
+            }
+            guard committed else {
+                await self.revokeTokenQuietly(token.refreshToken)
                 return
             }
             OperationTrace.success(self.logger, "shower login completed user=\(newSession.username)")
             self.emitMessage(Self.loginSuccessMessage)
+        }
+    }
+
+    private func commitAuthorizationSession(
+        _ newSession: ShowerAuthSession,
+        authorizationGeneration: Int64
+    ) async throws -> Bool {
+        try await commitMutex.withLock {
+            guard self.isAuthorizationCurrent(authorizationGeneration) else {
+                return false
+            }
+            try self.localDataSource.saveSession(newSession)
+            self.incrementGeneration()
+            return true
+        }
+    }
+
+    private func revokeTokenQuietly(_ refreshToken: String) async {
+        do {
+            try await remoteDataSource.revokeRefreshToken(refreshToken)
+        } catch {
+            OperationTrace.event(
+                logger: logger,
+                action: "shower-auth-revoke",
+                category: "network",
+                outcome: "failure",
+                message: "shower login rollback revoke failed: \(OperationTrace.describe(error))"
+            )
         }
     }
 
@@ -320,6 +384,19 @@ final class ShowerAuthRepositoryImpl: ShowerAuthRepository, ShowerTokenRefresher
             throw ShowerBusinessError("无法解析授权端点地址")
         }
         return url.absoluteString
+    }
+
+    private func isAuthorizationCurrent(_ generation: Int64) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return authorizationGeneration == generation
+    }
+
+    private func invalidatePendingAuthorization() {
+        lock.lock()
+        pendingAuthorization = nil
+        authorizationGeneration += 1
+        lock.unlock()
     }
 
     private func currentGeneration() -> Int64 {

@@ -118,6 +118,8 @@ final class PenguinLifeApiClient {
         let response: URLResponse
         do {
             (data, response) = try await urlSession.data(for: request)
+        } catch let urlError as URLError where urlError.code == .cancelled {
+            throw CancellationError()
         } catch is CancellationError {
             throw CancellationError()
         } catch {

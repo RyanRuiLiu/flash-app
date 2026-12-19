@@ -22,10 +22,16 @@ func runWaterAfterPayQuietPrep(
     if afterPayFailure != nil {
         usePointsInPromotions = false
     } else if facts.usePointsDiscount {
-        usePointsInPromotions = await resolveUsePointsInPromotions(
-            deviceRepository: deviceRepository,
-            onNonFatalMessage: onNonFatalMessage
-        )
+        do {
+            usePointsInPromotions = try await resolveUsePointsInPromotions(
+                deviceRepository: deviceRepository,
+                onNonFatalMessage: onNonFatalMessage
+            )
+        } catch is CancellationError {
+            return .failure(CancellationError())
+        } catch {
+            usePointsInPromotions = false
+        }
     } else {
         usePointsInPromotions = false
     }
@@ -62,7 +68,7 @@ func runWaterAfterPayQuietPrep(
 private func resolveUsePointsInPromotions(
     deviceRepository: PenguinLifeDeviceRepository,
     onNonFatalMessage: (String) -> Void
-) async -> Bool {
+) async throws -> Bool {
     do {
         let isRisk = try await deviceRepository.checkUserIsRisk()
         if isRisk {
@@ -70,6 +76,8 @@ private func resolveUsePointsInPromotions(
             return false
         }
         return true
+    } catch let error as CancellationError {
+        throw error
     } catch {
         onNonFatalMessage(pointsCheckFailedMessage)
         return false

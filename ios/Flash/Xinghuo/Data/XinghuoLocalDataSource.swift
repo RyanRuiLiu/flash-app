@@ -47,6 +47,14 @@ final class XinghuoLocalDataSource {
             try? clearAuth()
             // 清空凭据时内存开关态尚未装载，按磁盘开关恢复，与 Android 清空后重新水合的结果一致。
             publish(enabled: enabled, session: XinghuoSession())
+        case .storageUnavailable:
+            OperationTrace.subEvent(
+                logger,
+                "storage-read",
+                "failure",
+                "xinghuo credentials keychain unavailable, keeping local credentials"
+            )
+            publish(enabled: enabled, session: XinghuoSession())
         case .ok(let storedEnabled, let session):
             publish(enabled: storedEnabled, session: session)
         }
@@ -100,9 +108,8 @@ final class XinghuoLocalDataSource {
 
     /// 已存登录凭据（解密后）；未配置/损坏/读取失败返回 nil，供会话失效自动重登。
     func storedCredentials() -> (account: String, password: String)? {
-        let account = decodeField(preferences.string(forKey: XinghuoPreferenceKeys.account))
-        let password = decodeField(preferences.string(forKey: XinghuoPreferenceKeys.password))
-        guard let account, let password,
+        guard case .value(let account) = decodeField(preferences.string(forKey: XinghuoPreferenceKeys.account)),
+              case .value(let password) = decodeField(preferences.string(forKey: XinghuoPreferenceKeys.password)),
               account.trimmedNonBlank != nil, password.trimmedNonBlank != nil else {
             return nil
         }
@@ -123,7 +130,7 @@ final class XinghuoLocalDataSource {
         return try secretCipher.encrypt(plaintext)
     }
 
-    /// 解码登录信息：三键均缺失为未登录（不写盘）；解密失败为损坏。
+    /// 解码登录信息：三键均缺失为未登录（不写盘）；密文损坏为 corrupt；密钥链读取失败为 storageUnavailable。
     private func decodeAuth(enabled: Bool) -> AuthDecode {
         let accountRaw = preferences.string(forKey: XinghuoPreferenceKeys.account)
         let passwordRaw = preferences.string(forKey: XinghuoPreferenceKeys.password)
@@ -132,30 +139,54 @@ final class XinghuoLocalDataSource {
             return .ok(enabled: enabled, session: XinghuoSession())
         }
         let account = decodeField(accountRaw)
+        let password = decodeField(passwordRaw)
         let token = decodeField(tokenRaw)
-        guard let account, decodeField(passwordRaw) != nil, let token else {
+        if case .storageUnavailable = account { return .storageUnavailable }
+        if case .storageUnavailable = password { return .storageUnavailable }
+        if case .storageUnavailable = token { return .storageUnavailable }
+        guard case .value(let accountValue) = account,
+              case .value(_) = password,
+              case .value(let tokenValue) = token else {
             return .corrupt
         }
-        return .ok(enabled: enabled, session: XinghuoSession(token: token, account: account))
+        return .ok(enabled: enabled, session: XinghuoSession(token: tokenValue, account: accountValue))
     }
 
-    private func decodeField(_ raw: String?) -> String? {
+    private func decodeField(_ raw: String?) -> FieldDecode {
         guard let raw else {
-            return nil
+            return .missing
         }
         if raw.isEmpty {
-            return ""
+            return .value("")
         }
         do {
-            return try secretCipher.decrypt(raw)
+            return .value(try secretCipher.decrypt(raw))
+        } catch let error as FlashCipherError where error.isKeychainFailure {
+            let status = error.keychainStatus ?? -1
+            OperationTrace.event(
+                logger: logger,
+                action: "storage-read",
+                category: "database",
+                outcome: "failure",
+                message: "xinghuo credentials decrypt keychain unavailable status=\(status)"
+            )
+            return .storageUnavailable
         } catch {
             OperationTrace.failure(logger, error, "星火本地凭据解密失败")
-            return nil
+            return .corrupt
         }
+    }
+
+    private enum FieldDecode {
+        case value(String)
+        case missing
+        case corrupt
+        case storageUnavailable
     }
 
     private enum AuthDecode {
         case ok(enabled: Bool, session: XinghuoSession)
         case corrupt
+        case storageUnavailable
     }
 }

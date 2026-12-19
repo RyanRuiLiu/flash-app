@@ -39,7 +39,8 @@ struct XinghuoMachineListDto: Decodable, Equatable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        list = (try? container.decode([XinghuoMachineItemDto].self, forKey: .list)) ?? []
+        let raw = (try? container.decode([JSONValue].self, forKey: .list)) ?? []
+        list = raw.compactMap { try? PenguinLifeJson.decode(XinghuoMachineItemDto.self, from: $0) }
     }
 }
 

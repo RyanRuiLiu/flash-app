@@ -9,6 +9,8 @@ actor RefreshExecutor {
     private let networkWatcher: NetworkWatcher
     private let logger: FlashLogger
     private var sharedTask: Task<Result<Void, Error>, Never>?
+    private var sharedScope: Int = 0
+    private var taskToken: Int = 0
 
     init(networkWatcher: NetworkWatcher, logger: FlashLogger) {
         self.networkWatcher = networkWatcher
@@ -16,10 +18,11 @@ actor RefreshExecutor {
     }
 
     func run(
+        scope: Int = 0,
         reason: String,
         block: @escaping @Sendable (Int) async -> Result<Void, Error>
     ) async -> Result<Void, Error> {
-        if let existing = sharedTask {
+        if let existing = sharedTask, sharedScope == scope {
             OperationTrace.event(
                 logger: logger,
                 action: "refresh-request",
@@ -31,12 +34,17 @@ actor RefreshExecutor {
         }
         let watcher = networkWatcher
         let log = logger
+        taskToken += 1
+        let token = taskToken
         let task = Task<Result<Void, Error>, Never> {
             await Self.execute(reason: reason, networkWatcher: watcher, logger: log, block: block)
         }
         sharedTask = task
+        sharedScope = scope
         let result = await task.value
-        sharedTask = nil
+        if taskToken == token {
+            sharedTask = nil
+        }
         return result
     }
 
@@ -162,7 +170,10 @@ actor RefreshExecutor {
 
     private static func isTransient(_ result: Result<Void, Error>) -> Bool {
         guard case .failure(let error) = result else { return false }
-        if error is URLError { return true }
+        if error is CancellationError { return false }
+        if let urlError = error as? URLError {
+            return urlError.code != .cancelled
+        }
         if let penguinLifeError = error as? PenguinLifeError, penguinLifeError.isNetworkFailure {
             return true
         }

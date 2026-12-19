@@ -96,7 +96,7 @@ final class PenguinLifeSessionRepository {
         case .string(let value):
             return value
         case .number(let value):
-            return String(value)
+            return NSDecimalNumber(decimal: value).stringValue
         case .bool(let value):
             return value ? "true" : "false"
         default:

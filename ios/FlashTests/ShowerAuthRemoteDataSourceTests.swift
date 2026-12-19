@@ -101,7 +101,10 @@ final class ShowerAuthRemoteDataSourceTests: XCTestCase {
             _ = try await source.refreshToken("refresh-1")
             XCTFail("expected failure")
         } catch {
-            XCTAssertEqual((error as? ShowerBusinessError)?.message, "invalid_grant")
+            XCTAssertEqual(
+                error as? ShowerOAuthFailure,
+                ShowerOAuthFailure(code: "invalid_grant", message: "invalid_grant")
+            )
         }
     }
 

@@ -94,8 +94,15 @@ final class FlashLogSink {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMdd-HHmmss"
-        let archiveName = "flash.\(formatter.string(from: Date())).log"
-        let archiveURL = logDirectory.appendingPathComponent(archiveName)
+        let stamp = formatter.string(from: Date())
+        var archiveName = "flash.\(stamp).log"
+        var archiveURL = logDirectory.appendingPathComponent(archiveName)
+        var sequence = 1
+        while fileManager.fileExists(atPath: archiveURL.path) {
+            archiveName = "flash.\(stamp)-\(sequence).log"
+            archiveURL = logDirectory.appendingPathComponent(archiveName)
+            sequence += 1
+        }
         try? fileManager.moveItem(at: logFileURL, to: archiveURL)
         openFile()
         pruneArchives()
@@ -105,9 +112,13 @@ final class FlashLogSink {
         guard let urls = try? fileManager.contentsOfDirectory(at: logDirectory, includingPropertiesForKeys: nil) else {
             return
         }
+        let activeName = logFileURL.lastPathComponent
         let archives =
             urls
-            .filter { $0.lastPathComponent.hasPrefix("flash.") }
+            .filter {
+                let name = $0.lastPathComponent
+                return name != activeName && $0.pathExtension == "log" && name.hasPrefix("flash.")
+            }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
         let cutoff = Date().addingTimeInterval(-Self.retentionSeconds)
         var remaining: [URL] = []

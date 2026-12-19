@@ -62,13 +62,19 @@ final class ShowerLiveTests: XCTestCase {
             """
         )
         let doors = ShowerLiveMapping.parseDoorUpdate(message)
-        XCTAssertEqual(doors.map { $0.doorNo }, [3, 4])
-        XCTAssertEqual(doors[0].state, "bathing")
-        XCTAssertEqual(doors[0].certno, "1001")
-        XCTAssertGreaterThan(doors[0].openTime, 0)
-        XCTAssertEqual(doors[1].state, "free")
-        XCTAssertEqual(doors[1].certno, "")
+        XCTAssertEqual(doors?.map { $0.doorNo }, [3, 4])
+        XCTAssertEqual(doors?[0].state, "bathing")
+        XCTAssertEqual(doors?[0].certno, "1001")
+        XCTAssertGreaterThan(doors?[0].openTime ?? 0, 0)
+        XCTAssertEqual(doors?[1].state, "free")
+        XCTAssertEqual(doors?[1].certno, "")
         XCTAssertEqual(ShowerLiveMapping.parseDoors(nil), [])
+        XCTAssertNil(ShowerLiveMapping.parseDoorUpdate(object(#"{"type":"door.update"}"#)))
+        XCTAssertNil(ShowerLiveMapping.parseDoorUpdate(object(#"{"type":"door.update","payload":{}}"#)))
+        XCTAssertEqual(
+            ShowerLiveMapping.parseDoorUpdate(object(#"{"type":"door.update","payload":{"doors":[]}}"#)),
+            []
+        )
     }
 
     func testParseDeviceUpdateOnline_flagsAndMissing() {
@@ -184,6 +190,13 @@ final class ShowerLiveTests: XCTestCase {
         XCTAssertEqual(store.doors.value.map { $0.doorNo }, [1])
         XCTAssertEqual(store.doors.value[0].state, "selected")
         XCTAssertEqual(store.clockSkewSeconds.value, skewAfterFirst, accuracy: 0.000_001)
+
+        // 缺少 doors 字段的 door.update 不清空现有喷头列表。
+        harness.liveDataSource.handleMessage(
+            #"{"type":"door.update","payload":{"at":"2026-11-21T08:00:00Z"}}"#
+        )
+        XCTAssertEqual(store.doors.value.map { $0.doorNo }, [1])
+        XCTAssertEqual(store.doors.value[0].state, "selected")
     }
 
     func testHandleMessage_deviceUpdateOfflineClearsDoors_andMissingOnlineIgnored() async {

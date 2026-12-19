@@ -116,18 +116,24 @@ final class ShowerStatusCardViewModel: ObservableObject {
     /// 下拉 / 回前台统一刷新入口：同时拉取延长服务现状。
     func refresh() {
         Task { [weak self] in
-            guard let self else { return }
-            _ = await self.refreshCoordinator.refresh()
+            await self?.refreshAwait()
         }
-        Task { [weak self] in
-            guard let self else { return }
-            try? await OperationTrace.run(logger: self.logger, action: "shower-hold-refresh") {
-                do {
-                    _ = try await self.repository.refreshHoldStatus()
-                    OperationTrace.success(self.logger, "shower hold status refreshed")
-                } catch {
-                    OperationTrace.failure(self.logger, error, "shower hold status refresh failed")
-                }
+    }
+
+    /// 等待实时状态核对与延长服务刷新均结束（下拉刷新等待其完成）。
+    func refreshAwait() async {
+        async let live: Result<Void, Error> = refreshCoordinator.refresh()
+        async let hold: Void = refreshHoldAwait()
+        _ = await (live, hold)
+    }
+
+    private func refreshHoldAwait() async {
+        try? await OperationTrace.run(logger: logger, action: "shower-hold-refresh") {
+            do {
+                _ = try await repository.refreshHoldStatus()
+                OperationTrace.success(logger, "shower hold status refreshed")
+            } catch {
+                OperationTrace.failure(logger, error, "shower hold status refresh failed")
             }
         }
     }

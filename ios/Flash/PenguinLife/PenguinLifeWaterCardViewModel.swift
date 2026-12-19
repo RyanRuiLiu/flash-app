@@ -38,6 +38,7 @@ final class PenguinLifeWaterCardViewModel: ObservableObject {
     private let filterDevices: [PenguinLifeDevice] = PenguinLifeWaterFilterDevices.all
     private var filterGoodsId: String?
     private var refreshState = PenguinLifeWaterRefreshState()
+    private var sessionGeneration = 0
 
     @Published private(set) var uiState: PenguinLifeWaterCardUiState
 
@@ -68,6 +69,7 @@ final class PenguinLifeWaterCardViewModel: ObservableObject {
     private func handleSessionChange(_ session: PenguinLifeSession) {
         let wasLoggedIn = uiState.isLoggedIn
         let loggedIn = session.isLoggedIn
+        sessionGeneration += 1
         if !wasLoggedIn && loggedIn {
             refresh(reason: "login")
         }
@@ -108,7 +110,8 @@ final class PenguinLifeWaterCardViewModel: ObservableObject {
     /// 等待本次刷新执行器结束（下拉刷新等待其完成）。
     func refreshAwait(reason: String = "entry") async {
         guard sessionHolder.session.isLoggedIn else { return }
-        _ = await refreshExecutor.run(reason: reason) { [weak self] _ in
+        let scope = sessionGeneration
+        _ = await refreshExecutor.run(scope: scope, reason: reason) { [weak self] _ in
             guard let self else { return .success(()) }
             return await self.refreshOnce()
         }
@@ -120,19 +123,46 @@ final class PenguinLifeWaterCardViewModel: ObservableObject {
         }
     }
 
+    private func isCurrentSession(generation: Int, token: String) -> Bool {
+        generation == sessionGeneration
+            && sessionHolder.session.isLoggedIn
+            && sessionHolder.session.token == token
+    }
+
     private func refreshOnce() async -> Result<Void, Error> {
+        let generation = sessionGeneration
+        let token = sessionHolder.session.token
+        guard isCurrentSession(generation: generation, token: token) else {
+            return .failure(CancellationError())
+        }
+        let holder = sessionHolder
+        let isCurrent: () -> Bool = {
+            let current = holder.session
+            return current.isLoggedIn && current.token == token
+        }
         do {
             try await OperationTrace.run(logger: logger, action: "water-stats-refresh") {
                 refreshState = PenguinLifeWaterRefreshState(isLoading: true)
                 publishUiState()
                 do {
-                    _ = try await waterRepository.refreshWaterOrders()
+                    _ = try await waterRepository.refreshWaterOrders(isCurrent: isCurrent)
+                    guard isCurrentSession(generation: generation, token: token) else {
+                        throw CancellationError()
+                    }
                     refreshState = PenguinLifeWaterRefreshState(hasCompletedRefresh: true)
                     publishUiState()
                     OperationTrace.success(logger, "water stats refreshed")
                 } catch let error as CancellationError {
+                    if isCurrentSession(generation: generation, token: token),
+                       refreshState.isLoading {
+                        refreshState.isLoading = false
+                        publishUiState()
+                    }
                     throw error
                 } catch {
+                    guard isCurrentSession(generation: generation, token: token) else {
+                        throw CancellationError()
+                    }
                     // 失败清旧快照：卡片以「—」呈现，不保留过期统计。
                     waterRepository.resetOrdersSnapshot()
                     refreshState = PenguinLifeWaterRefreshState(
@@ -146,7 +176,7 @@ final class PenguinLifeWaterCardViewModel: ObservableObject {
             }
             return .success(())
         } catch {
-            if refreshState.isLoading {
+            if generation == sessionGeneration, refreshState.isLoading {
                 refreshState.isLoading = false
                 publishUiState()
             }

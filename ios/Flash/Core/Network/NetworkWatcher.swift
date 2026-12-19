@@ -20,7 +20,7 @@ final class NetworkWatcher: ObservableObject {
     private var hasReceivedInitialPath = false
     private var restoredHandlers: [UUID: () -> Void] = [:]
     private var defaultNetworkChangedHandlers: [UUID: () -> Void] = [:]
-    private var pendingRestored = false
+    private var hasRestoredEvent = false
 
     /// 默认网络代次。
     @Published private(set) var networkEpoch = 0
@@ -32,14 +32,13 @@ final class NetworkWatcher: ObservableObject {
         monitor.start(queue: monitorQueue)
     }
 
-    /// 订阅网络恢复事件（不可用 → 可用）；订阅时补发最近一次尚未消费的恢复。
+    /// 订阅网络恢复事件（不可用 → 可用）；发生过后订阅时补发最近一次恢复事件。
     func addRestoredHandler(_ handler: @escaping () -> Void) -> UUID {
         let id = UUID()
         var replay = false
         lock.lock()
         restoredHandlers[id] = handler
-        if pendingRestored {
-            pendingRestored = false
+        if hasRestoredEvent {
             replay = true
         }
         lock.unlock()
@@ -113,9 +112,7 @@ final class NetworkWatcher: ObservableObject {
             events.append(("network-lost", "default network unavailable"))
         }
         if !previousValidated && satisfied {
-            if restoredHandlers.isEmpty {
-                pendingRestored = true
-            }
+            hasRestoredEvent = true
             handlers = Array(restoredHandlers.values)
             events.append(("network-restored", "default network validated"))
         }

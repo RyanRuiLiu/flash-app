@@ -16,4 +16,7 @@ protocol XinghuoRepository {
 
     /// 确保可用会话 token：有则复用；无凭据报未登录；有凭据自动重登。失败 message 为用户文案。
     func ensureSessionToken() async throws -> String
+
+    /// 强制以已存账密重新登录并返回新 token；用于请求明确返回未登录的场景。
+    func refreshSessionToken() async throws -> String
 }
