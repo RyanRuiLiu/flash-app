@@ -22,19 +22,3 @@ protocol WasherPayTokenSource {
     func acquireToken() async -> Result<String, Error>
 }
 
-/// 首阶段（底座 + 洗衣机核心链路）实现：星火模块不在本阶段范围，截取模式固定关闭，
-/// 支付链统一使用用户本人会话。
-final class WasherPayTokenProviderDisabled: WasherPayTokenProvider {
-    func isInterceptionEnabled() -> Bool {
-        false
-    }
-
-    func prepareTokenSource(
-        goodsId: String,
-        imei: String?,
-        orgId: String?,
-        deviceName: String?
-    ) async -> Result<WasherPayTokenSource, Error> {
-        .failure(PenguinLifeError.business(code: -1, message: "截取模式未启用"))
-    }
-}

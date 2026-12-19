@@ -28,6 +28,11 @@ final class AppContainer {
     let waterCardViewModel: PenguinLifeWaterCardViewModel
     let dispenseController: PenguinLifeDispenseController
     let deviceControlViewModel: PenguinLifeDeviceControlCardViewModel
+    let xinghuoSessionHolder: XinghuoSessionHolder
+    let xinghuoLocalDataSource: XinghuoLocalDataSource
+    let xinghuoRemoteDataSource: XinghuoRemoteDataSource
+    let xinghuoRepository: XinghuoRepository
+    let xinghuoSettingsViewModel: XinghuoSettingsViewModel
 
     private init() {
         let preferences = FlashPreferences()
@@ -76,12 +81,34 @@ final class AppContainer {
         self.lastSkuStore = lastSkuStore
         let waterSyncRepository = PenguinLifeWaterSyncRepositoryImpl(remote: remoteDataSource)
         self.waterSyncRepository = waterSyncRepository
+        let xinghuoSessionHolder = XinghuoSessionHolder()
+        self.xinghuoSessionHolder = xinghuoSessionHolder
+        let xinghuoLocalDataSource = XinghuoLocalDataSource(
+            preferences: preferences,
+            sessionHolder: xinghuoSessionHolder,
+            secretCipher: secretCipher
+        )
+        xinghuoLocalDataSource.hydrate()
+        self.xinghuoLocalDataSource = xinghuoLocalDataSource
+        let xinghuoApiClient = XinghuoApiClient(sessionHolder: xinghuoSessionHolder)
+        let xinghuoRemoteDataSource = XinghuoRemoteDataSource(api: xinghuoApiClient)
+        self.xinghuoRemoteDataSource = xinghuoRemoteDataSource
+        let xinghuoRepository = XinghuoRepositoryImpl(
+            local: xinghuoLocalDataSource,
+            remote: xinghuoRemoteDataSource,
+            sessionHolder: xinghuoSessionHolder
+        )
+        self.xinghuoRepository = xinghuoRepository
+        self.xinghuoSettingsViewModel = XinghuoSettingsViewModel(repository: xinghuoRepository)
         self.coordinator = PenguinLifeWasherSessionCoordinator(
             deviceRepository: deviceRepository,
             orderRepository: orderRepository,
             paymentGateway: PenguinLifeAlipayGateway.shared,
             lastSkuStore: lastSkuStore,
-            payTokenProvider: WasherPayTokenProviderDisabled(),
+            payTokenProvider: XinghuoWasherPayTokenProvider(
+                repository: xinghuoRepository,
+                remote: xinghuoRemoteDataSource
+            ),
             runningOrderStore: runningOrderStore
         )
         self.washerCardViewModel = PenguinLifeWasherCardViewModel(

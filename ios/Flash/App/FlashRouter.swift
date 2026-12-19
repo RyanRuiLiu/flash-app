@@ -101,7 +101,8 @@ struct FlashRootView: View {
                     sessionHolder: router.container.sessionHolder,
                     devicePreferences: router.container.devicePreferences,
                     waterRepository: router.container.waterRepository
-                )
+                ),
+                xinghuoSettingsViewModel: router.container.xinghuoSettingsViewModel
             )
         case .scan:
             PenguinLifeScanView(

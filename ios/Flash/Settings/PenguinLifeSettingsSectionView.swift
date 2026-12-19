@@ -75,6 +75,8 @@ struct PenguinLifeSettingsSectionView: View {
                 Text(session.phone.trimmedNonBlank ?? "已登录")
                     .font(FlashTypography.bodyMedium)
                     .foregroundStyle(FlashColors.onSurfaceVariant)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
             }
             Spacer(minLength: 0)
             FlashOutlinedButton(label: "退出登录") {
