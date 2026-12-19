@@ -33,6 +33,11 @@ final class AppContainer {
     let xinghuoRemoteDataSource: XinghuoRemoteDataSource
     let xinghuoRepository: XinghuoRepository
     let xinghuoSettingsViewModel: XinghuoSettingsViewModel
+    let showerAuthRepository: ShowerAuthRepository
+    let showerRepository: ShowerRepository
+    let showerForegroundWatcher: ShowerAppForegroundWatcher
+    let showerStatusCardViewModel: ShowerStatusCardViewModel
+    let showerSettingsViewModel: ShowerSettingsViewModel
 
     private init() {
         let preferences = FlashPreferences()
@@ -150,5 +155,68 @@ final class AppContainer {
             controller: dispenseController,
             preferences: devicePreferences
         )
+        let showerSecretCipher = FlashKeychainSecretCipher(keyAlias: "remote_shower_credentials")
+        let showerAuthSessionHolder = ShowerAuthSessionHolder()
+        let showerCredentialsHolder = ShowerCredentialsHolder()
+        let showerLocalDataSource = ShowerLocalDataSource(
+            preferences: preferences,
+            credentialsHolder: showerCredentialsHolder,
+            secretCipher: showerSecretCipher
+        )
+        showerLocalDataSource.hydrate()
+        let showerAuthLocalDataSource = ShowerAuthLocalDataSource(
+            preferences: preferences,
+            sessionHolder: showerAuthSessionHolder,
+            secretCipher: showerSecretCipher
+        )
+        showerAuthLocalDataSource.hydrate()
+        let showerAuthRepository = ShowerAuthRepositoryImpl(
+            localDataSource: showerAuthLocalDataSource,
+            remoteDataSource: ShowerAuthRemoteDataSource()
+        )
+        self.showerAuthRepository = showerAuthRepository
+        let showerRemoteDataSource = ShowerRemoteDataSource(
+            sessionHolder: showerAuthSessionHolder,
+            tokenRefresher: showerAuthRepository
+        )
+        let showerLiveStateStore = ShowerLiveStateStore()
+        let showerLiveDataSource = ShowerLiveDataSource(
+            stateStore: showerLiveStateStore,
+            remoteDataSource: showerRemoteDataSource,
+            sessionHolder: showerAuthSessionHolder
+        )
+        let showerRepository = ShowerRepositoryImpl(
+            localDataSource: showerLocalDataSource,
+            liveStateStore: showerLiveStateStore,
+            remoteDataSource: showerRemoteDataSource,
+            liveDataSource: showerLiveDataSource
+        )
+        self.showerRepository = showerRepository
+        let showerMessageBus = ShowerHomeMessageBus()
+        let showerRefreshCoordinator = ShowerStatusRefreshCoordinator(
+            repository: showerRepository,
+            networkWatcher: NetworkWatcher.shared
+        )
+        let showerCommandCoordinator = ShowerSessionCommandCoordinator(
+            repository: showerRepository,
+            authRepository: showerAuthRepository,
+            messageBus: showerMessageBus
+        )
+        self.showerStatusCardViewModel = ShowerStatusCardViewModel(
+            repository: showerRepository,
+            commandCoordinator: showerCommandCoordinator,
+            messageBus: showerMessageBus,
+            refreshCoordinator: showerRefreshCoordinator
+        )
+        self.showerSettingsViewModel = ShowerSettingsViewModel(
+            repository: showerRepository,
+            authRepository: showerAuthRepository
+        )
+        let showerForegroundWatcher = ShowerAppForegroundWatcher(
+            repository: showerRepository,
+            networkWatcher: NetworkWatcher.shared
+        )
+        self.showerForegroundWatcher = showerForegroundWatcher
+        showerForegroundWatcher.start()
     }
 }

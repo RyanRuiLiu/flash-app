@@ -6,15 +6,18 @@ struct SettingsView: View {
     let onNavigateBack: () -> Void
     @StateObject private var settingsViewModel: PenguinLifeSettingsViewModel
     @ObservedObject var xinghuoSettingsViewModel: XinghuoSettingsViewModel
+    @ObservedObject var showerSettingsViewModel: ShowerSettingsViewModel
 
     init(
         onNavigateBack: @escaping () -> Void,
         viewModel: @autoclosure @escaping () -> PenguinLifeSettingsViewModel,
-        xinghuoSettingsViewModel: XinghuoSettingsViewModel
+        xinghuoSettingsViewModel: XinghuoSettingsViewModel,
+        showerSettingsViewModel: ShowerSettingsViewModel
     ) {
         self.onNavigateBack = onNavigateBack
         _settingsViewModel = StateObject(wrappedValue: viewModel())
         self.xinghuoSettingsViewModel = xinghuoSettingsViewModel
+        self.showerSettingsViewModel = showerSettingsViewModel
     }
 
     var body: some View {
@@ -24,6 +27,7 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     PenguinLifeSettingsSectionView(viewModel: settingsViewModel)
                     XinghuoSettingsSectionView(viewModel: xinghuoSettingsViewModel)
+                    ShowerSettingsSectionView(viewModel: showerSettingsViewModel)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.bottom, FlashTokens.spacingXLarge)

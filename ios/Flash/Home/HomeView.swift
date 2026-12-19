@@ -1,12 +1,13 @@
 import SwiftUI
 
-/// 首页：余额卡 + 喝水记录卡 + 洗衣机状态卡 + 设备控制卡。
+/// 首页：余额卡 + 喝水记录卡 + 洗衣机状态卡 + 设备控制卡 + 浴室状态卡。
 struct HomeView: View {
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject var balanceCardViewModel: PenguinLifeBalanceCardViewModel
     @ObservedObject var waterCardViewModel: PenguinLifeWaterCardViewModel
     @ObservedObject var cardViewModel: PenguinLifeWasherCardViewModel
     @ObservedObject var deviceControlViewModel: PenguinLifeDeviceControlCardViewModel
+    @ObservedObject var showerCardViewModel: ShowerStatusCardViewModel
     let onNavigateToSettings: () -> Void
     let onNavigateToScan: () -> Void
     let onOpenWasher: (String, String) -> Void
@@ -42,6 +43,7 @@ struct HomeView: View {
                         viewModel: deviceControlViewModel,
                         onNavigateToScan: onNavigateToScan
                     )
+                    ShowerStatusCardView(viewModel: showerCardViewModel)
                 }
                 .padding(FlashTokens.spacingLarge)
             }
@@ -76,10 +78,12 @@ struct HomeView: View {
         balanceCardViewModel.refreshOnEntry(reason: trigger)
         waterCardViewModel.refreshOnEntry(reason: trigger)
         cardViewModel.refreshOnEntry(reason: trigger)
+        showerCardViewModel.refresh()
     }
 
     private func refreshAllAwait(trigger: String) async {
         logRefresh(trigger)
+        showerCardViewModel.refresh()
         async let balance: Void = balanceCardViewModel.refreshAwait(reason: trigger)
         async let water: Void = waterCardViewModel.refreshAwait(reason: trigger)
         async let washer: Void = cardViewModel.refreshAwait(reason: trigger)
@@ -100,7 +104,7 @@ struct HomeView: View {
         guard restoredHandlerId == nil else { return }
         let logger = self.logger
         restoredHandlerId = NetworkWatcher.shared.addRestoredHandler {
-            [weak balanceCardViewModel, weak waterCardViewModel, weak cardViewModel] in
+            [weak balanceCardViewModel, weak waterCardViewModel, weak cardViewModel, weak showerCardViewModel] in
             Task { @MainActor in
                 OperationTrace.event(
                     logger: logger,
@@ -112,6 +116,7 @@ struct HomeView: View {
                 balanceCardViewModel?.refreshOnEntry(reason: "network-restored")
                 waterCardViewModel?.refreshOnEntry(reason: "network-restored")
                 cardViewModel?.refreshOnEntry(reason: "network-restored")
+                showerCardViewModel?.refresh()
             }
         }
     }

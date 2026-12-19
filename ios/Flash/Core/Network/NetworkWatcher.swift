@@ -5,7 +5,8 @@ import Network
 /// 全局网络状态源：以系统路径监视器回报的默认网络实况为准。
 ///
 /// - `networkEpoch`：默认网络路径或可用性变化时递增，刷新据此判定在途结果是否过期；
-/// - `addRestoredHandler`：不可用 → 可用跃迁时通知订阅方，并补发最近一次恢复事件。
+/// - `addRestoredHandler`：不可用 → 可用跃迁时通知订阅方，并补发最近一次恢复事件；
+/// - `addDefaultNetworkChangedHandler`：默认网络切换或恢复可用时通知订阅方（不含首次路径回报）。
 final class NetworkWatcher: ObservableObject {
     static let shared = NetworkWatcher()
 
@@ -18,6 +19,7 @@ final class NetworkWatcher: ObservableObject {
     private var defaultInterface: String?
     private var hasReceivedInitialPath = false
     private var restoredHandlers: [UUID: () -> Void] = [:]
+    private var defaultNetworkChangedHandlers: [UUID: () -> Void] = [:]
     private var pendingRestored = false
 
     /// 默认网络代次。
@@ -55,6 +57,21 @@ final class NetworkWatcher: ObservableObject {
         lock.unlock()
     }
 
+    /// 订阅默认网络变更事件（切换到新的默认网络或网络恢复可用）；订阅不回放历史事件。
+    func addDefaultNetworkChangedHandler(_ handler: @escaping () -> Void) -> UUID {
+        let id = UUID()
+        lock.lock()
+        defaultNetworkChangedHandlers[id] = handler
+        lock.unlock()
+        return id
+    }
+
+    func removeDefaultNetworkChangedHandler(_ id: UUID) {
+        lock.lock()
+        defaultNetworkChangedHandlers.removeValue(forKey: id)
+        lock.unlock()
+    }
+
     func currentEpoch() -> Int {
         lock.lock()
         defer { lock.unlock() }
@@ -72,6 +89,7 @@ final class NetworkWatcher: ObservableObject {
         let satisfied = path.status == .satisfied
         let interface = path.availableInterfaces.first?.name
         var handlers: [() -> Void] = []
+        var changedHandlers: [() -> Void] = []
         var events: [(String, String)] = []
         var newEpoch = 0
 
@@ -104,6 +122,9 @@ final class NetworkWatcher: ObservableObject {
         if let previousInterface, let interface, previousInterface != interface {
             events.append(("network-default-changed", "default network changed"))
         }
+        if satisfied && (previousInterface != interface || !previousValidated) {
+            changedHandlers = Array(defaultNetworkChangedHandlers.values)
+        }
         lock.unlock()
 
         DispatchQueue.main.async { [weak self] in
@@ -121,6 +142,11 @@ final class NetworkWatcher: ObservableObject {
         if !handlers.isEmpty {
             DispatchQueue.main.async {
                 handlers.forEach { $0() }
+            }
+        }
+        if !changedHandlers.isEmpty {
+            DispatchQueue.main.async {
+                changedHandlers.forEach { $0() }
             }
         }
     }

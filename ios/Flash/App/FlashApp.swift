@@ -50,8 +50,14 @@ struct FlashApp: App {
                 FlashToastOverlay()
             }
             .onOpenURL { url in
-                guard url.scheme?.lowercased() == "flash" else { return }
-                _ = PenguinLifeAlipayGateway.shared.handleOpenURL(url)
+                let scheme = url.scheme?.lowercased()
+                if scheme == "flash" {
+                    _ = PenguinLifeAlipayGateway.shared.handleOpenURL(url)
+                } else if scheme == ShowerAuthConfig.callbackScheme {
+                    Task { @MainActor in
+                        AppContainer.shared.showerAuthRepository.handleAuthorizationRedirect(url: url)
+                    }
+                }
             }
         }
         .onChange(of: scenePhase) { _, phase in
@@ -64,6 +70,9 @@ struct FlashApp: App {
                     outcome: nil,
                     message: "app entered foreground"
                 )
+                Task { @MainActor in
+                    AppContainer.shared.showerForegroundWatcher.setForeground(true)
+                }
             case .background:
                 OperationTrace.event(
                     logger: logger,
@@ -72,6 +81,9 @@ struct FlashApp: App {
                     outcome: nil,
                     message: "app entered background"
                 )
+                Task { @MainActor in
+                    AppContainer.shared.showerForegroundWatcher.setForeground(false)
+                }
             default:
                 break
             }

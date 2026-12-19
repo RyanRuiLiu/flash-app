@@ -14,6 +14,16 @@
 				<string>flash</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>com.ryanliu.flash.shower</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.ryanliu.flash</string>
+			</array>
+		</dict>
 	</array>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>

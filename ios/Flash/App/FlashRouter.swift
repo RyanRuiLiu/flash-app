@@ -77,6 +77,7 @@ struct FlashRootView: View {
                 waterCardViewModel: router.container.waterCardViewModel,
                 cardViewModel: router.container.washerCardViewModel,
                 deviceControlViewModel: router.container.deviceControlViewModel,
+                showerCardViewModel: router.container.showerStatusCardViewModel,
                 onNavigateToSettings: { router.navigate(.settings) },
                 onNavigateToScan: { router.navigate(.scan) },
                 onOpenWasher: { goodsId, deviceName in
@@ -102,7 +103,8 @@ struct FlashRootView: View {
                     devicePreferences: router.container.devicePreferences,
                     waterRepository: router.container.waterRepository
                 ),
-                xinghuoSettingsViewModel: router.container.xinghuoSettingsViewModel
+                xinghuoSettingsViewModel: router.container.xinghuoSettingsViewModel,
+                showerSettingsViewModel: router.container.showerSettingsViewModel
             )
         case .scan:
             PenguinLifeScanView(
