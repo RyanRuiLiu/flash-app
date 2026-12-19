@@ -20,7 +20,12 @@ data class ShowerAuthSession(
     val isLoggedIn: Boolean
         get() = accessToken.isNotBlank() && refreshToken.isNotBlank()
 
-    /** 设置页展示的账号文案：优先显示姓名，姓名缺失时使用用户名。 */
+    /** 设置页展示的账号文案：昵称（用户名）；仅任一字段缺失时展示可用值。 */
     val accountLabel: String
-        get() = name.ifBlank { username }
+        get() =
+            when {
+                name.isNotBlank() && username.isNotBlank() -> "$name（$username）"
+                name.isNotBlank() -> name
+                else -> username
+            }
 }
