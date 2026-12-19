@@ -1,12 +1,18 @@
-name: iOS
+name: iOS CI
 
 on:
   workflow_dispatch:
   push:
+    branches:
+      - main
+    tags:
+      - "ios-v*"
     paths:
       - "ios/**"
       - ".github/workflows/ios.yml"
   pull_request:
+    branches:
+      - main
     paths:
       - "ios/**"
       - ".github/workflows/ios.yml"
@@ -27,7 +33,7 @@ jobs:
         working-directory: ios
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
 
       - name: Show toolchain
         run: |
@@ -58,6 +64,7 @@ jobs:
           set -eo pipefail
           UDID=$(xcrun simctl list devices available | grep -E '^[[:space:]]+iPhone' | head -n 1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
           echo "Simulator UDID: ${UDID}"
+          set -o pipefail
           xcodebuild test-without-building \
             -workspace Flash.xcworkspace \
             -scheme Flash \
@@ -78,7 +85,7 @@ jobs:
         working-directory: ios
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
 
       - name: Show toolchain
         run: |
@@ -111,23 +118,30 @@ jobs:
           rm -rf build/ipa
           mkdir -p build/ipa/Payload
           cp -R "${APP}" build/ipa/Payload/
-          (cd build/ipa && zip -qry ../Flash-unsigned.ipa Payload)
-          ls -lh build/Flash-unsigned.ipa
+          (cd build/ipa && zip -qry ../Flash-ios-unsigned.ipa Payload)
+          ls -lh build/Flash-ios-unsigned.ipa
 
       - name: Upload unsigned IPA artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
-          name: Flash-unsigned-ipa
-          path: ios/build/Flash-unsigned.ipa
+          name: flash-ios-unsigned-ipa
+          path: ios/build/Flash-ios-unsigned.ipa
           if-no-files-found: error
+          overwrite: true
 
       - name: Publish unsigned IPA release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/ios-port'
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/ios-v')
         working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eo pipefail
-          gh release view ios-latest >/dev/null 2>&1 \
-            || gh release create ios-latest --prerelease --target "${GITHUB_SHA}" --title "iOS 未签名安装包" --notes "由 GitHub Actions 自动构建的未签名真机 IPA，用于免费 Apple ID 侧载安装。"
-          gh release upload ios-latest ios/build/Flash-unsigned.ipa --clobber
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#ios-v}"
+          gh release view "$TAG" >/dev/null 2>&1 \
+            || gh release create "$TAG" \
+              --verify-tag \
+              --latest \
+              --title "Flash iOS ${VERSION}（未签名 IPA）" \
+              --notes "由 GitHub Actions 在提交 ${GITHUB_SHA} 上构建的 Flash iOS ${VERSION} 未签名真机 IPA。"
+          gh release upload "$TAG" ios/build/Flash-ios-unsigned.ipa --clobber
