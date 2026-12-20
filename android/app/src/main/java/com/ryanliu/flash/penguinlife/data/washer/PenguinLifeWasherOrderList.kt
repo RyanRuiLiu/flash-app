@@ -108,9 +108,15 @@ data class PenguinLifeWasherRunningOrder(
     val payPrice: String?,
 )
 
-/** 从订单列表项映射正在使用的洗衣机订单；状态不是使用中或缺少商品/订单标识时返回 null。 */
-internal fun PenguinLifeWasherOrderListItem.toWasherRunningOrder(): PenguinLifeWasherRunningOrder? {
-    val goodsId = goodsPicks().firstOrNull()?.goodsId
+/**
+ * 从订单列表项映射正在使用的洗衣机订单；状态不是使用中或缺少商品/订单标识时返回 null。
+ * 商品选择顺序：洗衣机分类项优先，其次已登记设备商品，再回退首个订单项商品。
+ */
+internal fun PenguinLifeWasherOrderListItem.toWasherRunningOrder(
+    preferredGoodsIds: Set<String> = emptySet(),
+): PenguinLifeWasherRunningOrder? {
+    val picks = goodsPicks().map { pick -> pick.goodsId }
+    val goodsId = picks.firstOrNull { id -> id in preferredGoodsIds } ?: picks.firstOrNull()
     val orderId = navigationId()
     if (intValue("orderStatus") != PenguinLifeWasherOrderStatus.RUNNING ||
         goodsId == null ||

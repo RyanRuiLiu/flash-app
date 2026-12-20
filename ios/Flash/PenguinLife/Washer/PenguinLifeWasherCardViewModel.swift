@@ -130,7 +130,7 @@ final class PenguinLifeWasherCardViewModel: ObservableObject {
                 let ordersTask = Task { @MainActor [weak self] in
                     guard let self else { return Result<Bool, Error>.success(false) }
                     if self.sessionHolder.session.isLoggedIn {
-                        return await self.refreshRunningOrders()
+                        return await self.refreshRunningOrders(preferredGoodsIds: goodsIds)
                     }
                     self.runningOrders = [:]
                     self.publishCardState()
@@ -218,7 +218,7 @@ final class PenguinLifeWasherCardViewModel: ObservableObject {
     }
 
     /// 返回 order/list 是否成功（本人会话有效证明，供剔除步骤防误删）。
-    private func refreshRunningOrders() async -> Result<Bool, Error> {
+    private func refreshRunningOrders(preferredGoodsIds: Set<String>) async -> Result<Bool, Error> {
         let items: [PenguinLifeWasherOrderListItem]
         do {
             items = try await orderRepository.fetchWasherStatusOrders(
@@ -234,7 +234,9 @@ final class PenguinLifeWasherCardViewModel: ObservableObject {
         let repository = orderRepository
         let own = await withTaskGroup(of: PenguinLifeWasherRunningOrder.self) { group in
             for item in items {
-                guard let order = item.toWasherRunningOrder() else { continue }
+                guard let order = item.toWasherRunningOrder(preferredGoodsIds: preferredGoodsIds) else {
+                    continue
+                }
                 group.addTask {
                     let withTime = await order.withServerCompleteTime { orderId in
                         try? await repository.fetchOrderDetail(orderId: orderId, payToken: nil)

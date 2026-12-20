@@ -165,7 +165,7 @@ internal class PenguinLifeWasherCardViewModel
                             val orders =
                                 async {
                                     if (sessionStore.session.value.isLoggedIn) {
-                                        refreshRunningOrders()
+                                        refreshRunningOrders(goodsIds)
                                     } else {
                                         runningOrders.value = emptyMap()
                                         Result.success(false)
@@ -222,7 +222,7 @@ internal class PenguinLifeWasherCardViewModel
         }
 
         /** 返回 order/list 是否成功（本人会话有效证明，供剔除步骤防误删）。 */
-        private suspend fun refreshRunningOrders(): Result<Boolean> {
+        private suspend fun refreshRunningOrders(preferredGoodsIds: Set<String>): Result<Boolean> {
             val result =
                 orderRepository.fetchWasherStatusOrders(
                     pageSize = PAGE_SIZE,
@@ -239,7 +239,7 @@ internal class PenguinLifeWasherCardViewModel
                 coroutineScope {
                     result
                         .getOrDefault(emptyList())
-                        .mapNotNull { item -> item.toWasherRunningOrder() }
+                        .mapNotNull { item -> item.toWasherRunningOrder(preferredGoodsIds) }
                         .map { order ->
                             async {
                                 order

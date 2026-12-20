@@ -118,6 +118,26 @@ internal class PenguinLifeWasherOrderListTest {
     }
 
     @Test
+    fun runningOrder_combinedOrderWithoutCategoryPrefersRegisteredDevice() {
+        val item =
+            jsonObjectToListItem(
+                buildJsonObject {
+                    put("id", JsonPrimitive("id-combined-no-category"))
+                    put("orderStatus", JsonPrimitive(2))
+                    put(
+                        "tradeOrderItem",
+                        buildJsonArray {
+                            add(buildJsonObject { put("goodsId", JsonPrimitive("addon-1")) })
+                            add(buildJsonObject { put("goodsId", JsonPrimitive("1101169505")) })
+                        },
+                    )
+                },
+            )
+        val running = item.toWasherRunningOrder(preferredGoodsIds = setOf("1101169505"))
+        assertEquals("1101169505", running?.goodsId)
+    }
+
+    @Test
     fun navigationId_jsonNullFallsBackToOrderId() {
         // JSON null 不得转成 "null" 文本，否则 order/detail 会查错订单。
         val item =

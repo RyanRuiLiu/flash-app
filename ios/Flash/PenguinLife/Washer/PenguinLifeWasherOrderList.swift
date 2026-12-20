@@ -130,9 +130,13 @@ private extension Dictionary where Key == String, Value == JSONValue {
 
 extension PenguinLifeWasherOrderListItem {
     /// 从订单列表项映射正在使用的洗衣机订单；状态不是使用中或缺少商品/订单标识时返回 nil。
-    func toWasherRunningOrder() -> PenguinLifeWasherRunningOrder? {
+    /// 商品选择顺序：洗衣机分类项优先，其次已登记设备商品，再回退首个订单项商品。
+    func toWasherRunningOrder(
+        preferredGoodsIds: Set<String> = []
+    ) -> PenguinLifeWasherRunningOrder? {
+        let picks = goodsPicks()
         guard intValue("orderStatus") == PenguinLifeWasherOrderStatus.running,
-              let goodsId = goodsPicks().first,
+              let goodsId = picks.first(where: { preferredGoodsIds.contains($0) }) ?? picks.first,
               let orderId = navigationId()
         else {
             return nil

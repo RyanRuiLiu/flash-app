@@ -307,6 +307,18 @@ final class PenguinLifeWasherOrderListTests: XCTestCase {
         XCTAssertEqual(running.completeTimeEpochMs, penguinLifeWasherParseCompleteTime(completeTime))
     }
 
+    func testOrderList_combinedOrderWithoutCategoryPrefersRegisteredDevice() throws {
+        let json = """
+        {"list":[{"id":"id-combined-no-category","orderStatus":2,"tradeOrderItem":[
+        {"goodsId":"addon-1"},{"goodsId":"1101169505"}]}]}
+        """
+        let item = try XCTUnwrap(try parseItems(json).first)
+        let running = try XCTUnwrap(
+            item.toWasherRunningOrder(preferredGoodsIds: ["1101169505"])
+        )
+        XCTAssertEqual(running.goodsId, "1101169505")
+    }
+
     func testOrderDetail_mapsNestedCompleTimeWhenTopLevelBlank() throws {
         let json = """
         {"id":"id-1","orderNo":"no-1","orderStatus":2,"completeTime":" ",
