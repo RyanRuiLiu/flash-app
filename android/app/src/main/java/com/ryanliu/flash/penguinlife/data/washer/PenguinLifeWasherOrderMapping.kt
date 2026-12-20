@@ -53,7 +53,11 @@ private fun PenguinLifeWasherCombineOrderDto.toSnapshot(): PenguinLifeWasherOrde
         orderId = orderNo,
         orderType = orderType,
         orderStatus = oldOrder?.orderStatus ?: status,
-        completeTime = tradeOrderItems.firstNotNullOfOrNull { item -> item.compleTime },
+        completeTime =
+            tradeOrderItems
+                .firstNotNullOfOrNull { item ->
+                    item.compleTime?.trim()?.takeIf { text -> text.isNotEmpty() }
+                },
         machineFunctionName = tradeOrderItems.firstNotNullOfOrNull { item -> item.skuName },
         markMinutes =
             tradeOrderItems.firstNotNullOfOrNull { item ->
@@ -64,18 +68,26 @@ private fun PenguinLifeWasherCombineOrderDto.toSnapshot(): PenguinLifeWasherOrde
     )
 
 /** `order/detail` → 运行快照。 */
-internal fun PenguinLifeWasherOrderDto.toOrderSnapshot(): PenguinLifeWasherOrderSnapshot =
-    PenguinLifeWasherOrderSnapshot(
-        orderNo = orderNo ?: id.orEmpty(),
-        orderId = id ?: orderNo,
+internal fun PenguinLifeWasherOrderDto.toOrderSnapshot(): PenguinLifeWasherOrderSnapshot {
+    val resolvedId = id?.trim()?.takeIf { text -> text.isNotEmpty() }
+    val resolvedOrderNo = orderNo?.trim()?.takeIf { text -> text.isNotEmpty() } ?: resolvedId ?: ""
+    val resolvedCompleteTime =
+        completeTime?.trim()?.takeIf { text -> text.isNotEmpty() }
+            ?: tradeOrderItem.firstNotNullOfOrNull { item ->
+                item.compleTime?.trim()?.takeIf { text -> text.isNotEmpty() }
+            }
+    return PenguinLifeWasherOrderSnapshot(
+        orderNo = resolvedOrderNo,
+        orderId = resolvedId ?: resolvedOrderNo.takeIf { text -> text.isNotEmpty() },
         orderType = orderType,
         orderStatus = orderStatus,
-        completeTime = completeTime,
+        completeTime = resolvedCompleteTime,
         machineFunctionName = machineFunctionName,
         markMinutes = markMinutes,
         payPrice = payPrice,
         itemCategories = tradeOrderItem.mapNotNull { item -> item.goodsCategory },
     )
+}
 
 /** `payChannelRoute` 渠道。 */
 internal fun PenguinLifeWasherPayChannelDto.toPayChannel(): PenguinLifeWasherPayChannel =

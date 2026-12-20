@@ -26,18 +26,19 @@ func penguinLifeWasherCardState(
     isLoggedIn: Bool,
     nowEpochMs: Int64
 ) -> PenguinLifeWasherCardState {
-    guard let entry else {
-        // 设备状态加载失败（details 无结果）：数值槽回落「—」占位。
-        return PenguinLifeWasherCardState(valueText: "—", action: .none)
-    }
-    if !entry.isWasherCategory {
+    if let entry, !entry.isWasherCategory {
         return PenguinLifeWasherCardState(valueText: entry.label, action: .none)
     }
     if !isLoggedIn {
         return PenguinLifeWasherCardState(valueText: "未登录", action: .none)
     }
+    // 运行中订单是账号维度的权威状态：设备短状态缺失（含未在本地登记的外部订单机台）仍展示倒计时。
     if let runningOrder {
         return washerCardRunningState(runningOrder, nowEpochMs: nowEpochMs)
+    }
+    guard let entry else {
+        // 设备状态加载失败且无运行单：数值槽回落「—」占位。
+        return PenguinLifeWasherCardState(valueText: "—", action: .none)
     }
     return washerCardIdleState(entry)
 }
@@ -46,7 +47,7 @@ private func washerCardRunningState(
     _ runningOrder: PenguinLifeWasherRunningOrder,
     nowEpochMs: Int64
 ) -> PenguinLifeWasherCardState {
-    if let faultText = runningOrder.faultText {
+    if let faultText = runningOrder.faultText?.trimmedNonBlank {
         return PenguinLifeWasherCardState(valueText: faultText, action: .none)
     }
     if let remaining = penguinLifeWasherRemainingText(

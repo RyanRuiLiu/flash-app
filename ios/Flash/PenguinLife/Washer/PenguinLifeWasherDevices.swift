@@ -8,6 +8,9 @@ struct PenguinLifeWasherPreset: Equatable {
 
 /// 个人洗衣机清单：开发期配置（goodsId 为同园区洗衣机），无运行时自定义。
 enum PenguinLifeWasherDevices {
+    /// 仅由账号运行单发现、尚无本地名称的设备展示名。
+    static let fallbackName = "洗衣机"
+
     static let all: [PenguinLifeWasherPreset] = [
         PenguinLifeWasherPreset(goodsId: "1101169505", name: "4号-左"),
         PenguinLifeWasherPreset(goodsId: "1101169506", name: "5号-中"),

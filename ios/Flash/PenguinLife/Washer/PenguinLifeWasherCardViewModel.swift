@@ -5,7 +5,7 @@ import Foundation
 struct PenguinLifeWasherCardUiState: Equatable {
     var isLoading: Bool = true
     var isLoggedIn: Bool = false
-    /// 格子清单：预设机在前，扫码添加的动态机在后。
+    /// 格子清单：预设机在前，扫码添加的动态机居中，仅由账号运行单发现的机台在后。
     var devices: [PenguinLifeWasherPreset] = []
     var entries: [String: PenguinLifeWasherStatusEntry?] = [:]
     var runningOrders: [String: PenguinLifeWasherRunningOrder] = [:]
@@ -80,12 +80,23 @@ final class PenguinLifeWasherCardViewModel: ObservableObject {
 
     private func publishCardState() {
         let scanned = scannedStore.entries
+        let persistent = presetDevices + scanned.map { item in
+            PenguinLifeWasherPreset(goodsId: item.goodsId, name: item.name)
+        }
+        let persistentIds = Set(persistent.map { $0.goodsId })
+        let ephemeral = runningOrders.keys
+            .filter { goodsId in !persistentIds.contains(goodsId) }
+            .sorted()
+            .map { goodsId in
+                PenguinLifeWasherPreset(
+                    goodsId: goodsId,
+                    name: PenguinLifeWasherDevices.fallbackName
+                )
+            }
         cardState = PenguinLifeWasherCardUiState(
             isLoading: isLoading,
             isLoggedIn: isLoggedIn,
-            devices: presetDevices + scanned.map { item in
-                PenguinLifeWasherPreset(goodsId: item.goodsId, name: item.name)
-            },
+            devices: persistent + ephemeral,
             entries: entries,
             runningOrders: runningOrders
         )
@@ -119,7 +130,7 @@ final class PenguinLifeWasherCardViewModel: ObservableObject {
                 let ordersTask = Task { @MainActor [weak self] in
                     guard let self else { return Result<Bool, Error>.success(false) }
                     if self.sessionHolder.session.isLoggedIn {
-                        return await self.refreshRunningOrders(goodsIds: goodsIds)
+                        return await self.refreshRunningOrders()
                     }
                     self.runningOrders = [:]
                     self.publishCardState()
@@ -207,7 +218,7 @@ final class PenguinLifeWasherCardViewModel: ObservableObject {
     }
 
     /// 返回 order/list 是否成功（本人会话有效证明，供剔除步骤防误删）。
-    private func refreshRunningOrders(goodsIds: Set<String>) async -> Result<Bool, Error> {
+    private func refreshRunningOrders() async -> Result<Bool, Error> {
         let items: [PenguinLifeWasherOrderListItem]
         do {
             items = try await orderRepository.fetchWasherStatusOrders(
@@ -216,14 +227,14 @@ final class PenguinLifeWasherCardViewModel: ObservableObject {
             )
         } catch {
             OperationTrace.failure(logger, error, "运行订单刷新失败，运行单已清空")
-            runningOrders = await refreshRegisteredOrders(goodsIds: goodsIds)
+            runningOrders = await refreshRegisteredOrders()
             publishCardState()
             return .failure(error)
         }
         let repository = orderRepository
         let own = await withTaskGroup(of: PenguinLifeWasherRunningOrder.self) { group in
             for item in items {
-                guard let order = item.toWasherRunningOrder(goodsIds: goodsIds) else { continue }
+                guard let order = item.toWasherRunningOrder() else { continue }
                 group.addTask {
                     let withTime = await order.withServerCompleteTime { orderId in
                         try? await repository.fetchOrderDetail(orderId: orderId, payToken: nil)
@@ -239,7 +250,7 @@ final class PenguinLifeWasherCardViewModel: ObservableObject {
             }
             return result
         }
-        let registered = await refreshRegisteredOrders(goodsIds: goodsIds)
+        let registered = await refreshRegisteredOrders()
         // 同设备并存时登记单优先（物理上同一台机器不会同时运行两单）。
         runningOrders = own.merging(registered) { _, registeredOrder in registeredOrder }
         publishCardState()
@@ -259,7 +270,7 @@ final class PenguinLifeWasherCardViewModel: ObservableObject {
                     payToken: entry.payToken
                 )
                 // 订单状态未知（响应缺字段）不算终结，防误删。
-                if let status = detail.orderStatus, status != PenguinLifeWasherOrderStatus.running {
+                if let status = detail.orderStatus, PenguinLifeWasherOrderStatus.isTerminal(status) {
                     removeScannedIfUnchanged(entry)
                 }
             } catch {
@@ -286,11 +297,12 @@ final class PenguinLifeWasherCardViewModel: ObservableObject {
         let order: PenguinLifeWasherRunningOrder?
         let error: Error?
         var keepRegistration: Bool = false
+        var pendingStatus: Int?
     }
 
     /// 登记订单：逐笔按订单号查询运行态与故障；终态或会话失效即移除登记。
-    private func refreshRegisteredOrders(goodsIds: Set<String>) async -> [String: PenguinLifeWasherRunningOrder] {
-        let registered = runningOrderStore.entries.filter { goodsIds.contains($0.goodsId) }
+    private func refreshRegisteredOrders() async -> [String: PenguinLifeWasherRunningOrder] {
+        let registered = runningOrderStore.entries
         if registered.isEmpty {
             return [:]
         }
@@ -303,8 +315,8 @@ final class PenguinLifeWasherCardViewModel: ObservableObject {
                             orderId: entry.orderId,
                             payToken: entry.payToken
                         )
-                        // 订单状态未知（响应缺字段）不算终结，保留登记待下次刷新。
-                        if detail.orderStatus == nil {
+                        // 订单状态未知或尚未终结（待支付/退款中）保留登记；仅终态移除。
+                        guard let status = detail.orderStatus else {
                             return RegisteredFetchOutcome(
                                 entry: entry,
                                 order: nil,
@@ -313,7 +325,13 @@ final class PenguinLifeWasherCardViewModel: ObservableObject {
                             )
                         }
                         guard let order = detail.toWasherRunningOrder(goodsId: entry.goodsId) else {
-                            return RegisteredFetchOutcome(entry: entry, order: nil, error: nil)
+                            return RegisteredFetchOutcome(
+                                entry: entry,
+                                order: nil,
+                                error: nil,
+                                keepRegistration: !PenguinLifeWasherOrderStatus.isTerminal(status),
+                                pendingStatus: status
+                            )
                         }
                         let enriched = await order.withFaultText { orderNo in
                             await repository.fetchFaultSolution(orderNo: orderNo, payToken: entry.payToken)
@@ -347,12 +365,13 @@ final class PenguinLifeWasherCardViewModel: ObservableObject {
                     runningOrderStore.remove(orderId: entry.orderId)
                 }
             } else if outcome.keepRegistration {
+                let status = outcome.pendingStatus.map(String.init) ?? "unknown"
                 OperationTrace.event(
                     logger: logger,
-                    action: "washer-register-unknown-status",
+                    action: "washer-register-nonterminal",
                     category: "process",
                     outcome: nil,
-                    message: "登记订单状态未知，保留登记待重试 orderId=\(entry.orderId)"
+                    message: "登记订单尚未终结，保留登记待重试 orderId=\(entry.orderId) status=\(status)"
                 )
             } else {
                 runningOrderStore.remove(orderId: entry.orderId)

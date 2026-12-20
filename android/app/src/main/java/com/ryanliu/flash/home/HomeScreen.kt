@@ -96,6 +96,8 @@ fun HomeScreen(
         }
         HomeForegroundRefreshEffect { refreshAll("foreground") }
         HomeNetworkRefreshEffect(networkViewModel.restored) { refreshAll("network-restored") }
+        // 页面重新进入组合树（冷启动 / 详情页返回）时刷新全部卡片，与 iOS 首页可见即刷新一致。
+        LaunchedEffect(Unit) { refreshAll("home-visible") }
         HomePullToRefreshContent(
             onNavigateToScan = onNavigateToScan,
             onOpenWasher = onOpenWasher,
@@ -151,7 +153,7 @@ private fun HomePullToRefreshContent(
     }
 }
 
-/** 仅 ON_STOP → ON_START 触发；冷启动首刷走 ViewModel 登录态跃迁，设置页返回不刷新。 */
+/** 后台回到前台（ON_STOP → ON_START）触发；页面重新进入由 HomeScreen 组合期刷新触发。 */
 @Composable
 private fun HomeForegroundRefreshEffect(onRefresh: () -> Unit) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle

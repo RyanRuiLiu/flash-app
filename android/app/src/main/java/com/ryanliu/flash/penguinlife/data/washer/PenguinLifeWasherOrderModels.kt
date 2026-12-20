@@ -45,9 +45,16 @@ data class PenguinLifeWasherCombineDetail(
 
 /** `orderStatus` 取值：0=待支付、1=已失效、2=使用中、3=已完成、4=退款中、5=已退款。 */
 object PenguinLifeWasherOrderStatus {
+    const val PENDING = 0
     const val INVALID = 1
     const val RUNNING = 2
     const val COMPLETED = 3
+    const val REFUNDING = 4
+    const val REFUNDED = 5
+
+    /** 订单已终结（不可再进入使用中）：已失效、已完成、已退款。 */
+    fun isTerminal(status: Int): Boolean =
+        status == INVALID || status == COMPLETED || status == REFUNDED
 }
 
 /** 单个订单/子订单的运行快照。 */

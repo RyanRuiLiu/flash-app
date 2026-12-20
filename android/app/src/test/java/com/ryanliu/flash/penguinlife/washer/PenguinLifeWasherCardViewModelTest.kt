@@ -9,6 +9,9 @@ import com.ryanliu.flash.penguinlife.core.PenguinLifeSessionHolder
 import com.ryanliu.flash.penguinlife.data.washer.FakeCatalog
 import com.ryanliu.flash.penguinlife.data.washer.FakeDeviceRepository
 import com.ryanliu.flash.penguinlife.data.washer.FakeOrderRepository
+import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherDevices
+import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherOrderListItem
+import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherRunningOrderEntry
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherRunningOrderStore
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherScannedEntry
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherScannedStore
@@ -25,6 +28,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -47,6 +51,7 @@ internal class PenguinLifeWasherCardViewModelTest {
 
     private val testDispatcher = StandardTestDispatcher()
     private lateinit var scannedStore: PenguinLifeWasherScannedStore
+    private lateinit var runningOrderStore: PenguinLifeWasherRunningOrderStore
     private lateinit var orderRepository: FakeOrderRepository
     private lateinit var deviceRepository: FakeDeviceRepository
     private lateinit var sessionStore: PenguinLifeLocalSessionStore
@@ -76,7 +81,7 @@ internal class PenguinLifeWasherCardViewModelTest {
                     ),
                 secretCipher = PassThroughCipher(),
             )
-        val runningOrderStore =
+        runningOrderStore =
             PenguinLifeWasherRunningOrderStore(
                 dataStore =
                     PreferenceDataStoreFactory.create(
@@ -212,6 +217,106 @@ internal class PenguinLifeWasherCardViewModelTest {
             assertEquals(3, state.entries.size)
             assertTrue(state.entries.values.all { entry -> entry == null })
         }
+
+    @Test
+    fun prune_refundingOrderKeepsScanned() =
+        runTest {
+            sessionStore.saveSession(PenguinLifeSession(token = "tk", phone = "138"))
+            registerScanned()
+            orderRepository.orderDetailStatus = 4
+            viewModel.refreshOnEntry()
+            advanceUntilIdle()
+            assertEquals(1, scannedStore.entries.first().size)
+        }
+
+    @Test
+    fun externalOrder_unknownDevice_addsEphemeralColumn() =
+        runTest {
+            sessionStore.saveSession(PenguinLifeSession(token = "tk", phone = "138"))
+            orderRepository.statusOrders =
+                listOf(runningListItem(goodsId = "9999", orderId = "external-unknown"))
+            orderRepository.orderDetailCompleteTime = "2026-12-20 23:30:00"
+            viewModel.refreshOnEntry()
+            advanceUntilIdle()
+            val state = viewModel.cardState.value
+            val device = state.devices.lastOrNull()
+            assertEquals("9999", device?.goodsId)
+            assertEquals(PenguinLifeWasherDevices.FALLBACK_NAME, device?.name)
+            assertNotNull(state.runningOrders["9999"]?.completeTimeEpochMs)
+        }
+
+    @Test
+    fun externalOrder_showsCountdownFromListAndDetail() =
+        runTest {
+            sessionStore.saveSession(PenguinLifeSession(token = "tk", phone = "138"))
+            orderRepository.statusOrders =
+                listOf(runningListItem(goodsId = FakeCatalog.GOODS_ID, orderId = "external-1"))
+            orderRepository.orderDetailCompleteTime = "2026-12-20 23:30:00"
+            viewModel.refreshOnEntry()
+            advanceUntilIdle()
+            val running = viewModel.cardState.value.runningOrders[FakeCatalog.GOODS_ID]
+            assertNotNull(running)
+            assertEquals("external-1", running?.orderId)
+            assertNotNull(running?.completeTimeEpochMs)
+        }
+
+    @Test
+    fun externalOrder_detailFailureUsesListCompleteTime() =
+        runTest {
+            sessionStore.saveSession(PenguinLifeSession(token = "tk", phone = "138"))
+            orderRepository.statusOrders =
+                listOf(
+                    runningListItem(
+                        goodsId = FakeCatalog.GOODS_ID,
+                        orderId = "external-2",
+                        completeTime = "2026-12-20 23:30:00",
+                    ),
+                )
+            orderRepository.failDetail = true
+            viewModel.refreshOnEntry()
+            advanceUntilIdle()
+            val running = viewModel.cardState.value.runningOrders[FakeCatalog.GOODS_ID]
+            assertNotNull(running?.completeTimeEpochMs)
+        }
+
+    @Test
+    fun registeredOrder_pendingStatusKeepsRegistrationUntilTerminal() =
+        runTest {
+            sessionStore.saveSession(PenguinLifeSession(token = "tk", phone = "138"))
+            advanceUntilIdle()
+            runningOrderStore.register(
+                PenguinLifeWasherRunningOrderEntry(
+                    orderId = "reg-1",
+                    goodsId = FakeCatalog.GOODS_ID,
+                    payToken = null,
+                    createdAt = 1L,
+                ),
+            )
+            orderRepository.orderDetailStatus = 0
+            viewModel.refreshOnEntry()
+            advanceUntilIdle()
+            assertTrue(runningOrderStore.entries.first().any { entry -> entry.orderId == "reg-1" })
+
+            orderRepository.orderDetailStatus = 3
+            viewModel.refreshOnEntry()
+            advanceUntilIdle()
+            assertTrue(runningOrderStore.entries.first().isEmpty())
+        }
+
+    private fun runningListItem(
+        goodsId: String,
+        orderId: String,
+        completeTime: String? = null,
+    ): PenguinLifeWasherOrderListItem {
+        val fields = mutableMapOf<String, String?>("id" to orderId, "orderStatus" to "2")
+        if (completeTime != null) {
+            fields["completeTime"] = completeTime
+        }
+        return PenguinLifeWasherOrderListItem(
+            fields = fields,
+            tradeOrderItems = listOf(mapOf("goodsId" to goodsId)),
+        )
+    }
 
     private companion object {
         const val SCANNED_GOODS_ID = "1101177777"

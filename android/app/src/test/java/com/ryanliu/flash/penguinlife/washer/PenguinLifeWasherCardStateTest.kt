@@ -144,6 +144,38 @@ class PenguinLifeWasherCardStateTest {
         assertEquals(PenguinLifeWasherCardAction.None, state.action)
     }
 
+    @Test
+    fun runningOrderWithoutEntry_showsRemainingTime() {
+        val now = 1_700_000_000_000L
+        val state =
+            penguinLifeWasherCardState(
+                entry = null,
+                runningOrder = runningOrder(completeTimeEpochMs = now + 61_000L),
+                isLoggedIn = true,
+                nowEpochMs = now,
+            )
+
+        assertEquals("01:01", state.valueText)
+        assertEquals(PenguinLifeWasherCardAction.None, state.action)
+    }
+
+    @Test
+    fun runningOrderBlankFault_fallsBackToRemainingTime() {
+        val now = 1_700_000_000_000L
+        val state =
+            penguinLifeWasherCardState(
+                entry = null,
+                runningOrder =
+                    runningOrder(completeTimeEpochMs = now + 61_000L)
+                        .copy(faultText = "  "),
+                isLoggedIn = true,
+                nowEpochMs = now,
+            )
+
+        assertEquals("01:01", state.valueText)
+        assertEquals(PenguinLifeWasherCardAction.None, state.action)
+    }
+
     private companion object {
         fun idleEntry(): PenguinLifeWasherStatusEntry =
             PenguinLifeWasherStatusEntry(

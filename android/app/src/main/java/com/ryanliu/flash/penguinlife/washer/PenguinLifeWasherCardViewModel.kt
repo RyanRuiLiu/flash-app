@@ -11,9 +11,11 @@ import com.ryanliu.flash.penguinlife.data.penguinLifeBusinessMessageOrNull
 import com.ryanliu.flash.penguinlife.data.toWasherStatusEntry
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherDevices
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherOrderRepository
+import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherOrderSnapshot
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherOrderStatus
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherPreset
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherRunningOrder
+import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherRunningOrderEntry
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherRunningOrderStore
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherScannedEntry
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherScannedStore
@@ -45,7 +47,7 @@ private val log = LoggerFactory.getLogger("PenguinLifeWasherCardViewModel")
 internal data class PenguinLifeWasherCardUiState(
     val isLoading: Boolean = true,
     val isLoggedIn: Boolean = false,
-    /** 格子清单：预设机在前，扫码添加的动态机在后。 */
+    /** 格子清单：预设机在前，扫码添加的动态机居中，仅由账号运行单发现的机台在后。 */
     val devices: List<PenguinLifeWasherPreset> = emptyList(),
     val entries: Map<String, PenguinLifeWasherStatusEntry?> = emptyMap(),
     val runningOrders: Map<String, PenguinLifeWasherRunningOrder> = emptyMap(),
@@ -110,14 +112,26 @@ internal class PenguinLifeWasherCardViewModel
                 sessionStore.session,
                 scannedStore.entries,
             ) { entryMap, orders, loading, session, scanned ->
+                val persistent =
+                    presetDevices +
+                        scanned.map { item ->
+                            PenguinLifeWasherPreset(goodsId = item.goodsId, name = item.name)
+                        }
+                val persistentIds = persistent.map { preset -> preset.goodsId }.toSet()
+                val ephemeral =
+                    orders.keys
+                        .filter { goodsId -> goodsId !in persistentIds }
+                        .sorted()
+                        .map { goodsId ->
+                            PenguinLifeWasherPreset(
+                                goodsId = goodsId,
+                                name = PenguinLifeWasherDevices.FALLBACK_NAME,
+                            )
+                        }
                 PenguinLifeWasherCardUiState(
                     isLoading = loading,
                     isLoggedIn = session.isLoggedIn,
-                    devices =
-                        presetDevices +
-                            scanned.map { item ->
-                                PenguinLifeWasherPreset(goodsId = item.goodsId, name = item.name)
-                            },
+                    devices = persistent + ephemeral,
                     entries = entryMap,
                     runningOrders = orders,
                 )
@@ -151,7 +165,7 @@ internal class PenguinLifeWasherCardViewModel
                             val orders =
                                 async {
                                     if (sessionStore.session.value.isLoggedIn) {
-                                        refreshRunningOrders(goodsIds)
+                                        refreshRunningOrders()
                                     } else {
                                         runningOrders.value = emptyMap()
                                         Result.success(false)
@@ -208,7 +222,7 @@ internal class PenguinLifeWasherCardViewModel
         }
 
         /** 返回 order/list 是否成功（本人会话有效证明，供剔除步骤防误删）。 */
-        private suspend fun refreshRunningOrders(goodsIds: Set<String>): Result<Boolean> {
+        private suspend fun refreshRunningOrders(): Result<Boolean> {
             val result =
                 orderRepository.fetchWasherStatusOrders(
                     pageSize = PAGE_SIZE,
@@ -216,7 +230,7 @@ internal class PenguinLifeWasherCardViewModel
                 )
             if (result.isFailure) {
                 OperationTrace.failure(log, result.exceptionOrNull(), "运行订单刷新失败，运行单已清空")
-                runningOrders.value = refreshRegisteredOrders(goodsIds)
+                runningOrders.value = refreshRegisteredOrders()
                 return Result.failure(
                     result.exceptionOrNull() ?: IllegalStateException("washer order list failed"),
                 )
@@ -225,7 +239,7 @@ internal class PenguinLifeWasherCardViewModel
                 coroutineScope {
                     result
                         .getOrDefault(emptyList())
-                        .mapNotNull { item -> item.toWasherRunningOrder(goodsIds) }
+                        .mapNotNull { item -> item.toWasherRunningOrder() }
                         .map { order ->
                             async {
                                 order
@@ -237,15 +251,15 @@ internal class PenguinLifeWasherCardViewModel
                             }
                         }.awaitAll()
                 }.associateBy { order -> order.goodsId }
-            val registered = refreshRegisteredOrders(goodsIds)
+            val registered = refreshRegisteredOrders()
             // 同设备并存时登记单优先（物理上同一台机器不会同时运行两单）。
             runningOrders.value = own + registered
             return Result.success(true)
         }
 
         /**
-         * 扫码登记剔除：无运行单且订单已终结（完成/失效/判非）即移除，
-         * 状态未知与传输失败保留待重试。
+         * 扫码登记剔除：无运行单且订单已终结（完成/失效/已退款）即移除，
+         * 待支付/退款中、状态未知与传输失败保留待重试。
          */
         private suspend fun pruneScannedDevices(scanned: List<PenguinLifeWasherScannedEntry>) {
             scanned.forEach { entry ->
@@ -256,9 +270,9 @@ internal class PenguinLifeWasherCardViewModel
                     .fetchOrderDetail(entry.orderId, payToken = entry.payToken)
                     .fold(
                         onSuccess = { detail ->
-                            // 订单状态未知（响应缺字段）不算终结，防误删。
+                            // 订单状态未知（响应缺字段）或尚未终结不算终结，防误删。
                             val status = detail.orderStatus
-                            if (status != null && status != PenguinLifeWasherOrderStatus.RUNNING) {
+                            if (status != null && PenguinLifeWasherOrderStatus.isTerminal(status)) {
                                 removeIfUnchanged(entry)
                             }
                         },
@@ -287,67 +301,92 @@ internal class PenguinLifeWasherCardViewModel
         }
 
         /** 登记订单：逐笔按订单号查询运行态与故障（星火用池会话，非星火用本人会话）；终态或会话失效即移除登记。 */
-        private suspend fun refreshRegisteredOrders(
-            goodsIds: Set<String>,
-        ): Map<String, PenguinLifeWasherRunningOrder> {
+        private suspend fun refreshRegisteredOrders(): Map<String, PenguinLifeWasherRunningOrder> {
             val entries = runningOrderStore.entries.first()
             if (entries.isEmpty()) {
                 return emptyMap()
             }
             return coroutineScope {
                 entries
-                    .filter { entry -> entry.goodsId in goodsIds }
-                    .map { entry ->
-                        async {
-                            orderRepository
-                                .fetchOrderDetail(entry.orderId, payToken = entry.payToken)
-                                .fold(
-                                    onSuccess = { detail ->
-                                        if (detail.orderStatus == null) {
-                                            // 订单状态未知（响应缺字段）不算终结，保留登记待下次刷新。
-                                            OperationTrace.event(
-                                                logger = log,
-                                                action = "washer-register-unknown-status",
-                                                category = "process",
-                                                outcome = null,
-                                                message = "登记订单状态未知，保留登记待重试 orderId={}",
-                                                entry.orderId,
-                                            )
-                                            null
-                                        } else {
-                                            val order =
-                                                detail
-                                                    .toWasherRunningOrder(entry.goodsId)
-                                                    ?.withFaultText { orderNo ->
-                                                        orderRepository.fetchFaultSolution(
-                                                            orderNo,
-                                                            payToken = entry.payToken,
-                                                        )
-                                                    }
-                                            if (order == null) {
-                                                runningOrderStore.remove(entry.orderId)
-                                            }
-                                            order?.let { entry.goodsId to it }
-                                        }
-                                    },
-                                    onFailure = { error ->
-                                        // 传输失败保留登记待下次刷新重试；服务端明确
-                                        // 判非（已完成 / 判非本单 / token 失效）才移除。
-                                        val transport =
-                                            error.penguinLifeBusinessMessageOrNull() == null
-                                        if (transport) {
-                                            OperationTrace.failure(log, error, "登记订单状态查询失败，保留登记待重试")
-                                        } else {
-                                            OperationTrace.failure(log, error, "登记订单判定失效，移除登记")
-                                            runningOrderStore.remove(entry.orderId)
-                                        }
-                                        null
-                                    },
-                                )
-                        }
-                    }.awaitAll()
+                    .map { entry -> async { refreshRegisteredOrder(entry) } }
+                    .awaitAll()
                     .filterNotNull()
                     .toMap()
+            }
+        }
+
+        private suspend fun refreshRegisteredOrder(
+            entry: PenguinLifeWasherRunningOrderEntry,
+        ): Pair<String, PenguinLifeWasherRunningOrder>? =
+            orderRepository
+                .fetchOrderDetail(entry.orderId, payToken = entry.payToken)
+                .fold(
+                    onSuccess = { detail -> handleRegisteredDetail(entry, detail) },
+                    onFailure = { error ->
+                        handleRegisteredFailure(entry, error)
+                        null
+                    },
+                )
+
+        private suspend fun handleRegisteredDetail(
+            entry: PenguinLifeWasherRunningOrderEntry,
+            detail: PenguinLifeWasherOrderSnapshot,
+        ): Pair<String, PenguinLifeWasherRunningOrder>? {
+            val status = detail.orderStatus
+            return when {
+                status == null -> {
+                    // 订单状态未知（响应缺字段）不算终结，保留登记待下次刷新。
+                    OperationTrace.event(
+                        logger = log,
+                        action = "washer-register-unknown-status",
+                        category = "process",
+                        outcome = null,
+                        message = "登记订单状态未知，保留登记待重试 orderId={}",
+                        entry.orderId,
+                    )
+                    null
+                }
+
+                PenguinLifeWasherOrderStatus.isTerminal(status) -> {
+                    runningOrderStore.remove(entry.orderId)
+                    null
+                }
+
+                else -> {
+                    val order =
+                        detail.toWasherRunningOrder(entry.goodsId)?.withFaultText { orderNo ->
+                            orderRepository.fetchFaultSolution(orderNo, payToken = entry.payToken)
+                        }
+                    if (order != null) {
+                        entry.goodsId to order
+                    } else {
+                        // 待支付 / 退款中等非终态保留登记，待下次刷新继续追踪。
+                        OperationTrace.event(
+                            logger = log,
+                            action = "washer-register-nonterminal",
+                            category = "process",
+                            outcome = null,
+                            message = "登记订单尚未终结，保留登记待重试 orderId={} status={}",
+                            entry.orderId,
+                            status,
+                        )
+                        null
+                    }
+                }
+            }
+        }
+
+        private suspend fun handleRegisteredFailure(
+            entry: PenguinLifeWasherRunningOrderEntry,
+            error: Throwable,
+        ) {
+            // 传输失败保留登记待下次刷新重试；服务端明确
+            // 判非（已完成 / 判非本单 / token 失效）才移除。
+            if (error.penguinLifeBusinessMessageOrNull() == null) {
+                OperationTrace.failure(log, error, "登记订单状态查询失败，保留登记待重试")
+            } else {
+                OperationTrace.failure(log, error, "登记订单判定失效，移除登记")
+                runningOrderStore.remove(entry.orderId)
             }
         }
 

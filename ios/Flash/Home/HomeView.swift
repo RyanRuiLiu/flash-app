@@ -8,6 +8,7 @@ struct HomeView: View {
     @ObservedObject var cardViewModel: PenguinLifeWasherCardViewModel
     @ObservedObject var deviceControlViewModel: PenguinLifeDeviceControlCardViewModel
     @ObservedObject var showerCardViewModel: ShowerStatusCardViewModel
+    let isActive: Bool
     let onNavigateToSettings: () -> Void
     let onNavigateToScan: () -> Void
     let onOpenWasher: (String, String) -> Void
@@ -53,17 +54,17 @@ struct HomeView: View {
         }
         .background(FlashColors.background.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
-        .onAppear {
-            registerNetworkRestore()
-            refreshAll(trigger: "foreground")
-        }
-        .onDisappear {
-            if let id = restoredHandlerId {
-                NetworkWatcher.shared.removeRestoredHandler(id)
-                restoredHandlerId = nil
+        .onChange(of: isActive, initial: true) { _, active in
+            if active {
+                registerNetworkRestore()
+                refreshAll(trigger: "home-visible")
+            } else {
+                removeNetworkRestore()
             }
         }
+        .onDisappear { removeNetworkRestore() }
         .onChange(of: scenePhase) { _, phase in
+            guard isActive else { return }
             if phase == .background {
                 wasBackground = true
             } else if phase == .active && wasBackground {
@@ -120,6 +121,12 @@ struct HomeView: View {
                 showerCardViewModel?.refresh()
             }
         }
+    }
+
+    private func removeNetworkRestore() {
+        guard let id = restoredHandlerId else { return }
+        NetworkWatcher.shared.removeRestoredHandler(id)
+        restoredHandlerId = nil
     }
 }
 

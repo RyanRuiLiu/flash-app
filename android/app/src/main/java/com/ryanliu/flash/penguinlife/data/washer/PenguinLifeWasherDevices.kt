@@ -8,6 +8,9 @@ data class PenguinLifeWasherPreset(
 
 /** 个人洗衣机清单：开发期配置（goodsId 为同园区洗衣机），无运行时自定义。 */
 object PenguinLifeWasherDevices {
+    /** 仅由账号运行单发现、尚无本地名称的设备展示名。 */
+    const val FALLBACK_NAME = "洗衣机"
+
     val ALL: List<PenguinLifeWasherPreset> =
         listOf(
             PenguinLifeWasherPreset(goodsId = "1101169505", name = "4号-左"),

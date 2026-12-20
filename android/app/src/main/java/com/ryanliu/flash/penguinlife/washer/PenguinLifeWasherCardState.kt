@@ -39,15 +39,7 @@ internal fun penguinLifeWasherCardState(
     nowEpochMs: Long,
 ): PenguinLifeWasherCardState =
     when {
-        // 设备状态加载失败（details 无结果）：数值槽回落「—」占位。
-        entry == null -> {
-            PenguinLifeWasherCardState(
-                valueText = "—",
-                action = PenguinLifeWasherCardAction.None,
-            )
-        }
-
-        !entry.isWasherCategory -> {
+        entry != null && !entry.isWasherCategory -> {
             PenguinLifeWasherCardState(
                 valueText = entry.label,
                 action = PenguinLifeWasherCardAction.None,
@@ -58,8 +50,17 @@ internal fun penguinLifeWasherCardState(
             PenguinLifeWasherCardState("未登录", PenguinLifeWasherCardAction.None)
         }
 
+        // 运行中订单是账号维度的权威状态：设备短状态缺失（含未在本地登记的外部订单机台）仍展示倒计时。
         runningOrder != null -> {
             runningState(runningOrder, nowEpochMs)
+        }
+
+        // 设备状态加载失败且无运行单：数值槽回落「—」占位。
+        entry == null -> {
+            PenguinLifeWasherCardState(
+                valueText = "—",
+                action = PenguinLifeWasherCardAction.None,
+            )
         }
 
         else -> {
@@ -71,9 +72,10 @@ private fun runningState(
     runningOrder: PenguinLifeWasherRunningOrder,
     nowEpochMs: Long,
 ): PenguinLifeWasherCardState {
-    if (runningOrder.faultText != null) {
+    val faultText = runningOrder.faultText?.trim()?.takeIf { text -> text.isNotEmpty() }
+    if (faultText != null) {
         return PenguinLifeWasherCardState(
-            runningOrder.faultText,
+            faultText,
             PenguinLifeWasherCardAction.None,
         )
     }

@@ -70,6 +70,8 @@ internal class FakeOrderRepository : PenguinLifeWasherOrderRepository {
     /** 指定 token 的测价返回传输失败，用于候选失败隔离。 */
     var failPreviewTokens: Set<String> = emptySet()
     var orderDetailStatus: Int? = 2
+    var orderDetailCompleteTime: String? = null
+    var statusOrders: List<PenguinLifeWasherOrderListItem> = emptyList()
     var failDetail = false
     var failStatusOrders = false
     var orderDetailCalls = 0
@@ -201,7 +203,7 @@ internal class FakeOrderRepository : PenguinLifeWasherOrderRepository {
                 orderId = orderId,
                 orderType = null,
                 orderStatus = orderDetailStatus,
-                completeTime = null,
+                completeTime = orderDetailCompleteTime,
                 machineFunctionName = "标准洗",
                 markMinutes = 30,
                 payPrice = "3.00",
@@ -213,7 +215,12 @@ internal class FakeOrderRepository : PenguinLifeWasherOrderRepository {
     override suspend fun fetchWasherStatusOrders(
         pageSize: String,
         displayTag: String,
-    ): Result<List<PenguinLifeWasherOrderListItem>> = Result.success(emptyList())
+    ): Result<List<PenguinLifeWasherOrderListItem>> =
+        if (failStatusOrders) {
+            Result.failure(java.io.IOException("断"))
+        } else {
+            Result.success(statusOrders)
+        }
 
     override suspend fun fetchShopOutline(
         orgId: Long,

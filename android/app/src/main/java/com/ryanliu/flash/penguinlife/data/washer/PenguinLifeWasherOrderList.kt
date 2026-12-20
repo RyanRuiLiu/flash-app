@@ -3,6 +3,7 @@ package com.ryanliu.flash.penguinlife.data.washer
 import com.ryanliu.flash.core.logging.OperationTrace
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.slf4j.LoggerFactory
@@ -30,18 +31,25 @@ internal data class PenguinLifeWasherGoodsPick(
 
 /** `order/list` 的 `data.list[]` 单项 → 弱 schema 视图；非对象丢弃。 */
 internal fun JsonObject.toWasherOrderListItem(): PenguinLifeWasherOrderListItem? {
-    val fields = entries.associate { (key, element) -> key to (element as? JsonPrimitive)?.content }
+    val fields = entries.associate { (key, element) -> key to element.scalarContent() }
     val items =
         (this["tradeOrderItem"] as? JsonArray)
             ?.mapNotNull { entry -> entry as? JsonObject }
             ?.map { entry ->
                 entry.entries.associate { (key, element) ->
-                    key to
-                        (element as? JsonPrimitive)?.content
+                    key to element.scalarContent()
                 }
             }.orEmpty()
     return PenguinLifeWasherOrderListItem(fields = fields, tradeOrderItems = items)
 }
+
+/** JSON 标量文本；`null` 与对象/数组按缺失处理（与 iOS 端 `JSONValue` 映射一致）。 */
+private fun JsonElement?.scalarContent(): String? =
+    when (this) {
+        null, is JsonNull -> null
+        is JsonPrimitive -> content
+        else -> null
+    }
 
 /** `order/list` 响应 data 载荷 → 列表项视图；仅认 `list` 对象数组。 */
 internal fun parseWasherOrderListItems(data: JsonElement?): List<PenguinLifeWasherOrderListItem> =
@@ -51,11 +59,21 @@ internal fun parseWasherOrderListItems(data: JsonElement?): List<PenguinLifeWash
         ?.mapNotNull { element -> (element as? JsonObject)?.toWasherOrderListItem() }
         .orEmpty()
 
-/** 订单导航 id：`id` → `orderId` → `orderNo` 第一个非空。 */
+/** 订单导航 id：`id` → `orderId` → `orderNo` 第一个非空（去首尾空白）。 */
 internal fun PenguinLifeWasherOrderListItem.navigationId(): String? =
     listOf("id", "orderId", "orderNo").firstNotNullOfOrNull { key ->
-        field(key)?.takeIf { it.isNotBlank() }
+        field(key)?.trim()?.takeIf { text -> text.isNotBlank() }
     }
+
+/** 列表项自带的完成时间：顶层 `completeTime`/`compleTime` 或订单项 `compleTime` 第一个非空。 */
+internal fun PenguinLifeWasherOrderListItem.completeTimeRaw(): String? {
+    listOf("completeTime", "compleTime").forEach { key ->
+        field(key)?.trim()?.takeIf { text -> text.isNotBlank() }?.let { return it }
+    }
+    return tradeOrderItems.firstNotNullOfOrNull { item ->
+        item["compleTime"]?.trim()?.takeIf { text -> text.isNotBlank() }
+    }
+}
 
 /** 订单项内全部 goodsId 候选。 */
 internal fun PenguinLifeWasherOrderListItem.goodsPicks(): List<PenguinLifeWasherGoodsPick> =
@@ -76,12 +94,10 @@ data class PenguinLifeWasherRunningOrder(
     val payPrice: String?,
 )
 
-/** 从订单列表项映射正在使用的洗衣机订单；状态不是使用中或 goodsId 不匹配时返回 null。 */
-internal fun PenguinLifeWasherOrderListItem.toWasherRunningOrder(
-    goodsIds: Set<String>,
-): PenguinLifeWasherRunningOrder? {
-    val goodsId = goodsPicks().map { pick -> pick.goodsId }.firstOrNull { id -> id in goodsIds }
-    val orderId = navigationId()?.takeIf { it.isNotBlank() }
+/** 从订单列表项映射正在使用的洗衣机订单；状态不是使用中或缺少商品/订单标识时返回 null。 */
+internal fun PenguinLifeWasherOrderListItem.toWasherRunningOrder(): PenguinLifeWasherRunningOrder? {
+    val goodsId = goodsPicks().firstOrNull()?.goodsId
+    val orderId = navigationId()
     if (intValue("orderStatus") != PenguinLifeWasherOrderStatus.RUNNING ||
         goodsId == null ||
         orderId == null
@@ -90,9 +106,9 @@ internal fun PenguinLifeWasherOrderListItem.toWasherRunningOrder(
     }
     return PenguinLifeWasherRunningOrder(
         goodsId = goodsId,
-        orderNo = field("orderNo") ?: orderId,
+        orderNo = field("orderNo")?.trim()?.takeIf { text -> text.isNotBlank() } ?: orderId,
         orderId = orderId,
-        completeTimeEpochMs = null,
+        completeTimeEpochMs = penguinLifeWasherParseCompleteTime(completeTimeRaw()),
         machineFunctionName = field("machineFunctionName"),
         markMinutes = intValue("markMinutes"),
         payPrice = field("payPrice"),
@@ -117,13 +133,13 @@ internal fun PenguinLifeWasherOrderSnapshot.toWasherRunningOrder(
     )
 }
 
-/** 用 `order/detail` 的真实完成时间（机器回报，可能长于标记时长）补齐倒计时；失败保持 null，卡片回退「使用中」。 */
+/** 用 `order/detail` 的真实完成时间（机器回报，可能长于标记时长）补齐倒计时；失败保持列表自带值。 */
 internal suspend fun PenguinLifeWasherRunningOrder.withServerCompleteTime(
     fetchDetail: suspend (String) -> Result<PenguinLifeWasherOrderSnapshot>,
 ): PenguinLifeWasherRunningOrder =
     orderId
         ?.let { orderId -> fetchDetail(orderId) }
-        ?.onFailure { error -> OperationTrace.failure(log, error, "订单详情获取失败，倒计时回退标记时长") }
+        ?.onFailure { error -> OperationTrace.failure(log, error, "订单详情获取失败，保留列表完成时间或回退「使用中」") }
         ?.getOrNull()
         ?.let { detail -> penguinLifeWasherParseCompleteTime(detail.completeTime) }
         ?.let { completeTime -> copy(completeTimeEpochMs = completeTime) }

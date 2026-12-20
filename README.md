@@ -49,7 +49,7 @@ xcodebuild build-for-testing \
   CODE_SIGNING_ALLOWED=NO
 ```
 
-无 macOS 环境时，推送涉及 `ios/` 的 `main` 分支变更由 GitHub Actions 工作流 `.github/workflows/ios.yml` 在 macOS runner 上执行同等构建与单元测试，并将未签名真机 IPA 上传为工作流产物。版本发布使用带平台前缀的 SemVer 不可变标签（当前为 `ios-v2.0.0+7`，Git annotated tag）：推送 `ios-v*` 标签时工作流创建正式 GitHub Release 并上传 `Flash-ios-unsigned.ipa`，最新正式版可从 `releases/latest/download/Flash-ios-unsigned.ipa` 下载。
+无 macOS 环境时，推送涉及 `ios/` 的 `main` 分支变更由 GitHub Actions 工作流 `.github/workflows/ios.yml` 在 macOS runner 上执行同等构建与单元测试，并将未签名真机 IPA 上传为工作流产物。版本发布使用带平台前缀的 SemVer 不可变标签（当前为 `ios-v2.0.0+8`，Git annotated tag）：推送 `ios-v*` 标签时工作流创建正式 GitHub Release 并上传 `Flash-ios-unsigned.ipa`，最新正式版可从 `releases/latest/download/Flash-ios-unsigned.ipa` 下载。
 
 ### iOS 真机安装（无 Mac）
 

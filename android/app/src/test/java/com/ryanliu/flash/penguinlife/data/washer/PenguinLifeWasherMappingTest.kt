@@ -1,5 +1,7 @@
 package com.ryanliu.flash.penguinlife.data.washer
 
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherCombineItemDto
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeWasherOrderDto
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
@@ -29,5 +31,26 @@ internal class PenguinLifeWasherMappingTest {
                 .markMinutesFromSkuInfo(),
         )
         assertNull(null.markMinutesFromSkuInfo())
+    }
+
+    @Test
+    fun orderSnapshot_completeTimeFallsBackToTradeOrderItem() {
+        val snapshot =
+            PenguinLifeWasherOrderDto(
+                id = "id-1",
+                orderNo = "no-1",
+                orderStatus = 2,
+                completeTime = " ",
+                tradeOrderItem =
+                    listOf(
+                        PenguinLifeWasherCombineItemDto(
+                            goodsCategory = "00",
+                            compleTime = "2026-12-20 23:30:00",
+                        ),
+                    ),
+            ).toOrderSnapshot()
+        assertEquals("id-1", snapshot.orderId)
+        assertEquals("no-1", snapshot.orderNo)
+        assertEquals("2026-12-20 23:30:00", snapshot.completeTime)
     }
 }

@@ -101,4 +101,24 @@ final class PenguinLifeWasherCardStateTests: XCTestCase {
         )
         XCTAssertEqual(state, PenguinLifeWasherCardState(valueText: "使用中", action: .none))
     }
+
+    func testRunningOrderWithoutEntryStillShowsRemainingText() {
+        let state = penguinLifeWasherCardState(
+            entry: nil,
+            runningOrder: runningOrder(completeTimeEpochMs: 1_000 + 61_000),
+            isLoggedIn: true,
+            nowEpochMs: 1_000
+        )
+        XCTAssertEqual(state, PenguinLifeWasherCardState(valueText: "01:01", action: .none))
+    }
+
+    func testRunningOrderBlankFaultFallsBackToRemainingText() {
+        let state = penguinLifeWasherCardState(
+            entry: nil,
+            runningOrder: runningOrder(completeTimeEpochMs: 1_000 + 61_000, faultText: "  "),
+            isLoggedIn: true,
+            nowEpochMs: 1_000
+        )
+        XCTAssertEqual(state, PenguinLifeWasherCardState(valueText: "01:01", action: .none))
+    }
 }

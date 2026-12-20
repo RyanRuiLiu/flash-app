@@ -17,10 +17,25 @@ struct PenguinLifeWasherOrderListItem: Equatable {
         return Int(raw)
     }
 
-    /// 订单导航 id：`id` → `orderId` → `orderNo` 第一个非空。
+    /// 订单导航 id：`id` → `orderId` → `orderNo` 第一个非空（去首尾空白）。
     func navigationId() -> String? {
         for key in ["id", "orderId", "orderNo"] {
-            if let value = field(key), !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if let value = field(key)?.trimmedNonBlank {
+                return value
+            }
+        }
+        return nil
+    }
+
+    /// 列表项自带的完成时间：顶层 `completeTime`/`compleTime` 或订单项 `compleTime` 第一个非空。
+    func completeTimeRaw() -> String? {
+        for key in ["completeTime", "compleTime"] {
+            if let value = field(key)?.trimmedNonBlank {
+                return value
+            }
+        }
+        for item in tradeOrderItems {
+            if let value = (item["compleTime"] ?? nil)?.trimmedNonBlank {
                 return value
             }
         }
@@ -30,9 +45,7 @@ struct PenguinLifeWasherOrderListItem: Equatable {
     /// 订单项内全部 goodsId 候选。
     func goodsPicks() -> [String] {
         tradeOrderItems.compactMap { item in
-            guard let raw = item["goodsId"] ?? nil else { return nil }
-            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed.isEmpty ? nil : trimmed
+            (item["goodsId"] ?? nil)?.trimmedNonBlank
         }
     }
 }
@@ -103,21 +116,19 @@ private extension Dictionary where Key == String, Value == JSONValue {
 }
 
 extension PenguinLifeWasherOrderListItem {
-    /// 从订单列表项映射正在使用的洗衣机订单；状态不是使用中或 goodsId 不匹配时返回 nil。
-    func toWasherRunningOrder(goodsIds: Set<String>) -> PenguinLifeWasherRunningOrder? {
-        let goodsId = goodsPicks().first { goodsIds.contains($0) }
-        let orderId = navigationId()
+    /// 从订单列表项映射正在使用的洗衣机订单；状态不是使用中或缺少商品/订单标识时返回 nil。
+    func toWasherRunningOrder() -> PenguinLifeWasherRunningOrder? {
         guard intValue("orderStatus") == PenguinLifeWasherOrderStatus.running,
-              let goodsId,
-              let orderId, !orderId.isEmpty
+              let goodsId = goodsPicks().first,
+              let orderId = navigationId()
         else {
             return nil
         }
         return PenguinLifeWasherRunningOrder(
             goodsId: goodsId,
-            orderNo: field("orderNo") ?? orderId,
+            orderNo: field("orderNo")?.trimmedNonBlank ?? orderId,
             orderId: orderId,
-            completeTimeEpochMs: nil,
+            completeTimeEpochMs: penguinLifeWasherParseCompleteTime(completeTimeRaw()),
             faultText: nil,
             machineFunctionName: field("machineFunctionName"),
             markMinutes: intValue("markMinutes"),
@@ -144,7 +155,7 @@ extension PenguinLifeWasherOrderSnapshot {
 }
 
 extension PenguinLifeWasherRunningOrder {
-    /// 用 `order/detail` 的真实完成时间（机器回报，可能长于标记时长）补齐倒计时；失败保持 nil。
+    /// 用 `order/detail` 的真实完成时间（机器回报，可能长于标记时长）补齐倒计时；失败保持列表自带值。
     func withServerCompleteTime(
         fetchDetail: (String) async -> PenguinLifeWasherOrderSnapshot?
     ) async -> PenguinLifeWasherRunningOrder {

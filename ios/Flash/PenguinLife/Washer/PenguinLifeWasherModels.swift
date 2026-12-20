@@ -93,9 +93,17 @@ struct PenguinLifeWasherCombineDetail: Equatable {
 
 /// `orderStatus` 取值：0=待支付、1=已失效、2=使用中、3=已完成、4=退款中、5=已退款。
 enum PenguinLifeWasherOrderStatus {
+    static let pending = 0
     static let invalid = 1
     static let running = 2
     static let completed = 3
+    static let refunding = 4
+    static let refunded = 5
+
+    /// 订单已终结（不可再进入使用中）：已失效、已完成、已退款。
+    static func isTerminal(_ status: Int) -> Bool {
+        status == invalid || status == completed || status == refunded
+    }
 }
 
 /// 单个订单/子订单的运行快照。
@@ -283,7 +291,7 @@ private extension PenguinLifeWasherCombineOrderDto {
             orderId: orderNo,
             orderType: orderType,
             orderStatus: oldOrder?.orderStatus ?? status,
-            completeTime: tradeOrderItems.compactMap { $0.compleTime }.first,
+            completeTime: tradeOrderItems.compactMap { $0.compleTime?.trimmedNonBlank }.first,
             machineFunctionName: tradeOrderItems.compactMap { $0.skuName }.first,
             markMinutes: tradeOrderItems.compactMap { $0.skuInfo.markMinutesFromSkuInfo() }.first,
             payPrice: realPrice ?? tradeOrderItems.compactMap { $0.realPrice }.first,
@@ -294,12 +302,17 @@ private extension PenguinLifeWasherCombineOrderDto {
 
 extension PenguinLifeWasherOrderDto {
     func toOrderSnapshot() -> PenguinLifeWasherOrderSnapshot {
-        PenguinLifeWasherOrderSnapshot(
-            orderNo: orderNo ?? id ?? "",
-            orderId: id ?? orderNo,
+        let resolvedId = id?.trimmedNonBlank
+        let resolvedOrderNo = orderNo?.trimmedNonBlank ?? resolvedId ?? ""
+        let resolvedCompleteTime =
+            completeTime?.trimmedNonBlank
+                ?? tradeOrderItem.compactMap { $0.compleTime?.trimmedNonBlank }.first
+        return PenguinLifeWasherOrderSnapshot(
+            orderNo: resolvedOrderNo,
+            orderId: resolvedId ?? resolvedOrderNo.trimmedNonBlank,
             orderType: orderType,
             orderStatus: orderStatus,
-            completeTime: completeTime,
+            completeTime: resolvedCompleteTime,
             machineFunctionName: machineFunctionName,
             markMinutes: markMinutes,
             payPrice: payPrice,

@@ -78,6 +78,7 @@ struct FlashRootView: View {
                 cardViewModel: router.container.washerCardViewModel,
                 deviceControlViewModel: router.container.deviceControlViewModel,
                 showerCardViewModel: router.container.showerStatusCardViewModel,
+                isActive: router.path.isEmpty,
                 onNavigateToSettings: { router.navigate(.settings) },
                 onNavigateToScan: { router.navigate(.scan) },
                 onOpenWasher: { goodsId, deviceName in
