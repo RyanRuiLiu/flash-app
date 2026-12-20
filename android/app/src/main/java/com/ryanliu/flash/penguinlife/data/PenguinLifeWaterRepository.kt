@@ -7,12 +7,15 @@ import com.ryanliu.flash.penguinlife.remote.PenguinLifeRemoteDataSource
 import java.math.BigDecimal
 import java.time.ZoneId
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -43,6 +46,7 @@ data class PenguinLifeWaterOrdersSnapshot(
 class PenguinLifeWaterRepository(
     private val remote: PenguinLifeRemoteDataSource,
     private val detailCache: PenguinLifeWaterDetailCache,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val ordersSnapshotState = MutableStateFlow<PenguinLifeWaterOrdersSnapshot?>(null)
 
@@ -67,23 +71,31 @@ class PenguinLifeWaterRepository(
     suspend fun refreshWaterOrders(
         isCurrent: () -> Boolean = { true },
     ): Result<PenguinLifeWaterOrdersSnapshot> =
-        runCatching {
-            detailCache.ensureLoaded()
-            val boundaries = PenguinLifeWaterDayBoundaries(ZoneId.systemDefault())
-            val listItems = paginateWaterOrders(boundaries)
-            val candidates = filterCandidates(listItems, boundaries)
-            val included = fetchIncludedOrders(candidates)
-            val snapshot =
-                PenguinLifeWaterOrdersSnapshot(orders = included, boundaries = boundaries)
-            if (!isCurrent()) {
-                throw CancellationException("session changed")
-            }
-            ordersSnapshotState.value = snapshot
-            snapshot
-        }.onFailure { error ->
-            // CancellationException 必须向上传播：吞成 Result.failure 会把取消伪装成网络错误。
-            if (error is CancellationException) {
-                throw error
+        withContext(ioDispatcher) {
+            runCatching {
+                coroutineScope {
+                    // 缓存恢复与订单列表网络请求并行；详情查询前再等待缓存就绪，避免首屏请求被磁盘读取串行阻塞。
+                    val cacheLoad = async { detailCache.ensureLoaded() }
+                    val boundaries = PenguinLifeWaterDayBoundaries(ZoneId.systemDefault())
+                    val listItems = paginateWaterOrders(boundaries)
+                    val candidates = filterCandidates(listItems, boundaries)
+                    cacheLoad.await()
+                    val included = fetchIncludedOrders(candidates)
+                    val snapshot =
+                        PenguinLifeWaterOrdersSnapshot(orders = included, boundaries = boundaries)
+                    if (!isCurrent()) {
+                        throw CancellationException("session changed")
+                    }
+                    ordersSnapshotState.value = snapshot
+                    // 快照已发布给界面，随后合并落盘本轮新增详情；失败不影响展示。
+                    detailCache.flush()
+                    snapshot
+                }
+            }.onFailure { error ->
+                // CancellationException 必须向上传播：吞成 Result.failure 会把取消伪装成网络错误。
+                if (error is CancellationException) {
+                    throw error
+                }
             }
         }
 
@@ -205,7 +217,6 @@ class PenguinLifeWaterRepository(
                 envelope.data as? JsonObject
                     ?: throw PenguinLifeError.Business(envelope.code, envelope.msg.orEmpty())
             }.fold(
-                // 缓存写入是挂起点，移出 runCatching：其捕获会吞掉取消异常。
                 onSuccess = { detail ->
                     detailCache.put(orderId, detail)
                     return detail

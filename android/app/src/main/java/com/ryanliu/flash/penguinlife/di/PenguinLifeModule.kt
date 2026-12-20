@@ -6,6 +6,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.ryanliu.flash.core.logging.OperationTrace
+import com.ryanliu.flash.core.network.flashHttpDispatcher
 import com.ryanliu.flash.core.security.FlashKeystoreSecretCipher
 import com.ryanliu.flash.core.security.FlashSecretCipher
 import com.ryanliu.flash.penguinlife.PenguinLifeDispenseController
@@ -43,12 +44,12 @@ import java.io.IOException
 import javax.inject.Qualifier
 import javax.inject.Singleton
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import okhttp3.Dispatcher
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -79,12 +80,15 @@ annotation class PenguinLifeCoroutineScope
 @Retention(AnnotationRetention.BINARY)
 annotation class PenguinLifeSecretCipher
 
+/** 胖乖生活 IO 调度器限定符。 */
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class PenguinLifeIoDispatcher
+
 /** 胖乖生活 Hilt 装配。 */
 @Module
 @InstallIn(SingletonComponent::class)
 internal object PenguinLifeModule {
-    private const val MAX_REQUESTS_PER_HOST = 10
-
     @Provides
     @Singleton
     fun provideSessionHolder(): PenguinLifeSessionHolder = PenguinLifeSessionHolder()
@@ -109,16 +113,14 @@ internal object PenguinLifeModule {
     @Singleton
     @PenguinLifeOkHttpClient
     fun provideOkHttpClient(authInterceptor: PenguinLifeAuthInterceptor): OkHttpClient {
-        val dispatcher = Dispatcher()
-        dispatcher.maxRequestsPerHost = MAX_REQUESTS_PER_HOST
         val builder =
             OkHttpClient
                 .Builder()
-                .dispatcher(dispatcher)
+                .dispatcher(flashHttpDispatcher())
                 .addInterceptor(authInterceptor)
         builder.addInterceptor(
             HttpLoggingInterceptor { message -> httpLog.info(message) }.apply {
-                level = HttpLoggingInterceptor.Level.BODY
+                level = HttpLoggingInterceptor.Level.BASIC
             },
         )
         return builder.build()
@@ -178,6 +180,11 @@ internal object PenguinLifeDataModule {
                     )
                 },
         )
+
+    @Provides
+    @Singleton
+    @PenguinLifeIoDispatcher
+    fun provideIoDispatcher(): CoroutineDispatcher = Dispatchers.IO
 
     @Provides
     @Singleton
@@ -253,7 +260,9 @@ internal object PenguinLifeDataModule {
     fun provideWaterDetailCache(
         @PenguinLifeDataStore dataStore:
             androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>,
-    ): PenguinLifeWaterDetailCache = PenguinLifeWaterDetailCache(dataStore)
+        @PenguinLifeIoDispatcher ioDispatcher: CoroutineDispatcher,
+    ): PenguinLifeWaterDetailCache =
+        PenguinLifeWaterDetailCache(dataStore = dataStore, ioDispatcher = ioDispatcher)
 
     @Provides
     @Singleton
@@ -267,7 +276,13 @@ internal object PenguinLifeDataModule {
     fun provideWaterRepository(
         remote: PenguinLifeRemoteDataSource,
         detailCache: PenguinLifeWaterDetailCache,
-    ): PenguinLifeWaterRepository = PenguinLifeWaterRepository(remote, detailCache)
+        @PenguinLifeIoDispatcher ioDispatcher: CoroutineDispatcher,
+    ): PenguinLifeWaterRepository =
+        PenguinLifeWaterRepository(
+            remote = remote,
+            detailCache = detailCache,
+            ioDispatcher = ioDispatcher,
+        )
 
     @Provides
     @Singleton

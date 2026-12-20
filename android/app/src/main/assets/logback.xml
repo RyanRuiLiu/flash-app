@@ -36,10 +36,18 @@
         </encoder>
     </appender>
 
-    <!-- 浴室 WSS 帧正文按 DEBUG 输出：单独开启该 logger 级别，使其落入本地日志文件。 -->
+    <!-- 编码与文件写入在独立工作线程执行；调用线程不阻塞在磁盘 I/O 上。 -->
+    <appender name="ASYNC" class="ch.qos.logback.classic.AsyncAppender">
+        <queueSize>4096</queueSize>
+        <discardingThreshold>0</discardingThreshold>
+        <neverBlock>true</neverBlock>
+        <appender-ref ref="FILE" />
+    </appender>
+
+    <!-- 浴室 WSS 帧生命周期与元数据按 DEBUG 输出：单独开启该 logger 级别，使其落入本地日志文件；帧正文不落盘。 -->
     <logger name="OkHttp-WSS" level="DEBUG" />
 
     <root level="INFO">
-        <appender-ref ref="FILE" />
+        <appender-ref ref="ASYNC" />
     </root>
 </configuration>

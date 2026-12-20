@@ -9,6 +9,7 @@ import com.ryanliu.flash.shower.data.ShowerResumeOutcome
 import com.ryanliu.flash.shower.data.showerFailureMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import org.slf4j.LoggerFactory
@@ -28,21 +29,28 @@ class ShowerStatusCardViewModel
         /** hold 切换进行中标志：防重入。 */
         private val holdToggleInFlight = MutableStateFlow(false)
 
+        /** hold 现状刷新单飞：在途时复用同一请求。 */
+        private var holdRefreshJob: Job? = null
+
         /** 下拉 / 回前台统一刷新入口：同时拉取延长服务现状。 */
         fun refresh() {
             viewModelScope.launch {
                 refreshCoordinator.refresh()
             }
-            viewModelScope.launch {
-                OperationTrace.run(log, "shower-hold-refresh") {
-                    repository.refreshHoldStatus().fold(
-                        onSuccess = { success("shower hold status refreshed") },
-                        onFailure = { error ->
-                            failure(error, "shower hold status refresh failed")
-                        },
-                    )
-                }
+            if (holdRefreshJob?.isActive == true) {
+                return
             }
+            holdRefreshJob =
+                viewModelScope.launch {
+                    OperationTrace.run(log, "shower-hold-refresh") {
+                        repository.refreshHoldStatus().fold(
+                            onSuccess = { success("shower hold status refreshed") },
+                            onFailure = { error ->
+                                failure(error, "shower hold status refresh failed")
+                            },
+                        )
+                    }
+                }
         }
 
         /** 长按切换今晚延长服务：先查现状再决定登记或恢复；成功反馈由边框变化与文案承载。 */

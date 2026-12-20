@@ -10,6 +10,7 @@ plugins {
     alias(libs.plugins.ksp)
     alias(libs.plugins.detekt)
     alias(libs.plugins.ktlint)
+    alias(libs.plugins.androidx.baselineprofile)
 }
 
 // 签名材料（官方模式）：android/ 根 keystore.properties 指向 release.jks，均不入库；
@@ -89,6 +90,7 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.core.splashscreen)
+    implementation(libs.androidx.profileinstaller)
     implementation(libs.androidx.lifecycle.process)
     implementation(libs.androidx.compose.material.icons.core)
     implementation(libs.androidx.compose.material3)
@@ -118,6 +120,8 @@ dependencies {
     testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
+
+    baselineProfile(project(":baselineprofile"))
 }
 
 // detekt：默认规则之上叠加 detekt.yml（Composable 命名豁免，见 detekt.yml 注释）
@@ -128,6 +132,10 @@ configure<DetektExtension> {
 
 configure<KtlintExtension> {
     version.set(libs.versions.ktlint.get())
+}
+
+baselineProfile {
+    saveInSrc = true
 }
 
 tasks.named("check") {

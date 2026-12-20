@@ -85,18 +85,10 @@ internal class PenguinLifeWasherCardViewModel
         }
 
         init {
-            refreshOnEntry(reason = "entry")
             viewModelScope.launch {
-                // 未登录 → 登录跃迁时再刷一次，补齐运行中订单；登出清运行单内存，
-                // 设备短状态保留展示。
-                var loggedIn = false
+                // 未登录时清运行单内存，设备短状态保留展示；刷新由首页统一触发。
                 sessionStore.session.collect { session ->
-                    val wasLoggedIn = loggedIn
-                    loggedIn = session.isLoggedIn
-                    if (!wasLoggedIn && loggedIn) {
-                        refreshOnEntry(reason = "login")
-                    }
-                    if (!loggedIn) {
+                    if (!session.isLoggedIn) {
                         runningOrders.value = emptyMap()
                     }
                 }

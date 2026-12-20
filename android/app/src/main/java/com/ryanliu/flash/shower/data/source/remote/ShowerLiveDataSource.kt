@@ -16,6 +16,8 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
@@ -285,8 +287,7 @@ class ShowerLiveDataSource
                     }
                     val deviceVersionAtStart = deviceVersion.get()
                     val doorsVersionAtStart = doorsVersion.get()
-                    val devicesResult = remoteDataSource.getJson(ShowerApiConfig.PATH_DEVICES)
-                    val doorsResult = remoteDataSource.getJson(ShowerApiConfig.PATH_DOORS)
+                    val (devicesResult, doorsResult) = fetchDeviceAndDoors()
                     if (gen != generation.get() ||
                         !shouldStayConnected() ||
                         hasCompletedLiveRefresh
@@ -342,13 +343,25 @@ class ShowerLiveDataSource
                 }
             }
 
+        private suspend fun fetchDeviceAndDoors(): Pair<Result<String>, Result<String>> =
+            coroutineScope {
+                val devices =
+                    async {
+                        remoteDataSource.getJson(ShowerApiConfig.PATH_DEVICES)
+                    }
+                val doors =
+                    async {
+                        remoteDataSource.getJson(ShowerApiConfig.PATH_DOORS)
+                    }
+                devices.await() to doors.await()
+            }
+
         private suspend fun reconcileOnce(): Result<Unit> =
             OperationTrace.run(log, "shower-snapshot-reconcile", "network") {
                 val gen = generation.get()
                 val deviceVersionAtStart = deviceVersion.get()
                 val doorsVersionAtStart = doorsVersion.get()
-                val devicesResult = remoteDataSource.getJson(ShowerApiConfig.PATH_DEVICES)
-                val doorsResult = remoteDataSource.getJson(ShowerApiConfig.PATH_DOORS)
+                val (devicesResult, doorsResult) = fetchDeviceAndDoors()
                 val online =
                     devicesResult.getOrNull()?.let { raw ->
                         ShowerLiveMapping.parseDeviceOnline(raw, ShowerApiConfig.DEVICE_ID)

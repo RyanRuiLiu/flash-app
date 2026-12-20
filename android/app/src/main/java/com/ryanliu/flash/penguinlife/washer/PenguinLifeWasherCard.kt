@@ -5,16 +5,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.LongState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ryanliu.flash.core.logging.OperationTrace
+import com.ryanliu.flash.penguinlife.data.PenguinLifeWasherStatusEntry
 import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherPreset
+import com.ryanliu.flash.penguinlife.data.washer.PenguinLifeWasherRunningOrder
 import com.ryanliu.flash.ui.component.FlashElevatedCard
 import com.ryanliu.flash.ui.component.FlashMetricColumn
 import com.ryanliu.flash.ui.component.FlashToastEffect
@@ -64,7 +67,8 @@ internal fun PenguinLifeWasherCard(
     viewModel: PenguinLifeWasherCardViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.cardState.collectAsStateWithLifecycle()
-    var nowEpochMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    // 当前时间只写入 State 对象；仅存在倒计时的列读取它，避免整卡按秒重组。
+    val nowEpochMsState = remember { mutableLongStateOf(System.currentTimeMillis()) }
     FlashToastEffect(messages = viewModel.messages)
     val faultMessages =
         uiState.devices.mapNotNull { device ->
@@ -75,9 +79,14 @@ internal fun PenguinLifeWasherCard(
             OperationTrace.event(log, "user-message", "process", null, "{}", message)
         }
     }
-    LaunchedEffect(Unit) {
+    val hasRunningCountdown =
+        uiState.runningOrders.values.any { order -> order.completeTimeEpochMs != null }
+    LaunchedEffect(hasRunningCountdown) {
+        if (!hasRunningCountdown) {
+            return@LaunchedEffect
+        }
         while (true) {
-            nowEpochMs = System.currentTimeMillis()
+            nowEpochMsState.longValue = System.currentTimeMillis()
             delay(CARD_TICK_MS)
         }
     }
@@ -91,28 +100,57 @@ internal fun PenguinLifeWasherCard(
             verticalAlignment = Alignment.Top,
         ) {
             uiState.devices.forEach { device ->
-                val state =
-                    penguinLifeWasherCardState(
-                        entry = uiState.entries[device.goodsId],
-                        runningOrder = uiState.runningOrders[device.goodsId],
-                        isLoggedIn = uiState.isLoggedIn,
-                        nowEpochMs = nowEpochMs,
-                    )
-                FlashMetricColumn(
+                PenguinLifeWasherMetricColumn(
                     modifier = Modifier.weight(1f),
-                    label = device.name,
-                    value = state.valueText,
+                    device = device,
+                    entry = uiState.entries[device.goodsId],
+                    runningOrder = uiState.runningOrders[device.goodsId],
+                    isLoggedIn = uiState.isLoggedIn,
                     isLoading = uiState.isLoading,
-                    onClick =
-                        cardClickAction(
-                            isLoading = uiState.isLoading,
-                            action = state.action,
-                            device = device,
-                            onOpenDevice = onOpenDevice,
-                            viewModel = viewModel,
-                        ),
+                    nowEpochMsState = nowEpochMsState,
+                    onOpenDevice = onOpenDevice,
+                    viewModel = viewModel,
                 )
             }
         }
     }
+}
+
+/** 单个洗衣机指标列：仅运行中且含完成时间的订单在组合期读取当前时间。 */
+@Composable
+private fun PenguinLifeWasherMetricColumn(
+    device: PenguinLifeWasherPreset,
+    entry: PenguinLifeWasherStatusEntry?,
+    runningOrder: PenguinLifeWasherRunningOrder?,
+    isLoggedIn: Boolean,
+    isLoading: Boolean,
+    nowEpochMsState: LongState,
+    onOpenDevice: (goodsId: String, deviceName: String) -> Unit,
+    viewModel: PenguinLifeWasherCardViewModel,
+    modifier: Modifier = Modifier,
+) {
+    val nowEpochMs =
+        if (runningOrder?.completeTimeEpochMs != null) nowEpochMsState.longValue else 0L
+    val state =
+        penguinLifeWasherCardState(
+            entry = entry,
+            runningOrder = runningOrder,
+            isLoggedIn = isLoggedIn,
+            nowEpochMs = nowEpochMs,
+        )
+    FlashMetricColumn(
+        // 独立图层隔离每秒倒计时文本重绘，避免触发根节点整屏重录。
+        modifier = modifier.graphicsLayer(),
+        label = device.name,
+        value = state.valueText,
+        isLoading = isLoading,
+        onClick =
+            cardClickAction(
+                isLoading = isLoading,
+                action = state.action,
+                device = device,
+                onOpenDevice = onOpenDevice,
+                viewModel = viewModel,
+            ),
+    )
 }

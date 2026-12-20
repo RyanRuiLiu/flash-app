@@ -1,6 +1,11 @@
 package com.ryanliu.flash.penguinlife.data
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -33,6 +38,19 @@ internal class PenguinLifeWaterDetailCacheTest {
     private fun detail(orderId: String): kotlinx.serialization.json.JsonObject =
         buildJsonObject { put("orderId", kotlinx.serialization.json.JsonPrimitive(orderId)) }
 
+    private fun createScopedCache(file: File): Pair<PenguinLifeWaterDetailCache, CoroutineScope> {
+        val scope = CoroutineScope(Dispatchers.IO + Job())
+        val cache =
+            PenguinLifeWaterDetailCache(
+                PreferenceDataStoreFactory.create(scope = scope, produceFile = { file }),
+            )
+        return cache to scope
+    }
+
+    private suspend fun CoroutineScope.closeDataStore() {
+        coroutineContext[Job]?.cancelAndJoin()
+    }
+
     @Test
     fun put_get_roundTrip() =
         runTest {
@@ -58,7 +76,7 @@ internal class PenguinLifeWaterDetailCacheTest {
         }
 
     @Test
-    fun disk_putWritesFile() =
+    fun disk_flushWritesFile() =
         runTest {
             val file = tempFolder.root.resolve("direct.preferences_pb")
             val cache =
@@ -66,7 +84,47 @@ internal class PenguinLifeWaterDetailCacheTest {
                     PreferenceDataStoreFactory.create(produceFile = { file }),
                 )
             cache.put("o1", detail("o1"))
+            cache.flush()
             assertTrue(file.length() > 0)
+        }
+
+    @Test
+    fun disk_batchFlushRestoresAllEntriesInNewInstance() =
+        runTest {
+            val file = tempFolder.root.resolve("batch.preferences_pb")
+            val (writer, writerScope) = createScopedCache(file)
+            writer.ensureLoaded()
+            writer.put("o1", detail("o1"))
+            writer.put("o2", detail("o2"))
+            writer.flush()
+            writerScope.closeDataStore()
+            val (reader, readerScope) = createScopedCache(file)
+            try {
+                reader.ensureLoaded()
+                assertEquals(detail("o1"), reader.get("o1"))
+                assertEquals(detail("o2"), reader.get("o2"))
+            } finally {
+                readerScope.closeDataStore()
+            }
+        }
+
+    @Test
+    fun disk_clearRemovesPersistedEntries() =
+        runTest {
+            val file = tempFolder.root.resolve("clear.preferences_pb")
+            val (cache, cacheScope) = createScopedCache(file)
+            cache.ensureLoaded()
+            cache.put("o1", detail("o1"))
+            cache.flush()
+            cache.clear()
+            cacheScope.closeDataStore()
+            val (reader, readerScope) = createScopedCache(file)
+            try {
+                reader.ensureLoaded()
+                assertNull(reader.get("o1"))
+            } finally {
+                readerScope.closeDataStore()
+            }
         }
 
     @Test

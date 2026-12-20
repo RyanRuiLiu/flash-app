@@ -58,6 +58,19 @@ internal object ShowerDoorInFlightPresentation {
     const val IN_FLIGHT_CONTENT_DESCRIPTION_SUFFIX = "正在处理"
 }
 
+/** 单格圆环中不随时间变化的视觉参数。 */
+internal data class ShowerDoorCellChrome(
+    val stateColor: androidx.compose.ui.graphics.Color,
+    val legendLabel: String,
+    val isMine: Boolean,
+    val showWaterStroke: Boolean,
+    val showIndeterminate: Boolean,
+    val clickEnabled: Boolean,
+    val showAssignedDuration: Boolean,
+    val isPending: Boolean,
+    val isWaterPending: Boolean,
+)
+
 /** 单格圆环的完整视觉参数（门域事实 + 命令/水控叠加态），纯函数推导可单测。 */
 internal data class ShowerDoorCellVisual(
     val stateColor: androidx.compose.ui.graphics.Color,
@@ -72,6 +85,61 @@ internal data class ShowerDoorCellVisual(
 )
 
 internal object ShowerDoorCellPresentation {
+    /** 推导不随时间变化的单格视觉参数（状态色、描边、可点击性与命令进行中标记）。 */
+    fun resolveChrome(
+        door: ShowerDoor,
+        credentialPairs: List<com.ryanliu.flash.shower.data.ShowerCredentialPair>,
+        pendingDoorNos: Set<Int>,
+        waterPendingDoorNos: Set<Int>,
+        waterBoardStatuses: Map<Int, Int>,
+        stateColor: androidx.compose.ui.graphics.Color,
+    ): ShowerDoorCellChrome {
+        val isPending = door.doorNo in pendingDoorNos
+        val isWaterPending = door.doorNo in waterPendingDoorNos
+        val isMine =
+            door.certno.isNotBlank() &&
+                credentialPairs.any { pair -> pair.studentId == door.certno }
+        val waterAuthorized = isWaterAuthorized(waterBoardStatuses[door.doorNo])
+        val showWaterStroke =
+            waterAuthorized && !isMine && !ShowerDoorClickActions.isOccupiedState(door.state)
+        return ShowerDoorCellChrome(
+            stateColor = stateColor,
+            legendLabel = ShowerDoorStatePresentation.legendLabel(state = door.state),
+            isMine = isMine,
+            showWaterStroke = showWaterStroke,
+            showIndeterminate = isPending || isWaterPending,
+            clickEnabled = !isPending && !isWaterPending,
+            showAssignedDuration = ShowerDoorClickActions.showAssignedDuration(door.state),
+            isPending = isPending,
+            isWaterPending = isWaterPending,
+        )
+    }
+
+    /** 推导依赖服务端当前秒的无障碍描述。 */
+    fun resolveContentDescription(
+        door: ShowerDoor,
+        chrome: ShowerDoorCellChrome,
+        serverNowSeconds: Long,
+    ): String =
+        buildString {
+            append("${door.doorNo}号，${chrome.legendLabel}")
+            if (chrome.showAssignedDuration) {
+                append("，分配")
+                append(
+                    ShowerDoorClickActions.formatDuration(
+                        ShowerDoorClickActions.assignedDurationSeconds(
+                            door,
+                            serverNowSeconds,
+                        ),
+                    ),
+                )
+            }
+            if (chrome.isPending || chrome.isWaterPending) {
+                append("，")
+                append(ShowerDoorInFlightPresentation.IN_FLIGHT_CONTENT_DESCRIPTION_SUFFIX)
+            }
+        }
+
     /**
      * 单格视觉推导（纯函数）。
      *
@@ -92,45 +160,26 @@ internal object ShowerDoorCellPresentation {
         waterBoardStatuses: Map<Int, Int>,
         stateColor: androidx.compose.ui.graphics.Color,
     ): ShowerDoorCellVisual {
-        val isPending = door.doorNo in pendingDoorNos
-        val isWaterPending = door.doorNo in waterPendingDoorNos
-        val isMine =
-            door.certno.isNotBlank() &&
-                credentialPairs.any { pair -> pair.studentId == door.certno }
-        val waterAuthorized = isWaterAuthorized(waterBoardStatuses[door.doorNo])
-        val showWaterStroke =
-            waterAuthorized && !isMine && !ShowerDoorClickActions.isOccupiedState(door.state)
-        val legendLabel = ShowerDoorStatePresentation.legendLabel(state = door.state)
-        val contentDescription =
-            buildString {
-                append("${door.doorNo}号，$legendLabel")
-                if (ShowerDoorClickActions.showAssignedDuration(door.state)) {
-                    append("，分配")
-                    append(
-                        ShowerDoorClickActions.formatDuration(
-                            ShowerDoorClickActions.assignedDurationSeconds(
-                                door,
-                                serverNowSeconds,
-                            ),
-                        ),
-                    )
-                }
-                if (isPending || isWaterPending) {
-                    append("，")
-                    append(ShowerDoorInFlightPresentation.IN_FLIGHT_CONTENT_DESCRIPTION_SUFFIX)
-                }
-            }
+        val chrome =
+            resolveChrome(
+                door = door,
+                credentialPairs = credentialPairs,
+                pendingDoorNos = pendingDoorNos,
+                waterPendingDoorNos = waterPendingDoorNos,
+                waterBoardStatuses = waterBoardStatuses,
+                stateColor = stateColor,
+            )
         return ShowerDoorCellVisual(
-            stateColor = stateColor,
+            stateColor = chrome.stateColor,
             progress = ShowerDoorStatePresentation.progressFraction(door, serverNowSeconds),
-            legendLabel = legendLabel,
+            legendLabel = chrome.legendLabel,
             assignedDuration =
                 ShowerDoorClickActions.assignedDurationSeconds(door, serverNowSeconds),
-            isMine = isMine,
-            showWaterStroke = showWaterStroke,
-            showIndeterminate = isPending || isWaterPending,
-            clickEnabled = !isPending && !isWaterPending,
-            contentDescription = contentDescription,
+            isMine = chrome.isMine,
+            showWaterStroke = chrome.showWaterStroke,
+            showIndeterminate = chrome.showIndeterminate,
+            clickEnabled = chrome.clickEnabled,
+            contentDescription = resolveContentDescription(door, chrome, serverNowSeconds),
         )
     }
 }

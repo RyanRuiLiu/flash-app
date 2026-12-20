@@ -1,6 +1,5 @@
 package com.ryanliu.flash.shower.data
 
-import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.shower.data.source.local.ShowerLocalDataSource
 import com.ryanliu.flash.shower.data.source.remote.ShowerApiConfig
 import com.ryanliu.flash.shower.data.source.remote.ShowerApiEnvelope
@@ -9,17 +8,13 @@ import com.ryanliu.flash.shower.data.source.remote.ShowerHoldStatusDto
 import com.ryanliu.flash.shower.data.source.remote.ShowerJson
 import com.ryanliu.flash.shower.data.source.remote.ShowerLiveDataSource
 import com.ryanliu.flash.shower.data.source.remote.ShowerRemoteDataSource
-import java.util.concurrent.TimeoutException
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.intOrNull
@@ -165,16 +160,7 @@ class ShowerRepositoryImpl
 
         override suspend fun awaitLiveBootstrap(
             waiter: CompletableDeferred<Result<Unit>>,
-        ): Result<Unit> =
-            try {
-                withTimeout(ShowerApiConfig.BOOTSTRAP_TIMEOUT_MS) {
-                    waiter.await()
-                }
-            } catch (error: TimeoutCancellationException) {
-                // 引导超时统一映射；文案仍走 showerFailureMessage 的「网络异常，请稍后重试」回落。
-                OperationTrace.failure(log, error, "浴室引导等待超时")
-                Result.failure(TimeoutException())
-            }
+        ): Result<Unit> = waiter.await()
 
         override suspend fun reconcileLiveState(): Result<Unit> = liveDataSource.reconcileSnapshot()
 

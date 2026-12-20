@@ -18,7 +18,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInParent
@@ -63,6 +66,9 @@ private const val MILLIS_PER_SECOND = 1000.0
 private const val DOOR_CONTENT_SLOT_HEIGHT_DP = 40
 private const val LOADING_CONTENT_DESCRIPTION = "加载中"
 
+private fun currentServerNowSeconds(clockSkewSeconds: Double): Long =
+    floor(System.currentTimeMillis() / MILLIS_PER_SECOND - clockSkewSeconds).toLong()
+
 /** 浴室状态主页卡（纯展示 + 圆环点击；刷新由协调器编排）。 */
 @Composable
 fun ShowerStatusCard(
@@ -77,7 +83,11 @@ fun ShowerStatusCard(
     val liveRefreshFailed by repository.liveRefreshFailed.collectAsStateWithLifecycle()
     val deviceOnline by repository.deviceOnline.collectAsStateWithLifecycle()
     val doors by repository.doors.collectAsStateWithLifecycle()
-    val clockSkewSeconds by repository.clockSkewSeconds.collectAsStateWithLifecycle()
+    // 时钟偏差只在秒级 ticker 的读取阶段消费，避免 WSS 每次校准触发整卡重组。
+    val clockSkewState = remember { mutableDoubleStateOf(0.0) }
+    LaunchedEffect(repository) {
+        repository.clockSkewSeconds.collect { skew -> clockSkewState.doubleValue = skew }
+    }
     val pendingDoorNos by viewModel.commandCoordinator.pendingDoorNos.collectAsStateWithLifecycle()
     val waterPendingDoorNos by
         viewModel.commandCoordinator.waterPendingDoorNos.collectAsStateWithLifecycle()
@@ -94,11 +104,6 @@ fun ShowerStatusCard(
             deviceOnline = deviceOnline,
             doors = doors,
         )
-
-    // 进组合即刷新：健康会话核对权威快照，冷启动/失效时触发重连引导。
-    LaunchedEffect(Unit) {
-        viewModel.refresh()
-    }
 
     FlashToastEffect(viewModel.messageBus.asFlow())
 
@@ -122,7 +127,7 @@ fun ShowerStatusCard(
         ShowerStatusCardContent(
             displayPhase = displayPhase,
             doors = doors,
-            clockSkewSeconds = clockSkewSeconds,
+            clockSkewState = clockSkewState,
             credentials = credentials,
             pendingDoorNos = pendingDoorNos,
             waterPendingDoorNos = waterPendingDoorNos,
@@ -139,7 +144,7 @@ fun ShowerStatusCard(
 private fun ShowerStatusCardContent(
     displayPhase: ShowerStatusContentPhase,
     doors: List<ShowerDoor>,
-    clockSkewSeconds: Double,
+    clockSkewState: State<Double>,
     credentials: ShowerCredentials,
     pendingDoorNos: Set<Int>,
     waterPendingDoorNos: Set<Int>,
@@ -160,7 +165,7 @@ private fun ShowerStatusCardContent(
         ShowerStatusContentSlot(
             displayPhase = displayPhase,
             doors = doors,
-            clockSkewSeconds = clockSkewSeconds,
+            clockSkewState = clockSkewState,
             credentials = credentials,
             pendingDoorNos = pendingDoorNos,
             waterPendingDoorNos = waterPendingDoorNos,
@@ -193,7 +198,7 @@ private fun ShowerStatusContentSlot(
     modifier: Modifier = Modifier,
     displayPhase: ShowerStatusContentPhase,
     doors: List<ShowerDoor>,
-    clockSkewSeconds: Double,
+    clockSkewState: State<Double>,
     credentials: ShowerCredentials,
     pendingDoorNos: Set<Int>,
     waterPendingDoorNos: Set<Int>,
@@ -234,7 +239,7 @@ private fun ShowerStatusContentSlot(
             ShowerStatusContentPhase.Grid -> {
                 ShowerDoorGrid(
                     doors = doors,
-                    clockSkewSeconds = clockSkewSeconds,
+                    clockSkewState = clockSkewState,
                     credentials = credentials,
                     pendingDoorNos = pendingDoorNos,
                     waterPendingDoorNos = waterPendingDoorNos,
@@ -250,7 +255,7 @@ private fun ShowerStatusContentSlot(
 @Composable
 private fun ShowerDoorGrid(
     doors: List<ShowerDoor>,
-    clockSkewSeconds: Double,
+    clockSkewState: State<Double>,
     credentials: ShowerCredentials,
     pendingDoorNos: Set<Int>,
     waterPendingDoorNos: Set<Int>,
@@ -258,17 +263,6 @@ private fun ShowerDoorGrid(
     onDoorClick: (ShowerDoor) -> Unit,
     onDoorLongClick: (ShowerDoor) -> Unit,
 ) {
-    var tickEpoch by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(Unit) {
-        while (isActive) {
-            tickEpoch = System.currentTimeMillis()
-            delay(TICK_INTERVAL_MS)
-        }
-    }
-    val serverNowSeconds =
-        remember(tickEpoch, clockSkewSeconds) {
-            floor(System.currentTimeMillis() / MILLIS_PER_SECOND - clockSkewSeconds).toLong()
-        }
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(Tokens.QuickGridSpacing),
@@ -277,7 +271,7 @@ private fun ShowerDoorGrid(
         doors.forEach { door ->
             ShowerDoorCell(
                 door = door,
-                serverNowSeconds = serverNowSeconds,
+                clockSkewState = clockSkewState,
                 credentials = credentials,
                 pendingDoorNos = pendingDoorNos,
                 waterPendingDoorNos = waterPendingDoorNos,
@@ -293,7 +287,7 @@ private fun ShowerDoorGrid(
 @Composable
 private fun ShowerDoorCell(
     door: ShowerDoor,
-    serverNowSeconds: Long,
+    clockSkewState: State<Double>,
     credentials: ShowerCredentials,
     pendingDoorNos: Set<Int>,
     waterPendingDoorNos: Set<Int>,
@@ -302,10 +296,24 @@ private fun ShowerDoorCell(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val visual =
-        ShowerDoorCellPresentation.resolveCell(
+    val hasActiveTimer =
+        ShowerDoorClickActions.showAssignedDuration(door.state) && door.openTime > 0L
+    // 使用 State 对象而非组合期读取：ticker 只写状态，进度与无障碍文案分别在绘制/叶子组合阶段读取。
+    val serverNowSeconds = remember { mutableLongStateOf(currentServerNowSeconds(0.0)) }
+    LaunchedEffect(hasActiveTimer) {
+        if (hasActiveTimer) {
+            while (isActive) {
+                serverNowSeconds.longValue =
+                    currentServerNowSeconds(clockSkewState.value)
+                delay(TICK_INTERVAL_MS)
+            }
+        } else {
+            serverNowSeconds.longValue = currentServerNowSeconds(clockSkewState.value)
+        }
+    }
+    val chrome =
+        ShowerDoorCellPresentation.resolveChrome(
             door = door,
-            serverNowSeconds = serverNowSeconds,
             credentialPairs = credentials.pairs,
             pendingDoorNos = pendingDoorNos,
             waterPendingDoorNos = waterPendingDoorNos,
@@ -313,20 +321,29 @@ private fun ShowerDoorCell(
             stateColor = showerDoorStateColor(state = door.state),
         )
     Box(
-        modifier = modifier.fillMaxWidth(),
+        // 独立图层隔离每秒倒计时文本重绘，避免触发根节点整屏重录。
+        modifier = modifier.fillMaxWidth().graphicsLayer(),
         contentAlignment = Alignment.Center,
     ) {
         ShowerDoorProgressRing(
             doorNo = door.doorNo,
-            stateColor = visual.stateColor,
-            progress = visual.progress,
-            isMine = visual.isMine,
-            waterStroke = visual.showWaterStroke,
-            showIndeterminate = visual.showIndeterminate,
+            stateColor = chrome.stateColor,
+            progressProvider = {
+                ShowerDoorStatePresentation.progressFraction(door, serverNowSeconds.longValue)
+            },
+            isMine = chrome.isMine,
+            waterStroke = chrome.showWaterStroke,
+            showIndeterminate = chrome.showIndeterminate,
             doorNumberColor = MaterialTheme.colorScheme.onSurface,
             // 进行中格自禁重复操作；其余格不受影响，可并行操作其它喷头。
-            clickEnabled = visual.clickEnabled,
-            contentDescription = visual.contentDescription,
+            clickEnabled = chrome.clickEnabled,
+            contentDescriptionProvider = {
+                ShowerDoorCellPresentation.resolveContentDescription(
+                    door = door,
+                    chrome = chrome,
+                    serverNowSeconds = serverNowSeconds.longValue,
+                )
+            },
             onClick = onClick,
             onLongClick = onLongClick,
         )

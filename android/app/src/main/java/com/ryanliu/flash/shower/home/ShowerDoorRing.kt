@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -35,6 +36,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -63,13 +65,14 @@ private const val INDETERMINATE_SWEEP_DEGREES = 90f
 /**
  * 喷头环 / 内容槽统一内容变动动效。
  *
- * 状态色、dim、数字色、确定进度、「我的」描边显现、内容槽相位共用同一时长与缓动。
+ * 状态色、dim、数字色、「我的」描边显现、内容槽相位共用同一时长与缓动。
+ * 进度弧按秒读取服务端时间直接绘制，不参与补间。
  */
 internal object ShowerDoorRingMotion {
     /** 统一内容变动补间时长（毫秒）。 */
     const val CONTENT_MOTION_MILLIS = 250
 
-    /** 统一 float 补间（进度 / 「我的」描边 α / 相位 fade）。 */
+    /** 统一 float 补间（「我的」描边显现 / 内容槽相位 fade）。 */
     fun floatTween(): TweenSpec<Float> =
         tween(durationMillis = CONTENT_MOTION_MILLIS, easing = FastOutSlowInEasing)
 
@@ -83,13 +86,13 @@ internal object ShowerDoorRingMotion {
 internal fun ShowerDoorProgressRing(
     doorNo: Int,
     stateColor: Color,
-    progress: Float,
+    progressProvider: () -> Float,
     isMine: Boolean,
     waterStroke: Boolean,
     showIndeterminate: Boolean,
     doorNumberColor: Color,
     clickEnabled: Boolean,
-    contentDescription: String,
+    contentDescriptionProvider: () -> String,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
@@ -99,11 +102,10 @@ internal fun ShowerDoorProgressRing(
         rememberAnimatedRingState(
             stateColor = stateColor,
             doorNumberColor = doorNumberColor,
-            progress = progress,
             isMine = isMine,
             waterStroke = waterStroke,
-            showIndeterminate = showIndeterminate,
         )
+    val indeterminateRotation = rememberIndeterminateRotation(active = showIndeterminate)
     Box(
         modifier = Modifier.size(DOOR_RING_HOST_SIZE_DP.dp),
         contentAlignment = Alignment.Center,
@@ -111,29 +113,29 @@ internal fun ShowerDoorProgressRing(
         ShowerDoorRingCanvas(
             visualSizeMinPx = visualSizeMinPx,
             state = animated,
+            progressProvider = progressProvider,
             showIndeterminate = showIndeterminate,
+            indeterminateRotation = indeterminateRotation,
         )
         ShowerDoorNumberOverlay(
             doorNo = doorNo,
             doorNumberColor = animated.doorNumberColor,
             clickEnabled = clickEnabled,
-            contentDescription = contentDescription,
+            contentDescriptionProvider = contentDescriptionProvider,
             onClick = onClick,
             onLongClick = onLongClick,
         )
     }
 }
 
-/** 环动画值快照。 */
+/** 环动画值快照（仅静态视觉参数，进度在绘制阶段读取）。 */
 private data class RingAnimState(
     val stateColor: Color,
     val doorNumberColor: Color,
     val mineStrokeColor: Color,
     val waterStrokeColor: Color,
-    val progress: Float,
     val mineStrokeAlpha: Float,
     val waterStrokeAlpha: Float,
-    val rotationDegrees: Float,
 )
 
 /** 环外描边动画值：颜色常驻（error/primary × α），显现系数随标记补间。 */
@@ -171,13 +173,10 @@ private fun rememberOuterStrokeAnim(
 private fun rememberAnimatedRingState(
     stateColor: Color,
     doorNumberColor: Color,
-    progress: Float,
     isMine: Boolean,
     waterStroke: Boolean,
-    showIndeterminate: Boolean,
 ): RingAnimState {
     val colorSpec = ShowerDoorRingMotion.colorTween()
-    val floatSpec = ShowerDoorRingMotion.floatTween()
     val animatedStateColor by animateColorAsState(
         targetValue = stateColor,
         animationSpec = colorSpec,
@@ -189,13 +188,24 @@ private fun rememberAnimatedRingState(
         label = "showerRingDoorNumberColor",
     )
     val (mine, water) = rememberOuterStrokeAnim(isMine = isMine, waterStroke = waterStroke)
-    val animatedProgress by animateFloatAsState(
-        targetValue = progress.coerceIn(0f, 1f),
-        animationSpec = floatSpec,
-        label = "showerRingProgress",
+    return RingAnimState(
+        stateColor = animatedStateColor,
+        doorNumberColor = animatedDoorNumberColor,
+        mineStrokeColor = mine.first,
+        waterStrokeColor = water.first,
+        mineStrokeAlpha = mine.second,
+        waterStrokeAlpha = water.second,
     )
+}
+
+/** 仅命令进行中的喷头格持有不确定旋转动画；空闲格不创建动画节点。 */
+@Composable
+private fun rememberIndeterminateRotation(active: Boolean): State<Float>? {
+    if (!active) {
+        return null
+    }
     val transition = rememberInfiniteTransition(label = "showerRing")
-    val animatedRotation by transition.animateFloat(
+    return transition.animateFloat(
         initialValue = 0f,
         targetValue = FULL_CIRCLE_DEGREES,
         animationSpec =
@@ -209,25 +219,17 @@ private fun rememberAnimatedRingState(
             ),
         label = "showerRingRotation",
     )
-    return RingAnimState(
-        stateColor = animatedStateColor,
-        doorNumberColor = animatedDoorNumberColor,
-        mineStrokeColor = mine.first,
-        waterStrokeColor = water.first,
-        progress = animatedProgress,
-        mineStrokeAlpha = mine.second,
-        waterStrokeAlpha = water.second,
-        rotationDegrees = if (showIndeterminate) animatedRotation else 0f,
-    )
 }
 
 @Composable
 private fun ShowerDoorRingCanvas(
     visualSizeMinPx: Float,
     state: RingAnimState,
+    progressProvider: () -> Float,
     showIndeterminate: Boolean,
+    indeterminateRotation: State<Float>?,
 ) {
-    Canvas(modifier = Modifier.fillMaxSize()) {
+    Canvas(modifier = Modifier.fillMaxSize().graphicsLayer()) {
         val center = Offset(x = size.width / 2f, y = size.height / 2f)
         val visualPx = visualSizeMinPx.coerceAtMost(size.minDimension).coerceAtLeast(0f)
         val strokeRadius = (visualPx / 2f - DOOR_RING_STROKE_DP.dp.toPx() / 2f).coerceAtLeast(0f)
@@ -247,7 +249,8 @@ private fun ShowerDoorRingCanvas(
         drawRingTrack(topLeft = arcTopLeft, ringSize = arcSize, state = state)
         drawOuterStroke(center = center, radius = mineRadius, state = state)
         if (showIndeterminate) {
-            rotate(degrees = state.rotationDegrees, pivot = center) {
+            // 在绘制阶段读取动画状态，避免每帧触发重组与布局。
+            rotate(degrees = indeterminateRotation?.value ?: 0f, pivot = center) {
                 drawProgressArc(
                     topLeft = arcTopLeft,
                     ringSize = arcSize,
@@ -257,7 +260,8 @@ private fun ShowerDoorRingCanvas(
                 )
             }
         } else {
-            val sweep = state.progress * FULL_CIRCLE_DEGREES
+            // 在绘制阶段读取秒级时间，仅失效绘制而不触发重组。
+            val sweep = progressProvider().coerceIn(0f, 1f) * FULL_CIRCLE_DEGREES
             if (sweep > 0f) {
                 drawProgressArc(
                     topLeft = arcTopLeft,
@@ -376,10 +380,12 @@ private fun ShowerDoorNumberOverlay(
     doorNo: Int,
     doorNumberColor: Color,
     clickEnabled: Boolean,
-    contentDescription: String,
+    contentDescriptionProvider: () -> String,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
+    // 秒级时间只在此处读取，使无障碍文案刷新仅重组本叶子节点，不触发环绘制子树重组。
+    val contentDescription = contentDescriptionProvider()
     val interactionSource = remember { MutableInteractionSource() }
     val doorNumberStyle =
         MaterialTheme.typography.titleMedium.copy(

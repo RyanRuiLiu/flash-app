@@ -29,7 +29,8 @@ data class PenguinLifeBalanceCardUiState(
 )
 
 /**
- * 账户余额卡片：进入首页刷新一次（登录态）；网络未就绪时静默等待后自动发起。
+ * 账户余额卡片：展示余额与刷新状态，刷新由首页统一编排；
+ * 网络未就绪时静默等待后自动发起。
  */
 @HiltViewModel
 class PenguinLifeBalanceCardViewModel
@@ -47,13 +48,9 @@ class PenguinLifeBalanceCardViewModel
         init {
             viewModelScope.launch {
                 localSessionStore.session.collect { session ->
-                    val wasLoggedIn = _uiState.value.isLoggedIn
                     sessionGeneration += 1
                     _uiState.value = _uiState.value.copy(isLoggedIn = session.isLoggedIn)
-                    // 未登录 → 登录跃迁时刷新一次；退出登录时清展示。
-                    if (!wasLoggedIn && session.isLoggedIn) {
-                        refresh(reason = "login")
-                    }
+                    // 退出登录时清展示；登录后的刷新由首页统一触发。
                     if (!session.isLoggedIn) {
                         _uiState.value =
                             PenguinLifeBalanceCardUiState(isLoading = _uiState.value.isLoading)

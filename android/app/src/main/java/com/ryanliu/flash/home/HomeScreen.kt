@@ -32,6 +32,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ryanliu.flash.R
 import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.penguinlife.PenguinLifeBalanceCard
@@ -64,6 +65,7 @@ fun HomeScreen(
     val washerCardViewModel: PenguinLifeWasherCardViewModel = hiltViewModel()
     val showerViewModel: ShowerStatusCardViewModel = hiltViewModel()
     val networkViewModel: HomeNetworkViewModel = hiltViewModel()
+    val washerCardState by washerCardViewModel.cardState.collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = {
@@ -98,6 +100,12 @@ fun HomeScreen(
         HomeNetworkRefreshEffect(networkViewModel.restored) { refreshAll("network-restored") }
         // 页面重新进入组合树（冷启动 / 详情页返回）时刷新全部卡片，与 iOS 首页可见即刷新一致。
         LaunchedEffect(Unit) { refreshAll("home-visible") }
+        // 本地会话水合或登录后由页面统一补刷一次；卡片 ViewModel 不再自行触发网络请求。
+        LaunchedEffect(washerCardState.isLoggedIn) {
+            if (washerCardState.isLoggedIn) {
+                refreshAll("login")
+            }
+        }
         HomePullToRefreshContent(
             onNavigateToScan = onNavigateToScan,
             onOpenWasher = onOpenWasher,

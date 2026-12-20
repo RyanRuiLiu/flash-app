@@ -8,6 +8,7 @@ import com.ryanliu.flash.shower.data.ShowerHoldState
 import com.ryanliu.flash.shower.data.ShowerRepository
 import com.ryanliu.flash.shower.data.ShowerResumeOutcome
 import java.io.IOException
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -36,6 +37,7 @@ internal class ShowerStatusRefreshCoordinatorTest {
         val bootstrapCalls = AtomicInteger(0)
         val reconcileCalls = AtomicInteger(0)
         var reconcileResult: Result<Unit> = Result.success(Unit)
+        var bootstrapResult: Result<Unit> = Result.success(Unit)
         private val healthyFlow = MutableStateFlow(healthy)
         private val connectedFlow = MutableStateFlow(healthy)
         private val inFlightFlow = MutableStateFlow(false)
@@ -92,7 +94,7 @@ internal class ShowerStatusRefreshCoordinatorTest {
 
         override fun beginLiveBootstrap(): CompletableDeferred<Result<Unit>> {
             bootstrapCalls.incrementAndGet()
-            return CompletableDeferred(Result.success(Unit))
+            return CompletableDeferred(bootstrapResult)
         }
 
         override suspend fun awaitLiveBootstrap(
@@ -164,15 +166,27 @@ internal class ShowerStatusRefreshCoordinatorTest {
     fun failedBootstrap_marksFailureFlag() =
         runTest {
             // 引导失败：结果失败且状态槽置失败标志（供 UI 显示加载失败文案）。
-            val failing =
-                object : ShowerRepository by FakeShowerRepository(healthy = false) {
-                    override fun beginLiveBootstrap(): CompletableDeferred<Result<Unit>> =
-                        CompletableDeferred(Result.failure(IOException("断")))
-                }
+            val failing = FakeShowerRepository(healthy = false)
+            failing.bootstrapResult = Result.failure(IOException("断"))
             val coordinator = ShowerStatusRefreshCoordinator(failing, networkEpochSource, this)
             coordinator.refresh()
             advanceUntilIdle()
             // 结果经状态槽承载：失败标志置位供 UI 显示加载失败文案。
             assertTrue(failing.liveRefreshFailed.value)
+            // 建连重试由实时数据源独占，执行器不得再次触发引导。
+            assertEquals(1, failing.bootstrapCalls.get())
+        }
+
+    @Test
+    fun bootstrapTimeout_doesNotRetryInExecutor() =
+        runTest {
+            val repository = FakeShowerRepository(healthy = false)
+            repository.bootstrapResult = Result.failure(TimeoutException())
+            val coordinator = ShowerStatusRefreshCoordinator(repository, networkEpochSource, this)
+            val result = coordinator.refresh()
+            advanceUntilIdle()
+            assertTrue(result.isFailure)
+            assertEquals(1, repository.bootstrapCalls.get())
+            assertTrue(repository.liveRefreshFailed.value)
         }
 }

@@ -174,6 +174,18 @@ internal class ShowerStatusCardViewModelTest {
         }
 
     @Test
+    fun refresh_concurrentCalls_coalesceHoldRequest() =
+        runTest {
+            repository.refreshHoldResult = Result.success(ShowerHoldState.NONE)
+            repository.refreshGate = CompletableDeferred()
+            viewModel.refresh()
+            viewModel.refresh()
+            repository.refreshGate?.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(1, repository.calls.count { it == "refreshHold" })
+        }
+
+    @Test
     fun toggleHold_reentrantCall_skipsSecondRound() =
         runTest {
             val messageJob = collectMessages(this)

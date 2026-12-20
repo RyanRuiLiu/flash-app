@@ -8,7 +8,12 @@ import com.ryanliu.flash.core.logging.OperationTrace
 import java.io.IOException
 import java.util.Collections
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
@@ -17,10 +22,18 @@ import org.slf4j.LoggerFactory
 
 private val log = LoggerFactory.getLogger("PenguinLifeWaterDetailCache")
 
-/** 饮水订单详情缓存：内存 LRU + 磁盘持久化（跨进程）。 */
+/**
+ * 饮水订单详情缓存：内存 LRU 即时生效，磁盘按 [flush] 批量合并写入。
+ *
+ * 详情补全路径逐条 [put] 只更新内存；整轮刷新结束后统一 [flush] 一次，
+ * 避免每次写入都序列化全量快照造成写放大。
+ */
 class PenguinLifeWaterDetailCache(
     private val dataStore: DataStore<Preferences>,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
+    private val loadMutex = Mutex()
+    private val flushMutex = Mutex()
     private val cacheKey = stringPreferencesKey("water_detail_cache")
     private val cache =
         Collections.synchronizedMap(
@@ -32,35 +45,49 @@ class PenguinLifeWaterDetailCache(
         )
     private var loaded = false
 
+    /** 内存变更版本：每次 [put] 递增，供 [flush] 判断是否有未落盘变更。 */
+    private var dirtyVersion = 0L
+
+    /** 已成功落盘的变更版本，仅在 [flushMutex] 内读写。 */
+    private var persistedVersion = 0L
+
     /** 进程启动后首次使用前，从磁盘恢复缓存；文件损坏/读取失败按空缓存继续（不阻塞统计）。 */
     suspend fun ensureLoaded() {
-        if (!loaded) {
-            val raw =
-                try {
-                    dataStore.data.first()[cacheKey]
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: IOException) {
-                    OperationTrace.event(
-                        logger = log,
-                        action = "storage-read",
-                        category = "database",
-                        outcome = "failure",
-                        message = "water detail cache read failed, using empty cache",
-                        error,
-                    )
-                    null
-                }
-            raw?.let { persisted -> restore(persisted) }
-            loaded = true
-            OperationTrace.event(
-                logger = log,
-                action = "storage-read",
-                category = "database",
-                outcome = "success",
-                message = "water detail cache loaded entries={}",
-                cache.size,
-            )
+        if (loaded) {
+            return
+        }
+        loadMutex.withLock {
+            if (loaded) {
+                return
+            }
+            withContext(ioDispatcher) {
+                val raw =
+                    try {
+                        dataStore.data.first()[cacheKey]
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: IOException) {
+                        OperationTrace.event(
+                            logger = log,
+                            action = "storage-read",
+                            category = "database",
+                            outcome = "failure",
+                            message = "water detail cache read failed, using empty cache",
+                            error,
+                        )
+                        null
+                    }
+                raw?.let { persisted -> restore(persisted) }
+                loaded = true
+                OperationTrace.event(
+                    logger = log,
+                    action = "storage-read",
+                    category = "database",
+                    outcome = "success",
+                    message = "water detail cache loaded entries={}",
+                    cache.size,
+                )
+            }
         }
     }
 
@@ -97,57 +124,89 @@ class PenguinLifeWaterDetailCache(
 
     fun get(orderId: String): JsonObject? = cache[orderId]
 
-    /** 写入内存并写穿磁盘，落盘完成后才返回；落盘失败静默（内存仍有效）。 */
-    suspend fun put(
+    /** 写入内存并标记待落盘；不阻塞调用方，由 [flush] 合并持久化。 */
+    fun put(
         orderId: String,
         detail: JsonObject,
     ) {
-        cache[orderId] = detail
-        val snapshot = synchronized(cache) { LinkedHashMap(cache) }
-        try {
-            dataStore.edit { preferences ->
-                preferences[cacheKey] =
+        synchronized(cache) {
+            cache[orderId] = detail
+            dirtyVersion += 1
+        }
+    }
+
+    /** 将当前内存快照合并落盘一次；无变更时直接返回，失败静默（内存仍有效）。 */
+    suspend fun flush() {
+        flushMutex.withLock {
+            withContext(ioDispatcher) {
+                val targetVersion: Long
+                val snapshot: LinkedHashMap<String, JsonObject>
+                synchronized(cache) {
+                    if (dirtyVersion == persistedVersion) {
+                        return@withContext
+                    }
+                    targetVersion = dirtyVersion
+                    snapshot = LinkedHashMap(cache)
+                }
+                val encoded =
                     Json.encodeToString(
                         MapSerializer(String.serializer(), String.serializer()),
                         snapshot.mapValues { it.value.toString() },
                     )
+                try {
+                    dataStore.edit { preferences -> preferences[cacheKey] = encoded }
+                    persistedVersion = targetVersion
+                    OperationTrace.subEvent(
+                        log,
+                        "storage-write",
+                        "success",
+                        "water detail cache flushed entries={}",
+                        snapshot.size,
+                    )
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: IOException) {
+                    OperationTrace.subEvent(
+                        log,
+                        "storage-write",
+                        "failure",
+                        "water detail cache store failed: {}",
+                        error.message,
+                    )
+                }
             }
-            OperationTrace.subEvent(
-                log,
-                "storage-write",
-                "success",
-                "water detail cache stored orderId={}",
-                orderId,
-            )
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: IOException) {
-            OperationTrace.subEvent(
-                log,
-                "storage-write",
-                "failure",
-                "water detail cache store failed: {}",
-                error.message,
-            )
         }
     }
 
-    /** 清空（登出时随会话一并清理），磁盘移除完成后才返回。 */
+    /** 清空（登出时随会话一并清理），内存与磁盘均清除后返回。 */
     suspend fun clear() {
-        cache.clear()
-        try {
-            dataStore.edit { preferences -> preferences.remove(cacheKey) }
-            OperationTrace.subEvent(log, "storage-delete", "success", "water detail cache cleared")
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: IOException) {
-            OperationTrace.subEvent(
-                log,
-                "storage-delete",
-                "failure",
-                "water detail cache clear failed: {}",
-                error.message,
-            )
+        flushMutex.withLock {
+            synchronized(cache) {
+                cache.clear()
+                dirtyVersion = 0
+            }
+            persistedVersion = 0
+            withContext(ioDispatcher) {
+                try {
+                    dataStore.edit { preferences -> preferences.remove(cacheKey) }
+                    OperationTrace.subEvent(
+                        log,
+                        "storage-delete",
+                        "success",
+                        "water detail cache cleared",
+                    )
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: IOException) {
+                    OperationTrace.subEvent(
+                        log,
+                        "storage-delete",
+                        "failure",
+                        "water detail cache clear failed: {}",
+                        error.message,
+                    )
+                }
+            }
         }
     }
 

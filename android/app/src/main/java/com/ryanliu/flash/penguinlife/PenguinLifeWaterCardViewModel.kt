@@ -122,16 +122,10 @@ class PenguinLifeWaterCardViewModel
                     }
             }
             viewModelScope.launch {
-                // 首条发射即视为跃迁：冷启动已登录时触发首刷。
-                var loggedIn = false
+                // 退出登录时清展示；登录后的刷新由首页统一触发。
                 localSessionStore.session.collect { session ->
-                    val wasLoggedIn = loggedIn
-                    loggedIn = session.isLoggedIn
                     sessionGeneration += 1
-                    if (!wasLoggedIn && loggedIn) {
-                        refresh(reason = "login")
-                    }
-                    if (!loggedIn) {
+                    if (!session.isLoggedIn) {
                         refreshState.value =
                             PenguinLifeWaterRefreshState(
                                 isLoading = refreshState.value.isLoading,

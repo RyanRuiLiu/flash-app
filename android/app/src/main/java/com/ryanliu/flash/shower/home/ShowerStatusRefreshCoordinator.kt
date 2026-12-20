@@ -8,6 +8,7 @@ import com.ryanliu.flash.shower.data.showerFailureMessage
 import com.ryanliu.flash.shower.di.ShowerCoroutineScope
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -58,7 +59,16 @@ class ShowerStatusRefreshCoordinator
             } else {
                 awaitBootstrapWithInFlight {
                     repository.beginLiveBootstrap()
-                }
+                }.fold(
+                    onSuccess = { Result.success(Unit) },
+                    onFailure = { error ->
+                        if (error is CancellationException) {
+                            throw error
+                        }
+                        // WSS 引导失败由 ShowerLiveDataSource 的退避任务负责重连，执行器不再重复重试。
+                        Result.failure(ShowerLiveBootstrapDeferredException(error))
+                    },
+                )
             }
 
         private fun isLiveHealthy(): Boolean =
@@ -94,3 +104,8 @@ class ShowerStatusRefreshCoordinator
             const val IN_FLIGHT_UI_OBSERVE_DELAY_MS = 1L
         }
     }
+
+/** 引导失败终态：WSS 建连重试由实时数据源独占，避免与执行器重试竞争。 */
+private class ShowerLiveBootstrapDeferredException(
+    cause: Throwable,
+) : Exception(cause)
