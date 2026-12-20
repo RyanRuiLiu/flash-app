@@ -2,7 +2,7 @@ package com.ryanliu.flash.shower.data.source.remote
 
 import org.slf4j.LoggerFactory
 
-/** WSS 帧日志：包一层 WebSocketListener / WebSocket，仅记录帧类型与长度；logback 为 OkHttp-WSS 开启 DEBUG 级别落盘。 */
+/** WSS 帧日志：包一层 WebSocketListener / WebSocket，帧正文按 DEBUG 输出；logback 为 OkHttp-WSS 开启 DEBUG 级别落盘。 */
 internal object ShowerWebSocketLogging {
     const val LOG_TAG: String = "OkHttp-WSS"
     private val log = LoggerFactory.getLogger(LOG_TAG)
@@ -38,7 +38,7 @@ internal class LoggingWebSocketListener(
         webSocket: okhttp3.WebSocket,
         text: String,
     ) {
-        logger("<-- WSS TEXT (${text.length} chars)")
+        logger("<-- WSS TEXT $text")
         delegate.onMessage(webSocket, text)
     }
 
@@ -46,7 +46,7 @@ internal class LoggingWebSocketListener(
         webSocket: okhttp3.WebSocket,
         bytes: okio.ByteString,
     ) {
-        logger("<-- WSS BYTES (${bytes.size} bytes)")
+        logger("<-- WSS BYTES ${bytes.hex()}")
         delegate.onMessage(webSocket, bytes)
     }
 
@@ -88,12 +88,12 @@ internal class LoggingWebSocket(
     override fun queueSize() = delegate.queueSize()
 
     override fun send(text: String): Boolean {
-        logger("--> WSS TEXT (${text.length} chars)")
+        logger("--> WSS TEXT $text")
         return delegate.send(text)
     }
 
     override fun send(bytes: okio.ByteString): Boolean {
-        logger("--> WSS BYTES (${bytes.size} bytes)")
+        logger("--> WSS BYTES ${bytes.hex()}")
         return delegate.send(bytes)
     }
 

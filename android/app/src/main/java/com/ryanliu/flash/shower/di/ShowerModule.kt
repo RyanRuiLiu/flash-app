@@ -263,8 +263,7 @@ internal object ShowerModule {
             .addInterceptor(ShowerAuthInterceptor(sessionHolder))
             .addInterceptor(
                 HttpLoggingInterceptor { message -> httpLog.info(message) }.apply {
-                    level = HttpLoggingInterceptor.Level.BASIC
-                    redactHeader(ShowerApiConfig.HEADER_AUTHORIZATION)
+                    level = HttpLoggingInterceptor.Level.BODY
                 },
             ).build()
 
@@ -281,7 +280,7 @@ internal object ShowerModule {
             .callTimeout(ShowerApiConfig.COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .addInterceptor(
                 HttpLoggingInterceptor { message -> httpLog.info(message) }.apply {
-                    level = HttpLoggingInterceptor.Level.BASIC
+                    level = HttpLoggingInterceptor.Level.BODY
                 },
             ).build()
 

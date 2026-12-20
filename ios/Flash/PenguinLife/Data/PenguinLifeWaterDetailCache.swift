@@ -11,6 +11,7 @@ actor PenguinLifeWaterDetailCache {
     private var loaded = false
     private var dirtyVersion = 0
     private var persistedVersion = 0
+    private var pendingOrderIds: [String] = []
 
     init(preferences: FlashPreferences) {
         self.preferences = preferences
@@ -45,6 +46,7 @@ actor PenguinLifeWaterDetailCache {
         touch(orderId)
         evictOverflow()
         dirtyVersion += 1
+        pendingOrderIds.append(orderId)
     }
 
     /// 将当前内存内容一次性写入磁盘；无变更时直接返回。
@@ -63,6 +65,15 @@ actor PenguinLifeWaterDetailCache {
         }
         preferences.set(raw, forKey: Self.cacheKey)
         persistedVersion = version
+        for orderId in pendingOrderIds {
+            OperationTrace.subEvent(
+                logger,
+                "storage-write",
+                "success",
+                "water detail cache stored orderId=\(orderId)"
+            )
+        }
+        pendingOrderIds.removeAll()
         OperationTrace.subEvent(
             logger,
             "storage-write",
@@ -77,6 +88,7 @@ actor PenguinLifeWaterDetailCache {
         recency.removeAll()
         dirtyVersion = 0
         persistedVersion = 0
+        pendingOrderIds.removeAll()
         preferences.set(nil, forKey: Self.cacheKey)
         OperationTrace.subEvent(logger, "storage-delete", "success", "water detail cache cleared")
     }

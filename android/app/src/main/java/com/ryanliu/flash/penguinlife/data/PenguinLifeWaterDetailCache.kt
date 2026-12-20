@@ -51,6 +51,9 @@ class PenguinLifeWaterDetailCache(
     /** 已成功落盘的变更版本，仅在 [flushMutex] 内读写。 */
     private var persistedVersion = 0L
 
+    /** 本轮尚未成功落盘的订单写入记录；落盘成功后逐条记录。 */
+    private val pendingOrderIds = ArrayList<String>()
+
     /** 进程启动后首次使用前，从磁盘恢复缓存；文件损坏/读取失败按空缓存继续（不阻塞统计）。 */
     suspend fun ensureLoaded() {
         if (loaded) {
@@ -132,6 +135,7 @@ class PenguinLifeWaterDetailCache(
         synchronized(cache) {
             cache[orderId] = detail
             dirtyVersion += 1
+            pendingOrderIds.add(orderId)
         }
     }
 
@@ -141,12 +145,15 @@ class PenguinLifeWaterDetailCache(
             withContext(ioDispatcher) {
                 val targetVersion: Long
                 val snapshot: LinkedHashMap<String, JsonObject>
+                val storedOrderIds: List<String>
                 synchronized(cache) {
                     if (dirtyVersion == persistedVersion) {
                         return@withContext
                     }
                     targetVersion = dirtyVersion
                     snapshot = LinkedHashMap(cache)
+                    storedOrderIds = pendingOrderIds.toList()
+                    pendingOrderIds.clear()
                 }
                 val encoded =
                     Json.encodeToString(
@@ -156,6 +163,15 @@ class PenguinLifeWaterDetailCache(
                 try {
                     dataStore.edit { preferences -> preferences[cacheKey] = encoded }
                     persistedVersion = targetVersion
+                    storedOrderIds.forEach { orderId ->
+                        OperationTrace.subEvent(
+                            log,
+                            "storage-write",
+                            "success",
+                            "water detail cache stored orderId={}",
+                            orderId,
+                        )
+                    }
                     OperationTrace.subEvent(
                         log,
                         "storage-write",
@@ -164,8 +180,10 @@ class PenguinLifeWaterDetailCache(
                         snapshot.size,
                     )
                 } catch (error: CancellationException) {
+                    restorePendingOrderIds(storedOrderIds)
                     throw error
                 } catch (error: IOException) {
+                    restorePendingOrderIds(storedOrderIds)
                     OperationTrace.subEvent(
                         log,
                         "storage-write",
@@ -184,6 +202,7 @@ class PenguinLifeWaterDetailCache(
             synchronized(cache) {
                 cache.clear()
                 dirtyVersion = 0
+                pendingOrderIds.clear()
             }
             persistedVersion = 0
             withContext(ioDispatcher) {
@@ -212,5 +231,14 @@ class PenguinLifeWaterDetailCache(
 
     internal companion object {
         const val CAPACITY = 64
+    }
+
+    private fun restorePendingOrderIds(orderIds: List<String>) {
+        if (orderIds.isEmpty()) {
+            return
+        }
+        synchronized(cache) {
+            pendingOrderIds.addAll(0, orderIds)
+        }
     }
 }
