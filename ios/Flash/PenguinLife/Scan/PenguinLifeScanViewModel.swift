@@ -12,8 +12,8 @@ enum PenguinLifeScanOutcome: Equatable {
 /// 扫码页固定文案。
 enum PenguinLifeScanScreenCopy {
     static let scanGuide = "对准设备二维码"
-    static let cameraPermissionHint = "需要相机权限才能扫码，点按此处授权"
-    static let cameraPermissionSettingsHint = "相机权限已关闭，点按前往系统设置开启"
+    static let cameraPermissionHint = "需要相机权限才能扫码"
+    static let cameraPermissionSettingsHint = "相机权限已关闭，请在系统设置中开启后重试"
     static let unsupportedQr = "暂不支持此二维码类型"
     static let unsupportedDevice = "暂不支持此设备类型"
     static let torchOnContentDescription = "关闭闪光灯"

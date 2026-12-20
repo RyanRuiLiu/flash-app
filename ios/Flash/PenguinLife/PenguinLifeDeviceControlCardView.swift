@@ -35,11 +35,11 @@ struct PenguinLifeDeviceControlCardView: View {
             VStack(spacing: 0) {
                 Image(systemName: "qrcode.viewfinder")
                     .font(.system(size: FlashTokens.quickCellIconSize))
-                    .foregroundStyle(FlashColors.onSurfaceVariant)
+                    .foregroundStyle(FlashColors.secondaryLabel)
                     .frame(height: Self.iconSlotHeight)
                 Text(Self.scanLabel)
                     .font(FlashTypography.labelSmall)
-                    .foregroundStyle(FlashColors.onSurface)
+                    .foregroundStyle(FlashColors.label)
                     .padding(.top, FlashTokens.spacingTiny)
             }
         }
@@ -51,7 +51,6 @@ struct PenguinLifeDeviceControlCardView: View {
         return FlashQuickCell(
             contentDescription: cellA11yText(device: device, phase: phase),
             enabled: clickable,
-            showShimmer: phase == .running,
             action: { viewModel.onDeviceTap(device) }
         ) {
             VStack(spacing: 0) {
@@ -59,7 +58,7 @@ struct PenguinLifeDeviceControlCardView: View {
                     .frame(height: Self.iconSlotHeight)
                 Text(cellLabel(device: device, phase: phase))
                     .font(FlashTypography.labelSmall)
-                    .foregroundStyle(FlashColors.onSurface)
+                    .foregroundStyle(FlashColors.label)
                     .lineLimit(1)
                     .padding(.top, FlashTokens.spacingTiny)
             }
@@ -72,20 +71,20 @@ struct PenguinLifeDeviceControlCardView: View {
         switch phase {
         case .starting:
             ProgressView()
-                .tint(FlashColors.primary)
+                .tint(FlashColors.accent)
                 .frame(width: FlashTokens.quickCellIconSize, height: FlashTokens.quickCellIconSize)
         case .stopping:
             ProgressView()
-                .tint(FlashColors.onSurfaceVariant)
+                .tint(FlashColors.secondaryLabel)
                 .frame(width: FlashTokens.quickCellIconSize, height: FlashTokens.quickCellIconSize)
         case .running:
             Image(systemName: "drop.fill")
                 .font(.system(size: FlashTokens.quickCellIconSize))
-                .foregroundStyle(FlashColors.primary)
+                .foregroundStyle(FlashColors.accent)
         case .idle:
             Image(systemName: "drop")
                 .font(.system(size: FlashTokens.quickCellIconSize))
-                .foregroundStyle(FlashColors.onSurfaceVariant)
+                .foregroundStyle(FlashColors.secondaryLabel)
         }
     }
 

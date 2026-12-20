@@ -10,7 +10,13 @@ enum FlashRoute: Hashable {
 /// 导航宿主状态：维护路由栈并记录导航日志。
 @MainActor
 final class FlashRouter: ObservableObject {
-    @Published var path: [FlashRoute] = []
+    @Published var path: [FlashRoute] = [] {
+        didSet {
+            guard oldValue != path else { return }
+            logPathTransition(from: oldValue, to: path)
+        }
+    }
+
     let container: AppContainer
     private let logger = FlashLogger(name: "FlashNavHost")
 
@@ -19,31 +25,36 @@ final class FlashRouter: ObservableObject {
     }
 
     func navigate(_ route: FlashRoute) {
-        logRoute(route, message: "destination entered")
         path.append(route)
-    }
-
-    func back() {
-        guard let removed = path.popLast() else { return }
-        logRoute(removed, message: "destination exited")
     }
 
     /// 扫码成功后打开洗衣机页：弹掉扫码页，再推入洗衣机页。
     func openWasherFromScan(goodsId: String, deviceName: String) {
         var updated = path
-        if let removed = updated.popLast() {
-            logRoute(removed, message: "destination exited")
-        }
-        let route = FlashRoute.washer(goodsId: goodsId, deviceName: deviceName)
-        updated.append(route)
+        _ = updated.popLast()
+        updated.append(.washer(goodsId: goodsId, deviceName: deviceName))
         path = updated
-        logRoute(route, message: "destination entered")
     }
 
     /// 扫码识别饮水机后弹回首页：设备格开阀已由扫码页触发。
     func navigateHomeFromScan() {
-        guard let removed = path.popLast() else { return }
-        logRoute(removed, message: "destination exited")
+        guard !path.isEmpty else { return }
+        path.removeLast()
+    }
+
+    private func logPathTransition(from oldPath: [FlashRoute], to newPath: [FlashRoute]) {
+        var commonCount = 0
+        while commonCount < oldPath.count,
+              commonCount < newPath.count,
+              oldPath[commonCount] == newPath[commonCount] {
+            commonCount += 1
+        }
+        for route in oldPath.dropFirst(commonCount).reversed() {
+            logRoute(route, message: "destination exited")
+        }
+        for route in newPath.dropFirst(commonCount) {
+            logRoute(route, message: "destination entered")
+        }
     }
 
     private func logRoute(_ route: FlashRoute, message: String) {
@@ -89,7 +100,7 @@ struct FlashRootView: View {
                 destination(for: route)
             }
         }
-        .tint(FlashColors.primary)
+        .tint(FlashColors.accent)
     }
 
     @ViewBuilder
@@ -97,7 +108,6 @@ struct FlashRootView: View {
         switch route {
         case .settings:
             SettingsView(
-                onNavigateBack: { router.back() },
                 viewModel: PenguinLifeSettingsViewModel(
                     sessionRepository: router.container.sessionRepository,
                     sessionHolder: router.container.sessionHolder,
@@ -109,7 +119,6 @@ struct FlashRootView: View {
             )
         case .scan:
             PenguinLifeScanView(
-                onBack: { router.back() },
                 onOpenWasher: { goodsId, deviceName in
                     router.openWasherFromScan(goodsId: goodsId, deviceName: deviceName)
                 },
@@ -124,7 +133,6 @@ struct FlashRootView: View {
             PenguinLifeWasherView(
                 goodsId: goodsId,
                 deviceName: deviceName,
-                onNavigateBack: { router.back() },
                 viewModel: PenguinLifeWasherViewModel(
                     coordinator: router.container.coordinator,
                     scannedStore: router.container.scannedStore

@@ -11,25 +11,22 @@ struct PenguinLifeSettingsSectionView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("胖乖生活")
-                .font(FlashTypography.titleSmall)
-                .foregroundStyle(FlashColors.primary)
-                .padding(.horizontal, FlashTokens.spacingLarge)
-                .padding(.vertical, FlashTokens.spacingXSmall)
-            pointsDiscountRow
+        Section {
+            Toggle(
+                "使用积分抵扣",
+                isOn: Binding(
+                    get: { viewModel.usePointsDiscount },
+                    set: { viewModel.setUsePointsDiscount($0) }
+                )
+            )
+            .tint(FlashColors.accent)
             if viewModel.uiState.isLoggedIn {
                 loggedInRows
             } else {
                 loginMethods
             }
-        }
-        .sheet(isPresented: logoutConfirmBinding) {
-            LogoutConfirmSheetView(
-                onConfirmLogout: { viewModel.confirmLogout() },
-                onClearLocal: { viewModel.confirmClearLocalSession() },
-                onDismiss: { viewModel.dismissLogout() }
-            )
+        } header: {
+            Text("胖乖生活")
         }
     }
 
@@ -44,70 +41,83 @@ struct PenguinLifeSettingsSectionView: View {
         )
     }
 
-    private var pointsDiscountRow: some View {
-        HStack(spacing: FlashTokens.spacingMedium) {
-            Text("使用积分抵扣")
-                .font(FlashTypography.bodyLarge)
-                .foregroundStyle(FlashColors.onSurface)
-            Spacer(minLength: 0)
-            Toggle(
-                "",
-                isOn: Binding(
-                    get: { viewModel.usePointsDiscount },
-                    set: { viewModel.setUsePointsDiscount($0) }
-                )
-            )
-            .labelsHidden()
-            .tint(FlashColors.primary)
-        }
-        .padding(.horizontal, FlashTokens.spacingLarge)
-        .frame(minHeight: FlashTokens.listRowMinHeight)
+    private var phoneBinding: Binding<String> {
+        Binding(
+            get: { viewModel.uiState.phoneInput },
+            set: { value in
+                let digits = Self.asciiDigits(value)
+                viewModel.onLoginFieldChange(field: .phone, value: String(digits.prefix(Self.phoneLengthMax)))
+            }
+        )
+    }
+
+    private var verifyBinding: Binding<String> {
+        Binding(
+            get: { viewModel.uiState.verifyInput },
+            set: { value in
+                viewModel.onLoginFieldChange(field: .verify, value: Self.asciiDigits(value))
+            }
+        )
+    }
+
+    private var tokenBinding: Binding<String> {
+        Binding(
+            get: { viewModel.uiState.tokenInput },
+            set: { viewModel.onLoginFieldChange(field: .token, value: $0) }
+        )
     }
 
     @ViewBuilder
     private var loggedInRows: some View {
         let session = viewModel.uiState.session
-        HStack(spacing: FlashTokens.spacingMedium) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("当前账号")
-                    .font(FlashTypography.bodyLarge)
-                    .foregroundStyle(FlashColors.onSurface)
-                Text(session.phone.trimmedNonBlank ?? "已登录")
-                    .font(FlashTypography.bodyMedium)
-                    .foregroundStyle(FlashColors.onSurfaceVariant)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            }
-            Spacer(minLength: 0)
-            FlashOutlinedButton(label: "退出登录") {
-                viewModel.requestLogout()
-            }
-        }
-        .padding(.horizontal, FlashTokens.spacingLarge)
-        .frame(minHeight: FlashTokens.listRowMinHeight)
-
+        LabeledContent("当前账号", value: session.phone.trimmedNonBlank ?? "已登录")
+            .lineLimit(1)
         Button {
-            let token = viewModel.uiState.session.token
+            let token = session.token
             guard token.trimmedNonBlank != nil else { return }
             UIPasteboard.general.string = token
             viewModel.showMessage("已复制")
         } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Token")
-                    .font(FlashTypography.bodyLarge)
-                    .foregroundStyle(FlashColors.onSurface)
-                Text(viewModel.uiState.session.token)
-                    .font(FlashTypography.bodyMedium)
-                    .foregroundStyle(FlashColors.onSurfaceVariant)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+            HStack(spacing: FlashTokens.spacingMedium) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Token")
+                        .foregroundStyle(FlashColors.label)
+                    Text(session.token)
+                        .font(FlashTypography.bodyMedium)
+                        .foregroundStyle(FlashColors.secondaryLabel)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "doc.on.doc")
+                    .foregroundStyle(FlashColors.secondaryLabel)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, FlashTokens.spacingLarge)
-            .frame(minHeight: FlashTokens.listRowMinHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("复制 Token")
+        Button("退出登录", role: .destructive) {
+            viewModel.requestLogout()
+        }
+        .frame(maxWidth: .infinity)
+        .confirmationDialog(
+            "退出登录",
+            isPresented: logoutConfirmBinding,
+            titleVisibility: .visible
+        ) {
+            Button("注销服务端会话并清除本地", role: .destructive) {
+                viewModel.confirmLogout()
+            }
+            Button("仅清除本地登录信息") {
+                viewModel.confirmClearLocalSession()
+            }
+            Button("取消", role: .cancel) {
+                viewModel.dismissLogout()
+            }
+        } message: {
+            Text("注销服务端会话并清除本地：本机登录信息清除，服务端 Token 一并失效。\n仅清除本地登录信息：服务端 Token 仍可能有效。")
+        }
     }
 
     @ViewBuilder
@@ -118,9 +128,6 @@ struct PenguinLifeSettingsSectionView: View {
             }
         }
         .pickerStyle(.segmented)
-        .padding(.horizontal, FlashTokens.spacingLarge)
-        .padding(.vertical, FlashTokens.spacingXSmall)
-
         switch selectedMethod {
         case .sms:
             smsForm
@@ -129,46 +136,31 @@ struct PenguinLifeSettingsSectionView: View {
         }
     }
 
+    @ViewBuilder
     private var smsForm: some View {
-        VStack(alignment: .leading, spacing: FlashTokens.spacingXSmall) {
-            FlashOutlinedField(
-                label: "手机号",
-                text: Binding(
-                    get: { viewModel.uiState.phoneInput },
-                    set: { value in
-                        let digits = Self.asciiDigits(value)
-                        viewModel.onLoginFieldChange(field: .phone, value: String(digits.prefix(Self.phoneLengthMax)))
-                    }
-                ),
-                keyboardType: .phonePad
-            )
-            FlashOutlinedField(
-                label: "验证码",
-                text: Binding(
-                    get: { viewModel.uiState.verifyInput },
-                    set: { value in
-                        viewModel.onLoginFieldChange(field: .verify, value: Self.asciiDigits(value))
-                    }
-                ),
-                keyboardType: .numberPad
-            ) {
-                sendCodeAction
-            }
-            FlashFilledButton(
-                label: viewModel.uiState.isLoggingIn ? "登录中…" : "登录",
-                enabled: viewModel.uiState.phoneInput.count == Self.phoneLengthMax
-                    && viewModel.uiState.verifyInput.trimmedNonBlank != nil
-                    && !viewModel.uiState.isLoggingIn
-            ) {
-                viewModel.login()
-            }
-            .padding(.top, FlashTokens.spacingXSmall)
+        LabeledContent("手机号") {
+            TextField("11 位手机号", text: phoneBinding)
+                .keyboardType(.phonePad)
+                .textContentType(.telephoneNumber)
+                .multilineTextAlignment(.trailing)
         }
-        .padding(.horizontal, FlashTokens.spacingLarge)
-        .padding(.vertical, FlashTokens.spacingXSmall)
+        HStack(spacing: FlashTokens.spacingMedium) {
+            TextField("验证码", text: verifyBinding)
+                .keyboardType(.numberPad)
+                .textContentType(.oneTimeCode)
+            sendCodeAction
+        }
+        loginButton(
+            title: viewModel.uiState.isLoggingIn ? "登录中…" : "登录",
+            isLoading: viewModel.uiState.isLoggingIn,
+            enabled: viewModel.uiState.phoneInput.count == Self.phoneLengthMax
+                && viewModel.uiState.verifyInput.trimmedNonBlank != nil
+                && !viewModel.uiState.isLoggingIn
+        ) {
+            viewModel.login()
+        }
     }
 
-    /// 获取验证码动作：宽度以最宽文案锚定，冷却倒计时切换时不抖动。
     private var sendCodeAction: some View {
         let cooldown = viewModel.uiState.sendCodeCooldownSeconds
         let enabled = viewModel.uiState.phoneInput.count == Self.phoneLengthMax
@@ -177,63 +169,66 @@ struct PenguinLifeSettingsSectionView: View {
         return Button {
             viewModel.sendLoginCode()
         } label: {
-            ZStack {
-                Text("获取验证码")
-                    .opacity(0)
-                Text(cooldown > 0 ? "\(cooldown)s" : "获取验证码")
-            }
-            .font(FlashTypography.labelLarge)
-            .foregroundStyle(enabled ? FlashColors.primary : FlashColors.onSurface.opacity(0.38))
-            .lineLimit(1)
-            .frame(minHeight: 36)
-            .contentShape(Rectangle())
+            Text(cooldown > 0 ? "\(cooldown)s" : "获取验证码")
+                .monospacedDigit()
+                .frame(minWidth: 84, alignment: .trailing)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.borderless)
         .disabled(!enabled)
     }
 
+    @ViewBuilder
     private var tokenForm: some View {
-        VStack(alignment: .leading, spacing: FlashTokens.spacingXSmall) {
-            FlashOutlinedField(
-                label: "Token",
-                text: Binding(
-                    get: { viewModel.uiState.tokenInput },
-                    set: { viewModel.onLoginFieldChange(field: .token, value: $0) }
-                )
-            ) {
-                if viewModel.uiState.tokenInput.isEmpty {
-                    fieldTextButton(label: "粘贴") {
-                        let pasted = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                        viewModel.onLoginFieldChange(field: .token, value: pasted)
-                    }
-                } else {
-                    fieldTextButton(label: "清除") {
-                        viewModel.onLoginFieldChange(field: .token, value: "")
-                    }
+        HStack(spacing: FlashTokens.spacingMedium) {
+            TextField("Token", text: tokenBinding)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            if viewModel.uiState.tokenInput.isEmpty {
+                Button("粘贴") {
+                    let pasted = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    viewModel.onLoginFieldChange(field: .token, value: pasted)
                 }
+                .buttonStyle(.borderless)
+            } else {
+                Button("清除") {
+                    viewModel.onLoginFieldChange(field: .token, value: "")
+                }
+                .buttonStyle(.borderless)
             }
-            FlashFilledButton(
-                label: viewModel.uiState.isImporting ? "登录中…" : "登录",
-                enabled: viewModel.uiState.tokenInput.trimmedNonBlank != nil && !viewModel.uiState.isImporting
-            ) {
-                viewModel.importToken()
-            }
-            .padding(.top, FlashTokens.spacingXSmall)
         }
-        .padding(.horizontal, FlashTokens.spacingLarge)
-        .padding(.vertical, FlashTokens.spacingXSmall)
+        loginButton(
+            title: viewModel.uiState.isImporting ? "登录中…" : "登录",
+            isLoading: viewModel.uiState.isImporting,
+            enabled: viewModel.uiState.tokenInput.trimmedNonBlank != nil && !viewModel.uiState.isImporting
+        ) {
+            viewModel.importToken()
+        }
     }
 
-    private func fieldTextButton(label: String, action: @escaping () -> Void) -> some View {
+    private func loginButton(
+        title: String,
+        isLoading: Bool,
+        enabled: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
         Button(action: action) {
-            Text(label)
-                .font(FlashTypography.labelLarge)
-                .foregroundStyle(FlashColors.primary)
-                .lineLimit(1)
-                .frame(minHeight: 36)
-                .contentShape(Rectangle())
+            HStack(spacing: FlashTokens.spacingXSmall) {
+                if isLoading {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(FlashColors.onAccent)
+                }
+                Text(title)
+            }
+            .font(FlashTypography.labelLarge)
+            .foregroundStyle(FlashColors.onAccent)
+            .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.borderedProminent)
+        .controlSize(.large)
+        .buttonBorderShape(.capsule)
+        .tint(FlashColors.accent)
+        .disabled(!enabled)
     }
 
     private enum LoginMethod: CaseIterable, Hashable {
@@ -255,58 +250,4 @@ struct PenguinLifeSettingsSectionView: View {
     }
 
     private static let phoneLengthMax = 11
-}
-
-/// 退出登录确认底部弹层。
-private struct LogoutConfirmSheetView: View {
-    let onConfirmLogout: () -> Void
-    let onClearLocal: () -> Void
-    let onDismiss: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("退出登录")
-                .font(.system(size: 24, weight: .semibold))
-                .foregroundStyle(FlashColors.onSurface)
-                .padding(.bottom, FlashTokens.spacingXSmall)
-            Text("注销服务端会话并清除本地，本机登录信息清除，服务端 Token 一并失效\n仅清除本地登录信息，服务端 Token 仍可能有效")
-                .font(FlashTypography.bodyMedium)
-                .foregroundStyle(FlashColors.onSurfaceVariant)
-                .padding(.bottom, FlashTokens.spacingXLarge)
-            FlashFilledButton(
-                label: "注销服务端会话并清除本地",
-                containerColor: FlashColors.error,
-                contentColor: FlashColors.onError
-            ) {
-                onConfirmLogout()
-                onDismiss()
-            }
-            .padding(.bottom, FlashTokens.spacingXSmall)
-            FlashFilledButton(
-                label: "仅清除本地登录信息",
-                containerColor: FlashColors.primary,
-                contentColor: FlashColors.onPrimary
-            ) {
-                onClearLocal()
-                onDismiss()
-            }
-            .padding(.bottom, FlashTokens.spacingXSmall)
-            FlashFilledButton(
-                label: "取消",
-                enabled: true,
-                containerColor: FlashColors.surfaceContainerLowest,
-                contentColor: FlashColors.onSurface
-            ) {
-                onDismiss()
-            }
-            .overlay(
-                Capsule().strokeBorder(FlashColors.outlineVariant, lineWidth: 1)
-            )
-        }
-        .padding(.horizontal, FlashTokens.spacingXLarge)
-        .padding(.top, FlashTokens.spacingXLarge)
-        .padding(.bottom, FlashTokens.sheetContentBottomPadding)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(FlashColors.surfaceContainerLow)
-    }
 }

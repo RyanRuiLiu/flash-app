@@ -7,7 +7,7 @@ struct ShowerStatusCardView: View {
     @ObservedObject var viewModel: ShowerStatusCardViewModel
 
     private static let logger = FlashLogger(name: "ShowerStatusCard")
-    private static let slotHeight: CGFloat = 40
+    @ScaledMetric(relativeTo: .headline) private var slotHeight: CGFloat = 40
 
     init(viewModel: ShowerStatusCardViewModel) {
         self.viewModel = viewModel
@@ -48,19 +48,20 @@ struct ShowerStatusCardView: View {
         Group {
             switch uiState.phase {
             case .loading:
-                FlashShimmerBlock()
+                ProgressView("加载中")
+                    .font(FlashTypography.bodyMedium)
                     .frame(maxWidth: .infinity)
-                    .frame(height: Self.slotHeight)
+                    .frame(height: slotHeight)
                     .accessibilityLabel("加载中")
             case .message(let text):
                 Text(text)
                     .font(FlashTypography.titleMedium)
-                    .foregroundStyle(FlashColors.onSurface)
+                    .foregroundStyle(FlashColors.label)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
-                    .frame(height: Self.slotHeight)
+                    .frame(height: slotHeight)
                     .id(text)
                     .onAppear {
                         OperationTrace.event(
@@ -77,7 +78,7 @@ struct ShowerStatusCardView: View {
                     onDoorClick: { door in viewModel.commandCoordinator.onDoorClick(door) },
                     onDoorLongClick: { door in viewModel.commandCoordinator.onDoorLongClick(door) }
                 )
-                .frame(height: Self.slotHeight)
+                .frame(height: slotHeight)
             }
         }
         .animation(.easeInOut(duration: 0.25), value: uiState.phase)
@@ -145,7 +146,7 @@ private struct ShowerDoorCellView: View {
             isMine: visual.isMine,
             waterStroke: visual.showWaterStroke,
             showIndeterminate: visual.showIndeterminate,
-            doorNumberColor: FlashColors.onSurface,
+            doorNumberColor: FlashColors.label,
             clickEnabled: visual.clickEnabled,
             contentDescription: visual.contentDescription,
             onClick: onClick,

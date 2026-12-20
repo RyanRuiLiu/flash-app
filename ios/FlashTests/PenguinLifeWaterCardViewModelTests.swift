@@ -180,7 +180,9 @@ final class PenguinLifeWaterCardViewModelTests: XCTestCase {
             networkWatcher: NetworkWatcher()
         )
         holder.set(PenguinLifeSession(token: "token-1", phone: "13800000000"))
-        await waitUntil { repository.refreshStarted && viewModel.uiState.isLoggedIn }
+        await waitUntil { viewModel.uiState.isLoggedIn }
+        viewModel.refreshOnEntry(reason: "test")
+        await waitUntil { repository.refreshStarted }
         holder.set(PenguinLifeSession())
         await waitUntil { !viewModel.uiState.isLoggedIn && viewModel.uiState.stats == nil }
 
