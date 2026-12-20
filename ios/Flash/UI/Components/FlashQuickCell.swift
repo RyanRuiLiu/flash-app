@@ -8,6 +8,16 @@ struct FlashQuickCell<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View {
+        Group {
+            if let contentDescription {
+                button.accessibilityLabel(contentDescription)
+            } else {
+                button
+            }
+        }
+    }
+
+    private var button: some View {
         Button(action: action) {
             content()
                 .frame(maxWidth: .infinity)
@@ -20,6 +30,5 @@ struct FlashQuickCell<Content: View>: View {
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
-        .accessibilityLabel(contentDescription ?? "")
     }
 }

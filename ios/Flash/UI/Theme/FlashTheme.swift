@@ -21,10 +21,6 @@ enum FlashTokens {
     static let spacingLarge: CGFloat = 16
     /// 弹层与说明文案边距。
     static let spacingXLarge: CGFloat = 24
-    /// 下拉刷新触发距离。
-    static let pullToRefreshThreshold: CGFloat = 48
-    /// 列表行最小高度。
-    static let listRowMinHeight: CGFloat = 56
     /// 指标列水平内边距。
     static let metricColumnHorizontalPadding: CGFloat = 8
     /// 设备格网格横向间距。
@@ -41,7 +37,6 @@ enum FlashTokens {
 
 /// 语义化文字样式：随系统动态字体缩放。
 enum FlashTypography {
-    static let titleLarge = Font.title2.weight(.semibold)
     static let titleMedium = Font.headline
     static let titleSmall = Font.subheadline.weight(.semibold)
     static let bodyLarge = Font.callout

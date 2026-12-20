@@ -3,7 +3,7 @@ import SwiftUI
 /// 首页喝水记录卡片：设备筛选 + 今日 / 昨日 / 近 7 天；点击卡片循环筛选。
 struct PenguinLifeWaterCardView: View {
     @ObservedObject var viewModel: PenguinLifeWaterCardViewModel
-    @ScaledMetric(relativeTo: .footnote) private var firstColumnWidth: CGFloat = 44
+    @ScaledMetric(relativeTo: .footnote) private var firstColumnWidth: CGFloat = 56
 
     var body: some View {
         FlashElevatedCard {

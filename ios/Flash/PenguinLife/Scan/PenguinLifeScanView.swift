@@ -198,7 +198,10 @@ struct PenguinLifeScanView: View {
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, FlashTokens.spacingLarge)
                     .padding(.vertical, 10)
-                    .background(.regularMaterial, in: Capsule())
+                    .background(
+                        .regularMaterial,
+                        in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    )
                     .padding(.horizontal, FlashTokens.spacingXLarge)
                     .padding(.bottom, 32)
                     .accessibilityLabel(overlayMessage)
@@ -225,6 +228,6 @@ struct PenguinLifeScanView: View {
             .foregroundStyle(FlashColors.onAccent)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(.systemGroupedBackground).ignoresSafeArea())
+        .background(FlashColors.background.ignoresSafeArea())
     }
 }

@@ -70,7 +70,7 @@ final class FlashRouter: ObservableObject {
         OperationTrace.event(
             logger: logger,
             action: action,
-            category: "navigation",
+            category: "process",
             outcome: nil,
             message: message
         )

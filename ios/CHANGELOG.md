@@ -13,6 +13,7 @@
 - 浴室喷头进度环移除 250ms 进度补间，统一为逐秒更新；不确定旋转仅在进行中挂载 `TimelineView`；洗衣机卡与浴室门格移除整卡/整网格秒级 `TimelineView`，仅活跃门格与含倒计时列按秒刷新
 - 浴室实时状态仓库仅在值变化时下发 Combine 主题，减少重复整卡状态重算
 - 本地日志仅在调用线程捕获轻量记录，时间格式化与 JSON 序列化移至日志队列执行
+- iOS 界面按系统原生规范重构：首页与子页改用系统导航栏及返回手势；设置页改为分组 `Form`，洗衣机页改为分组 `List` 与底部安全区操作栏；删除确认改用 `confirmationDialog`，扫码权限引导改用 `ContentUnavailableView`，浴室进度环与加载态改用 `Gauge`、`ProgressView`；文字改用 Dynamic Type 语义样式，色板改用系统语义色并移除 Material 命名残留
 
 ### Fixed
 

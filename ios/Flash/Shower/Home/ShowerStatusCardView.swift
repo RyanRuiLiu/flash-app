@@ -1,6 +1,5 @@
 import Foundation
 import SwiftUI
-import UIKit
 
 /// 浴室状态主页卡（纯展示 + 圆环点击；刷新由协调器编排）。
 struct ShowerStatusCardView: View {
@@ -8,6 +7,7 @@ struct ShowerStatusCardView: View {
 
     private static let logger = FlashLogger(name: "ShowerStatusCard")
     @ScaledMetric(relativeTo: .headline) private var slotHeight: CGFloat = 40
+    @State private var holdFeedbackTrigger = 0
 
     init(viewModel: ShowerStatusCardViewModel) {
         self.viewModel = viewModel
@@ -20,7 +20,7 @@ struct ShowerStatusCardView: View {
                 Color.clear
                     .contentShape(Rectangle())
                     .onLongPressGesture(minimumDuration: 0.5) {
-                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                        holdFeedbackTrigger += 1
                         viewModel.toggleHold()
                     }
                 contentSlot(uiState)
@@ -29,6 +29,7 @@ struct ShowerStatusCardView: View {
                     .allowsHitTesting(uiState.phase == .grid)
             }
         }
+        .sensoryFeedback(.impact(weight: .medium), trigger: holdFeedbackTrigger)
         .animation(.easeInOut(duration: 0.25), value: uiState.holdState)
     }
 

@@ -11,7 +11,7 @@
 | `xcodebuild test-without-building -workspace Flash.xcworkspace -scheme Flash -configuration Debug -destination 'platform=iOS Simulator,name=iPhone 17' CODE_SIGNING_ALLOWED=NO` | 运行单元测试（模拟器名称以本机可用设备为准） |
 
 - 无 macOS 环境时经 GitHub Actions 工作流 `.github/workflows/ios.yml`（`macos-26-intel` runner）执行同等门禁
-- 发布：版本号取 `MARKETING_VERSION` 与 `CURRENT_PROJECT_VERSION`（当前 2.0.0+8）；在 `main` 的发布提交创建 annotated 标签 `ios-v<version>+<build>` 并推送，工作流仅在 `ios-v*` 标签推送且构建与单测通过后创建正式 GitHub Release 并上传 `Flash-ios-unsigned.ipa`；普通分支推送仅上传 Actions 工作流产物
+- 发布：版本号取 `MARKETING_VERSION` 与 `CURRENT_PROJECT_VERSION`（当前 2.0.0+9）；在 `main` 的发布提交创建 annotated 标签 `ios-v<version>+<build>` 并推送，工作流仅在 `ios-v*` 标签推送且构建与单测通过后创建正式 GitHub Release 并上传 `Flash-ios-unsigned.ipa`；普通分支推送仅上传 Actions 工作流产物
 - 签名与开发团队不入库，真机安装需在 Xcode 中配置签名
 
 ## 代码风格与结构
@@ -21,7 +21,7 @@
 - 工程文件 `Flash.xcodeproj` 手写维护，采用 Xcode 26 同步文件夹组（`PBXFileSystemSynchronizedRootGroup`）；新增源文件直接放入对应目录，不修改工程文件
 - 依赖：除官方 `AlipaySDK-iOS`（CocoaPods，版本锁定 15.8.30）外不引第三方库；网络用 `URLSession`（浴室实时通道用 `URLSessionWebSocketTask`），JSON 用 `JSONDecoder`，加解密用 `CryptoKit` + Keychain，偏好用 `UserDefaults`，扫码用 AVFoundation
 - 最低系统 iOS 26.0，iPhone 专用、竖屏；Bundle ID `com.ryanliu.flash`（测试 target `com.ryanliu.flash.tests`）；支付宝回调 URL Scheme `flash`，浴室 OAuth 回调 URL Scheme `com.ryanliu.flash`（回跳地址 `com.ryanliu.flash:/oauth2redirect`）
-- 界面为 SwiftUI，设计令牌与通用组件在 `UI/Theme/`、`UI/Components/`；页面顶栏统一用 `FlashTopBar` 并隐藏系统导航栏
+- 界面为 SwiftUI，遵循 Apple 平台原生规范：页面使用系统导航栏与返回手势；设置页使用 `Form`，洗衣机页使用分组 `List` 与底部安全区操作栏；输入、开关、选择、确认弹层、空状态、加载与权限引导优先使用原生控件与语义样式（Dynamic Type 语义字体、系统语义色）。设计令牌与通用组件位于 `UI/Theme/`、`UI/Components/`，命名使用 iOS 语义（如 `label`、`secondaryLabel`、`accent`、`cardBackground`）；仅在系统控件无法表达交互（浴室喷头圆环、扫码取景）时自建组件
 - 日志：与 Android 同一 ECS JSON 行文件契约，位于应用私有目录 `Flash/logs/flash.log`（单文件 100 MB、保留 30 天、总量 1 GB）；业务日志一律经 `OperationTrace`（`event.action` 为 kebab-case，`event.category` 仅取 `process`、`network`、`database`），logger 名用类短名；用户提示在展示出口记录 `user-message` 事件
 - 文案、注释、文档使用中文；代码标识符使用英文
 - `CHANGELOG.md` 按版本记录面向使用者的显著变更（Keep a Changelog + SemVer）

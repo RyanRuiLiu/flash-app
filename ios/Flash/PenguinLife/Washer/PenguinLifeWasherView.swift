@@ -53,7 +53,7 @@ struct PenguinLifeWasherView: View {
                 Label(message, systemImage: "exclamationmark.triangle")
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .task(id: message) {
+            .task(id: message) {
                     OperationTrace.event(
                         logger: logger,
                         action: "user-message",
