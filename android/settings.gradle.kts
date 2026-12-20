@@ -22,4 +22,3 @@ dependencyResolutionManagement {
 
 rootProject.name = "Flash"
 include(":app")
-include(":baselineprofile")

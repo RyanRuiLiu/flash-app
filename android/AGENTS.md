@@ -8,7 +8,6 @@
 | --- | --- |
 | `gradlew build` | 全量门禁：变体构建 + Android Lint + 单元测试 + detekt + ktlint |
 | `gradlew assembleRelease` | 发布 APK（release 签名） |
-| `gradlew :app:generateReleaseBaselineProfile` | 在连接的真机上采集并写入 release Baseline Profile（`app/src/release/generated/baselineProfiles/`） |
 | `gradlew ktlintFormat` | 格式自动修复 |
 
 - 签名材料：`android/keystore.properties` + `android/release.jks`（本机文件，绝不入库）
@@ -20,7 +19,7 @@ adb -s <设备序列号> install -r app/build/outputs/apk/debug/app-debug.apk
 
 ## 代码风格与结构
 
-- 主模块 `:app`，测试专用模块 `:baselineprofile`（生成 release 启动基线配置文件），分层架构（UI 层 → 数据层），无 domain 层
+- 主模块 `:app`，分层架构（UI 层 → 数据层），无 domain 层
 - 包按数据源划分：`home/`、`settings/`、`penguinlife/`、`shower/`、`xinghuo/`，新增后台即新增包；`core/security/` 为跨数据源共享加解密，`core/washerpay/` 为跨模块契约接口（洗衣机支付链 token 提供）；`ui/` 与 `navigation/` 为壳层公共部分
 - 分层规则由 Konsist 测试固化（`app/src/test/.../ArchitectureTest.kt`），新增依赖前先跑 `gradlew build` 验证
 - 依赖注入 Hilt；导航 Navigation Compose 类型安全路由；UI 为 Material 3，静态默认配色跟随系统深浅色
