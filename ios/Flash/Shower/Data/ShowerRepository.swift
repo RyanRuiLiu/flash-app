@@ -40,7 +40,6 @@ final class ShowerRepositoryImpl: ShowerRepository {
     private let liveStateStore: ShowerLiveStateStore
     private let remoteDataSource: ShowerRemoteDataSource
     private let liveDataSource: ShowerLiveDataSource
-    private let bootstrapTimeoutMs: Int
 
     let credentials: CurrentValueSubject<ShowerCredentials, Never>
 
@@ -51,14 +50,12 @@ final class ShowerRepositoryImpl: ShowerRepository {
         localDataSource: ShowerLocalDataSource,
         liveStateStore: ShowerLiveStateStore,
         remoteDataSource: ShowerRemoteDataSource,
-        liveDataSource: ShowerLiveDataSource,
-        bootstrapTimeoutMs: Int = ShowerApiConfig.bootstrapTimeoutMs
+        liveDataSource: ShowerLiveDataSource
     ) {
         self.localDataSource = localDataSource
         self.liveStateStore = liveStateStore
         self.remoteDataSource = remoteDataSource
         self.liveDataSource = liveDataSource
-        self.bootstrapTimeoutMs = bootstrapTimeoutMs
         self.credentials = localDataSource.credentials
     }
 
@@ -156,19 +153,9 @@ final class ShowerRepositoryImpl: ShowerRepository {
     }
 
     func awaitLiveBootstrap(_ waiter: ShowerBootstrapWaiter) async -> Result<Void, Error> {
-        let timeoutMs = bootstrapTimeoutMs
-        let timeoutTask = Task {
-            do {
-                try await Task.sleep(nanoseconds: UInt64(max(timeoutMs, 0)) * 1_000_000)
-            } catch {
-                return
-            }
-            waiter.complete(.failure(ShowerTimeoutError()))
-        }
-        defer { timeoutTask.cancel() }
         let result = await waiter.wait()
         if case .failure(let error) = result, error is ShowerTimeoutError {
-            // 引导超时统一映射；文案仍走 showerFailureMessage 的「网络异常，请稍后重试」回落。
+            // 引导超时由实时数据源的引导截止任务驱动；文案仍走 showerFailureMessage 的网络异常回落。
             OperationTrace.failure(logger, nil, "浴室引导等待超时")
             return .failure(URLError(.timedOut))
         }

@@ -63,10 +63,35 @@ final class PenguinLifeWaterDetailCacheTests: XCTestCase {
         await first.put("o1", detail: [
             "waterUse": .object(["originalValue": .number(300)]),
         ])
+        await first.flush()
         let second = PenguinLifeWaterDetailCache(preferences: preferences)
         await second.ensureLoaded()
         let restored = await second.get("o1")
         XCTAssertEqual(restored?["waterUse"], .object(["originalValue": .number(300)]))
+    }
+
+    func testDiskBatchFlushRestoresAllEntriesInNewInstance() async {
+        let first = PenguinLifeWaterDetailCache(preferences: preferences)
+        await first.put("o1", detail: detail("o1"))
+        await first.put("o2", detail: detail("o2"))
+        await first.flush()
+        let second = PenguinLifeWaterDetailCache(preferences: preferences)
+        await second.ensureLoaded()
+        let restored1 = await second.get("o1")
+        let restored2 = await second.get("o2")
+        XCTAssertEqual(restored1, detail("o1"))
+        XCTAssertEqual(restored2, detail("o2"))
+    }
+
+    func testDiskClearRemovesPersistedEntries() async {
+        let first = PenguinLifeWaterDetailCache(preferences: preferences)
+        await first.put("o1", detail: detail("o1"))
+        await first.flush()
+        await first.clear()
+        let second = PenguinLifeWaterDetailCache(preferences: preferences)
+        await second.ensureLoaded()
+        let restored = await second.get("o1")
+        XCTAssertNil(restored)
     }
 
     func testCorruptDiskCacheIsIgnored() async {

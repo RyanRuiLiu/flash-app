@@ -29,9 +29,6 @@ struct ShowerStatusCardView: View {
                     .allowsHitTesting(uiState.phase == .grid)
             }
         }
-        .onAppear {
-            viewModel.refresh()
-        }
         .animation(.easeInOut(duration: 0.25), value: uiState.holdState)
     }
 
@@ -93,34 +90,45 @@ private struct ShowerDoorGridView: View {
     let onDoorLongClick: (ShowerDoor) -> Void
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            let serverNowSeconds = Int64(
-                floor(context.date.timeIntervalSince1970 - uiState.clockSkewSeconds)
-            )
-            HStack(spacing: FlashTokens.quickGridSpacing) {
-                ForEach(uiState.doors, id: \.doorNo) { door in
-                    ShowerDoorCellView(
-                        door: door,
-                        uiState: uiState,
-                        serverNowSeconds: serverNowSeconds,
-                        onClick: { onDoorClick(door) },
-                        onLongClick: { onDoorLongClick(door) }
-                    )
-                }
+        HStack(spacing: FlashTokens.quickGridSpacing) {
+            ForEach(uiState.doors, id: \.doorNo) { door in
+                ShowerDoorCellView(
+                    door: door,
+                    uiState: uiState,
+                    onClick: { onDoorClick(door) },
+                    onLongClick: { onDoorLongClick(door) }
+                )
             }
-            .frame(maxWidth: .infinity)
         }
+        .frame(maxWidth: .infinity)
     }
 }
 
 private struct ShowerDoorCellView: View {
     let door: ShowerDoor
     let uiState: ShowerStatusCardUiState
-    let serverNowSeconds: Int64
     let onClick: () -> Void
     let onLongClick: () -> Void
 
+    private var hasActiveTimer: Bool {
+        ShowerDoorClickActions.showAssignedDuration(state: door.state) && door.openTime > 0
+    }
+
     var body: some View {
+        if hasActiveTimer {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                cell(serverNowSeconds: serverNowSeconds(at: context.date))
+            }
+        } else {
+            cell(serverNowSeconds: serverNowSeconds(at: Date()))
+        }
+    }
+
+    private func serverNowSeconds(at date: Date) -> Int64 {
+        Int64(floor(date.timeIntervalSince1970 - uiState.clockSkewSeconds))
+    }
+
+    private func cell(serverNowSeconds: Int64) -> some View {
         let visual = ShowerDoorCellPresentation.resolveCell(
             door: door,
             serverNowSeconds: serverNowSeconds,
@@ -130,7 +138,7 @@ private struct ShowerDoorCellView: View {
             waterBoardStatuses: uiState.waterBoardStatuses,
             stateColor: ShowerDoorStateColors.dynamicColor(state: door.state)
         )
-        ShowerDoorProgressRing(
+        return ShowerDoorProgressRing(
             doorNo: door.doorNo,
             stateColor: visual.stateColor,
             progress: visual.progress,

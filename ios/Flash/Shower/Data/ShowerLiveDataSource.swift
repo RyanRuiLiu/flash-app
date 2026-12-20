@@ -557,12 +557,13 @@ final class ShowerLiveDataSource {
                 let deviceVersionAtStart = self.deviceVersion
                 let doorsVersionAtStart = self.doorsVersion
                 self.lock.unlock()
-                let devicesResult = await Self.attempt {
+                async let devicesAttempt = Self.attempt {
                     try await self.remoteDataSource.getJson(path: ShowerApiConfig.pathDevices)
                 }
-                let doorsResult = await Self.attempt {
+                async let doorsAttempt = Self.attempt {
                     try await self.remoteDataSource.getJson(path: ShowerApiConfig.pathDoors)
                 }
+                let (devicesResult, doorsResult) = await (devicesAttempt, doorsAttempt)
                 if !self.shouldRunInitialState(gen: gen) {
                     OperationTrace.outcome(self.logger, "unknown", "shower initial state skipped")
                     return
@@ -635,12 +636,13 @@ final class ShowerLiveDataSource {
                 let deviceVersionAtStart = deviceVersion
                 let doorsVersionAtStart = doorsVersion
                 lock.unlock()
-                let devicesResult = await Self.attempt {
+                async let devicesAttempt = Self.attempt {
                     try await self.remoteDataSource.getJson(path: ShowerApiConfig.pathDevices)
                 }
-                let doorsResult = await Self.attempt {
+                async let doorsAttempt = Self.attempt {
                     try await self.remoteDataSource.getJson(path: ShowerApiConfig.pathDoors)
                 }
+                let (devicesResult, doorsResult) = await (devicesAttempt, doorsAttempt)
                 let online = (try? devicesResult.get()).flatMap { raw in
                     ShowerLiveMapping.parseDeviceOnline(raw, deviceId: ShowerApiConfig.deviceId)
                 }

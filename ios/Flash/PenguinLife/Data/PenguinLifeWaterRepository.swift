@@ -88,14 +88,16 @@ final class PenguinLifeWaterRepositoryImpl: PenguinLifeWaterRepository {
     }
 
     func refreshWaterOrders(isCurrent: @escaping () -> Bool) async throws -> PenguinLifeWaterOrdersSnapshot {
-        await detailCache.ensureLoaded()
+        async let cacheLoaded: Void = detailCache.ensureLoaded()
         let boundaries = PenguinLifeWaterDayBoundaries(now: now(), timeZone: timeZone)
         let listItems = try await paginateWaterOrders(boundaries: boundaries)
+        await cacheLoaded
         let candidates = filterCandidates(listItems, boundaries: boundaries)
         let included = try await fetchIncludedOrders(candidates)
         let snapshot = PenguinLifeWaterOrdersSnapshot(orders: included, boundaries: boundaries)
         guard isCurrent() else { throw CancellationError() }
         replaceOrdersSnapshot(snapshot)
+        await detailCache.flush()
         return snapshot
     }
 

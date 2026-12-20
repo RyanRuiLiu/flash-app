@@ -232,8 +232,9 @@ final class ShowerRepositoryParsingTests: XCTestCase {
     }
 
     func testAwaitLiveBootstrap_mapsTimeoutToURLError() async {
-        let harness = ShowerRepositoryHarness(bootstrapTimeoutMs: 20)
+        let harness = makeHarness()
         let waiter = ShowerBootstrapWaiter()
+        waiter.complete(.failure(ShowerTimeoutError()))
         let result = await harness.repository.awaitLiveBootstrap(waiter)
         guard case .failure(let error) = result else {
             XCTFail("expected failure")

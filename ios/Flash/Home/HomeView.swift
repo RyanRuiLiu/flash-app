@@ -62,6 +62,11 @@ struct HomeView: View {
                 removeNetworkRestore()
             }
         }
+        .onChange(of: waterCardViewModel.uiState.isLoggedIn) { _, loggedIn in
+            if loggedIn, isActive {
+                refreshAll(trigger: "login")
+            }
+        }
         .onDisappear { removeNetworkRestore() }
         .onChange(of: scenePhase) { _, phase in
             guard isActive else { return }
@@ -84,7 +89,6 @@ struct HomeView: View {
 
     private func refreshAllAwait(trigger: String) async {
         logRefresh(trigger)
-        showerCardViewModel.refresh()
         async let balance: Void = balanceCardViewModel.refreshAwait(reason: trigger)
         async let water: Void = waterCardViewModel.refreshAwait(reason: trigger)
         async let washer: Void = cardViewModel.refreshAwait(reason: trigger)
@@ -130,7 +134,7 @@ struct HomeView: View {
     }
 }
 
-/// 首页洗衣机卡：每个设备一列指标，每秒刷新剩余时间。
+/// 首页洗衣机卡：每个设备一列指标，仅存在倒计时的列按秒刷新。
 struct PenguinLifeWasherCardView: View {
     let uiState: PenguinLifeWasherCardUiState
     let onOpenDevice: (String, String) -> Void
@@ -138,35 +142,62 @@ struct PenguinLifeWasherCardView: View {
 
     var body: some View {
         FlashElevatedCard {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                let nowEpochMs = Int64(context.date.timeIntervalSince1970 * 1000)
-                HStack(alignment: .top, spacing: 0) {
-                    ForEach(uiState.devices, id: \.goodsId) { device in
-                        let state = penguinLifeWasherCardState(
-                            entry: uiState.entries[device.goodsId] ?? nil,
-                            runningOrder: uiState.runningOrders[device.goodsId],
-                            isLoggedIn: uiState.isLoggedIn,
-                            nowEpochMs: nowEpochMs
-                        )
-                        FlashMetricColumn(
-                            label: device.name,
-                            value: state.valueText,
-                            isLoading: uiState.isLoading,
-                            onClick: clickAction(for: state, device: device)
-                        )
-                        .frame(maxWidth: .infinity)
-                    }
+            HStack(alignment: .top, spacing: 0) {
+                ForEach(uiState.devices, id: \.goodsId) { device in
+                    PenguinLifeWasherMetricColumnView(
+                        device: device,
+                        entry: uiState.entries[device.goodsId] ?? nil,
+                        runningOrder: uiState.runningOrders[device.goodsId],
+                        isLoggedIn: uiState.isLoggedIn,
+                        isLoading: uiState.isLoading,
+                        onOpenDevice: onOpenDevice,
+                        onMessage: onMessage
+                    )
+                    .frame(maxWidth: .infinity)
                 }
-                .padding(FlashTokens.spacingLarge)
             }
+            .padding(FlashTokens.spacingLarge)
+        }
+    }
+}
+
+/// 单个洗衣机指标列：仅运行中且含完成时间的订单挂载秒级时间轴并读取当前时间。
+private struct PenguinLifeWasherMetricColumnView: View {
+    let device: PenguinLifeWasherPreset
+    let entry: PenguinLifeWasherStatusEntry?
+    let runningOrder: PenguinLifeWasherRunningOrder?
+    let isLoggedIn: Bool
+    let isLoading: Bool
+    let onOpenDevice: (String, String) -> Void
+    let onMessage: (String) -> Void
+
+    var body: some View {
+        if runningOrder?.completeTimeEpochMs != nil {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                column(nowEpochMs: Int64(context.date.timeIntervalSince1970 * 1000))
+            }
+        } else {
+            column(nowEpochMs: 0)
         }
     }
 
-    private func clickAction(
-        for state: PenguinLifeWasherCardState,
-        device: PenguinLifeWasherPreset
-    ) -> (() -> Void)? {
-        if uiState.isLoading {
+    private func column(nowEpochMs: Int64) -> some View {
+        let state = penguinLifeWasherCardState(
+            entry: entry,
+            runningOrder: runningOrder,
+            isLoggedIn: isLoggedIn,
+            nowEpochMs: nowEpochMs
+        )
+        return FlashMetricColumn(
+            label: device.name,
+            value: state.valueText,
+            isLoading: isLoading,
+            onClick: clickAction(for: state)
+        )
+    }
+
+    private func clickAction(for state: PenguinLifeWasherCardState) -> (() -> Void)? {
+        if isLoading {
             return nil
         }
         switch state.action {

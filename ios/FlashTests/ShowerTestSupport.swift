@@ -385,8 +385,7 @@ final class ShowerRepositoryHarness {
             localDataSource: localDataSource,
             liveStateStore: liveStateStore,
             remoteDataSource: remoteDataSource,
-            liveDataSource: liveDataSource,
-            bootstrapTimeoutMs: bootstrapTimeoutMs
+            liveDataSource: liveDataSource
         )
         self.preferences = preferences
         self.credentialsHolder = credentialsHolder

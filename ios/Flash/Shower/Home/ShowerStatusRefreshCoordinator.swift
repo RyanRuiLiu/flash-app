@@ -47,9 +47,17 @@ final class ShowerStatusRefreshCoordinator: @unchecked Sendable {
         if isLiveHealthy() {
             return await repository.reconcileLiveState()
         }
-        return await awaitBootstrapWithInFlight {
+        let result = await awaitBootstrapWithInFlight {
             self.repository.beginLiveBootstrap()
         }
+        if case .failure(let error) = result {
+            if error is CancellationError {
+                return .failure(error)
+            }
+            // WSS 引导失败由 ShowerLiveDataSource 的退避任务负责重连，执行器不再重复重试。
+            return .failure(ShowerLiveBootstrapDeferredError(cause: error))
+        }
+        return result
     }
 
     private func isLiveHealthy() -> Bool {
@@ -82,4 +90,9 @@ final class ShowerStatusRefreshCoordinator: @unchecked Sendable {
         }
         return result
     }
+}
+
+/// 引导失败终态：WSS 建连重试由实时数据源独占，避免与执行器重试竞争。
+private struct ShowerLiveBootstrapDeferredError: Error {
+    let cause: Error
 }

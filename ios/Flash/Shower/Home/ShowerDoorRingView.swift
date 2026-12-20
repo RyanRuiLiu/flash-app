@@ -37,15 +37,15 @@ struct ShowerDoorProgressRing: View {
 
     var body: some View {
         ZStack {
-            TimelineView(.animation(minimumInterval: nil, paused: !showIndeterminate)) { context in
-                let seconds = context.date.timeIntervalSinceReferenceDate
-                    .truncatingRemainder(dividingBy: Self.indeterminateRotationSeconds)
-                let rotation = showIndeterminate
-                    ? (seconds / Self.indeterminateRotationSeconds) * Self.fullCircleDegrees
-                    : 0
-                Canvas { canvasContext, size in
-                    draw(canvasContext: &canvasContext, size: size, rotationDegrees: rotation)
+            if showIndeterminate {
+                TimelineView(.animation(minimumInterval: nil)) { context in
+                    let seconds = context.date.timeIntervalSinceReferenceDate
+                        .truncatingRemainder(dividingBy: Self.indeterminateRotationSeconds)
+                    let rotation = (seconds / Self.indeterminateRotationSeconds) * Self.fullCircleDegrees
+                    ringCanvas(rotationDegrees: rotation)
                 }
+            } else {
+                ringCanvas(rotationDegrees: 0)
             }
             Text("\(doorNo)")
                 .font(FlashTypography.titleMedium)
@@ -85,9 +85,14 @@ struct ShowerDoorProgressRing: View {
                 onLongClick()
             }
         }
-        .animation(.easeInOut(duration: 0.25), value: progress)
         .animation(.easeInOut(duration: 0.25), value: isMine)
         .animation(.easeInOut(duration: 0.25), value: waterStroke)
+    }
+
+    private func ringCanvas(rotationDegrees: Double) -> some View {
+        Canvas { canvasContext, size in
+            draw(canvasContext: &canvasContext, size: size, rotationDegrees: rotationDegrees)
+        }
     }
 
     private func draw(canvasContext: inout GraphicsContext, size: CGSize, rotationDegrees: Double) {

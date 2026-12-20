@@ -21,11 +21,11 @@ final class ShowerLiveStateStore {
         hasCompletedLiveRefresh: Bool
     ) {
         lock.lock()
-        self.isSocketConnected.send(isSocketConnected)
-        self.deviceOnline.send(deviceOnline)
-        self.doors.send(doors)
-        self.clockSkewSeconds.send(clockSkewSeconds)
-        self.hasCompletedLiveRefresh.send(hasCompletedLiveRefresh)
+        publishIfChanged(self.isSocketConnected, isSocketConnected)
+        publishIfChanged(self.deviceOnline, deviceOnline)
+        publishIfChanged(self.doors, doors)
+        publishIfChanged(self.clockSkewSeconds, clockSkewSeconds)
+        publishIfChanged(self.hasCompletedLiveRefresh, hasCompletedLiveRefresh)
         lock.unlock()
     }
 
@@ -33,10 +33,20 @@ final class ShowerLiveStateStore {
         lock.lock()
         switch result {
         case .success:
-            liveRefreshFailed.send(false)
+            publishIfChanged(liveRefreshFailed, false)
         case .failure:
-            liveRefreshFailed.send(true)
+            publishIfChanged(liveRefreshFailed, true)
         }
         lock.unlock()
+    }
+
+    /// 仅值变化时下发，避免重复推送触发下游整卡状态重算。
+    private func publishIfChanged<Value: Equatable>(
+        _ subject: CurrentValueSubject<Value, Never>,
+        _ value: Value
+    ) {
+        if subject.value != value {
+            subject.send(value)
+        }
     }
 }

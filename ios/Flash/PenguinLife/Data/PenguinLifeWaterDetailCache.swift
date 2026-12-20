@@ -1,6 +1,7 @@
 import Foundation
 
 /// 饮水订单详情缓存：内存 LRU + 磁盘持久化（跨进程）。
+/// 写入先更新内存并累计脏版本，刷新流程收尾时由 `flush` 一次性落盘。
 actor PenguinLifeWaterDetailCache {
     private let logger = FlashLogger(name: "PenguinLifeWaterDetailCache")
     private let preferences: FlashPreferences
@@ -8,6 +9,8 @@ actor PenguinLifeWaterDetailCache {
     /// 访问顺序：末尾为最近使用，头部为最旧。
     private var recency: [String] = []
     private var loaded = false
+    private var dirtyVersion = 0
+    private var persistedVersion = 0
 
     init(preferences: FlashPreferences) {
         self.preferences = preferences
@@ -20,6 +23,7 @@ actor PenguinLifeWaterDetailCache {
             restore(raw)
         }
         loaded = true
+        persistedVersion = dirtyVersion
         OperationTrace.event(
             logger: logger,
             action: "storage-read",
@@ -35,11 +39,18 @@ actor PenguinLifeWaterDetailCache {
         return detail
     }
 
-    /// 写入内存并写穿磁盘，落盘完成后才返回；落盘失败静默（内存仍有效）。
+    /// 仅更新内存并递增脏版本；落盘由 `flush` 批量完成，落盘失败静默（内存仍有效）。
     func put(_ orderId: String, detail: [String: JSONValue]) {
         cache[orderId] = detail
         touch(orderId)
         evictOverflow()
+        dirtyVersion += 1
+    }
+
+    /// 将当前内存内容一次性写入磁盘；无变更时直接返回。
+    func flush() {
+        guard dirtyVersion != persistedVersion else { return }
+        let version = dirtyVersion
         var persisted: [String: String] = [:]
         for (key, value) in cache {
             if let data = try? JSONEncoder().encode(value), let text = String(data: data, encoding: .utf8) {
@@ -51,11 +62,12 @@ actor PenguinLifeWaterDetailCache {
             return
         }
         preferences.set(raw, forKey: Self.cacheKey)
+        persistedVersion = version
         OperationTrace.subEvent(
             logger,
             "storage-write",
             "success",
-            "water detail cache stored orderId=\(orderId)"
+            "water detail cache flushed entries=\(cache.count)"
         )
     }
 
@@ -63,6 +75,8 @@ actor PenguinLifeWaterDetailCache {
     func clear() {
         cache.removeAll()
         recency.removeAll()
+        dirtyVersion = 0
+        persistedVersion = 0
         preferences.set(nil, forKey: Self.cacheKey)
         OperationTrace.subEvent(logger, "storage-delete", "success", "water detail cache cleared")
     }

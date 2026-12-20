@@ -39,13 +39,9 @@ final class PenguinLifeBalanceCardViewModel: ObservableObject {
     }
 
     private func handleSessionChange(_ session: PenguinLifeSession) {
-        let wasLoggedIn = uiState.isLoggedIn
         sessionGeneration += 1
         uiState.isLoggedIn = session.isLoggedIn
-        // 未登录 → 登录跃迁时刷新一次；退出登录时清展示。
-        if !wasLoggedIn && session.isLoggedIn {
-            refresh(reason: "login")
-        }
+        // 退出登录时清展示；登录后的刷新由首页统一触发。
         if !session.isLoggedIn {
             let isLoading = uiState.isLoading
             uiState = PenguinLifeBalanceCardUiState(isLoading: isLoading)
@@ -65,12 +61,6 @@ final class PenguinLifeBalanceCardViewModel: ObservableObject {
         _ = await refreshExecutor.run(scope: scope, reason: reason) { [weak self] _ in
             guard let self else { return .success(()) }
             return await self.refreshOnce()
-        }
-    }
-
-    private func refresh(reason: String) {
-        Task { [weak self] in
-            await self?.refreshAwait(reason: reason)
         }
     }
 

@@ -29,6 +29,8 @@ final class ShowerStatusCardViewModel: ObservableObject {
     @Published private(set) var uiState = ShowerStatusCardUiState()
 
     private var holdToggleInFlight = false
+    private var holdRefreshTask: Task<Void, Never>?
+    private var holdRefreshToken = 0
     private var observationTasks: [Task<Void, Never>] = []
     private var cancellables = Set<AnyCancellable>()
 
@@ -128,13 +130,27 @@ final class ShowerStatusCardViewModel: ObservableObject {
     }
 
     private func refreshHoldAwait() async {
-        try? await OperationTrace.run(logger: logger, action: "shower-hold-refresh") {
-            do {
-                _ = try await repository.refreshHoldStatus()
-                OperationTrace.success(logger, "shower hold status refreshed")
-            } catch {
-                OperationTrace.failure(logger, error, "shower hold status refresh failed")
+        if let existing = holdRefreshTask {
+            await existing.value
+            return
+        }
+        holdRefreshToken += 1
+        let token = holdRefreshToken
+        let task = Task { [weak self] in
+            guard let self else { return }
+            try? await OperationTrace.run(logger: self.logger, action: "shower-hold-refresh") {
+                do {
+                    _ = try await self.repository.refreshHoldStatus()
+                    OperationTrace.success(self.logger, "shower hold status refreshed")
+                } catch {
+                    OperationTrace.failure(self.logger, error, "shower hold status refresh failed")
+                }
             }
+        }
+        holdRefreshTask = task
+        await task.value
+        if holdRefreshToken == token {
+            holdRefreshTask = nil
         }
     }
 

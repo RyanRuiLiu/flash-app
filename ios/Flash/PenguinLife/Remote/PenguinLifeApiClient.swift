@@ -58,6 +58,7 @@ final class PenguinLifeApiClient {
             configuration.timeoutIntervalForRequest = 15
             configuration.timeoutIntervalForResource = 30
             configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+            FlashNetworkPolicy.apply(to: configuration)
             self.urlSession = URLSession(configuration: configuration)
         }
     }

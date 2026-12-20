@@ -1,7 +1,7 @@
 import Foundation
 
 /// 本地 JSON 日志级别；`log.level_value` 与 Logback 取值保持一致。
-enum FlashLogLevel: String {
+enum FlashLogLevel: String, Sendable {
     case debug = "DEBUG"
     case info = "INFO"
     case warn = "WARN"
@@ -14,6 +14,41 @@ enum FlashLogLevel: String {
         case .warn: return 30000
         case .error: return 40000
         }
+    }
+}
+
+/// 日志记录快照：仅在调用线程采集字段，时间格式化与 JSON 序列化在日志队列完成。
+struct FlashLogRecord: Sendable {
+    let date: Date
+    let message: String
+    let loggerName: String
+    let threadName: String
+    let level: FlashLogLevel
+    let traceId: String?
+    let eventCategory: String?
+    let eventAction: String?
+    let eventOutcome: String?
+    let errorMessage: String?
+    let stackTrace: String?
+
+    func jsonObject(timestamp: String) -> [String: Any] {
+        var record: [String: Any] = [
+            "service.name": "flash",
+            "@timestamp": timestamp,
+            "@version": "1",
+            "message": message,
+            "logger_name": loggerName,
+            "thread_name": threadName,
+            "log.level": level.rawValue,
+            "log.level_value": level.value,
+        ]
+        if let traceId { record["trace.id"] = traceId }
+        if let eventCategory { record["event.category"] = eventCategory }
+        if let eventAction { record["event.action"] = eventAction }
+        if let eventOutcome { record["event.outcome"] = eventOutcome }
+        if let errorMessage { record["error.message"] = errorMessage }
+        if let stackTrace { record["error.stack_trace"] = stackTrace }
+        return record
     }
 }
 
@@ -40,27 +75,28 @@ final class FlashLogSink {
     }
 
     /// ISO-8601 毫秒时间戳，用于 `@timestamp` 字段。
-    static func timestamp() -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss.SSSXXX"
-        formatter.timeZone = TimeZone.current
-        return formatter.string(from: Date())
+    static func timestamp(_ date: Date = Date()) -> String {
+        timestampFormatter.string(from: date)
     }
 
-    /// 追加一条日志记录；序列化失败静默丢弃，不影响业务路径。
-    func append(_ record: [String: Any]) {
+    /// 追加一条日志记录；调用线程仅提交快照，序列化与写盘在日志队列执行。
+    func append(_ record: FlashLogRecord) {
+        queue.async { [weak self] in
+            self?.writeRecord(record)
+        }
+    }
+
+    private func writeRecord(_ record: FlashLogRecord) {
+        let object = record.jsonObject(timestamp: Self.timestamp(record.date))
         guard
-            let data = try? JSONSerialization.data(withJSONObject: record, options: [.sortedKeys]),
+            let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]),
             var line = String(data: data, encoding: .utf8)
         else {
             return
         }
         line += "\n"
         guard let lineData = line.data(using: .utf8) else { return }
-        queue.async { [weak self] in
-            self?.write(lineData)
-        }
+        write(lineData)
     }
 
     private func write(_ data: Data) {
@@ -91,10 +127,7 @@ final class FlashLogSink {
         guard currentFileSize >= Self.maxFileSizeBytes else { return }
         try? fileHandle?.close()
         fileHandle = nil
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyyMMdd-HHmmss"
-        let stamp = formatter.string(from: Date())
+        let stamp = Self.archiveTimestampFormatter.string(from: Date())
         var archiveName = "flash.\(stamp).log"
         var archiveURL = logDirectory.appendingPathComponent(archiveName)
         var sequence = 1
@@ -142,6 +175,21 @@ final class FlashLogSink {
         }
     }
 
+    private static let timestampFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss.SSSXXX"
+        formatter.timeZone = TimeZone.current
+        return formatter
+    }()
+
+    private static let archiveTimestampFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        return formatter
+    }()
+
     private static let maxFileSizeBytes: UInt64 = 100 * 1024 * 1024
     private static let totalSizeCapBytes: UInt64 = 1024 * 1024 * 1024
     private static let retentionSeconds: TimeInterval = 30 * 24 * 60 * 60
@@ -164,27 +212,21 @@ struct FlashLogger {
     }
 
     private func write(_ level: FlashLogLevel, _ message: String, error: Error? = nil) {
-        var record: [String: Any] = [
-            "service.name": "flash",
-            "@timestamp": FlashLogSink.timestamp(),
-            "@version": "1",
-            "message": message,
-            "logger_name": name,
-            "thread_name": Self.threadName(),
-            "log.level": level.rawValue,
-            "log.level_value": level.value,
-        ]
-        if let context = OperationTrace.recorder?.snapshot() {
-            record["trace.id"] = context.traceId
-            record["event.category"] = context.category
-            if let action = context.action { record["event.action"] = action }
-            if let outcome = context.outcome { record["event.outcome"] = outcome }
-            if let errorMessage = context.errorMessage { record["error.message"] = errorMessage }
-        }
-        if let error {
-            record["error.message"] = OperationTrace.describe(error)
-            record["error.stack_trace"] = Thread.callStackSymbols.joined(separator: "\n")
-        }
+        let context = OperationTrace.recorder?.snapshot()
+        let errorMessage = error.map { OperationTrace.describe($0) } ?? context?.errorMessage
+        let record = FlashLogRecord(
+            date: Date(),
+            message: message,
+            loggerName: name,
+            threadName: Self.threadName(),
+            level: level,
+            traceId: context?.traceId,
+            eventCategory: context?.category,
+            eventAction: context?.action,
+            eventOutcome: context?.outcome,
+            errorMessage: errorMessage,
+            stackTrace: error == nil ? nil : Thread.callStackSymbols.joined(separator: "\n")
+        )
         FlashLogSink.shared.append(record)
     }
 

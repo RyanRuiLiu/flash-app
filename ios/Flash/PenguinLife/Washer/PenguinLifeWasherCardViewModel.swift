@@ -51,8 +51,7 @@ final class PenguinLifeWasherCardViewModel: ObservableObject {
         self.isLoggedIn = sessionHolder.session.isLoggedIn
         self.cardState = PenguinLifeWasherCardUiState(devices: presetDevices)
         publishCardState()
-        refreshOnEntry(reason: "entry")
-        // 未登录 → 登录跃迁时再刷一次，补齐运行中订单；登出清运行单内存，设备短状态保留展示。
+        // 登出清运行单内存，设备短状态保留展示；登录后的刷新由首页统一触发。
         sessionObserverId = sessionHolder.addObserver { [weak self] session in
             Task { @MainActor [weak self] in
                 self?.handleSessionChange(session)
@@ -66,12 +65,8 @@ final class PenguinLifeWasherCardViewModel: ObservableObject {
     }
 
     private func handleSessionChange(_ session: PenguinLifeSession) {
-        let wasLoggedIn = isLoggedIn
         let loggedIn = session.isLoggedIn
         isLoggedIn = loggedIn
-        if !wasLoggedIn && loggedIn {
-            refreshOnEntry(reason: "login")
-        }
         if !loggedIn {
             runningOrders = [:]
         }

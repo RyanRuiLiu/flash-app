@@ -23,7 +23,7 @@ struct PenguinLifeWaterCardUiState: Equatable {
     var refreshFailed: Bool = false
 }
 
-/// 喝水记录卡：进入首页刷新一次（登录态）；筛选切换只在本地重算，不重新请求；
+/// 喝水记录卡：刷新由首页统一触发（登录态）；筛选切换只在本地重算，不重新请求；
 /// 网络未就绪时静默等待后自动发起。
 @MainActor
 final class PenguinLifeWaterCardViewModel: ObservableObject {
@@ -55,10 +55,6 @@ final class PenguinLifeWaterCardViewModel: ObservableObject {
         self.filterGoodsId = filterStore.filterGoodsId
         self.uiState = PenguinLifeWaterCardUiState()
         publishUiState()
-        // 冷启动已登录时触发首刷（对应 Android 会话流首条发射）。
-        if sessionHolder.session.isLoggedIn {
-            refresh(reason: "login")
-        }
         sessionObserverId = sessionHolder.addObserver { [weak self] session in
             Task { @MainActor [weak self] in
                 self?.handleSessionChange(session)
@@ -67,12 +63,8 @@ final class PenguinLifeWaterCardViewModel: ObservableObject {
     }
 
     private func handleSessionChange(_ session: PenguinLifeSession) {
-        let wasLoggedIn = uiState.isLoggedIn
         let loggedIn = session.isLoggedIn
         sessionGeneration += 1
-        if !wasLoggedIn && loggedIn {
-            refresh(reason: "login")
-        }
         if !loggedIn {
             refreshState = PenguinLifeWaterRefreshState(isLoading: refreshState.isLoading)
             waterRepository.resetOrdersSnapshot()
@@ -114,12 +106,6 @@ final class PenguinLifeWaterCardViewModel: ObservableObject {
         _ = await refreshExecutor.run(scope: scope, reason: reason) { [weak self] _ in
             guard let self else { return .success(()) }
             return await self.refreshOnce()
-        }
-    }
-
-    private func refresh(reason: String) {
-        Task { [weak self] in
-            await self?.refreshAwait(reason: reason)
         }
     }
 
