@@ -203,7 +203,7 @@ final class ShowerStatusCardViewModelTests: XCTestCase {
         }
         XCTAssertTrue(ran)
         XCTAssertEqual(sut.repository.reconcileCallCount, 0)
-        let finished = await showerWaitUntil { sut.repository.isLiveRefreshInFlight.value == false }
+        let finished = await showerWaitUntil { sut.repository.liveState.value.isLiveRefreshInFlight == false }
         XCTAssertTrue(finished)
     }
 
@@ -216,10 +216,10 @@ final class ShowerStatusCardViewModelTests: XCTestCase {
             pairs: [ShowerCredentialPair(studentId: "1001", password: "123456")]
         )
         let doors = [ShowerDoor(doorNo: 1, state: "free")]
-        sut.repository.hasCompletedLiveRefresh.send(true)
-        sut.repository.deviceOnline.send(true)
-        sut.repository.doors.send(doors)
-        sut.repository.clockSkewSeconds.send(2.5)
+        sut.repository.setHasCompletedLiveRefresh(true)
+        sut.repository.setDeviceOnline(true)
+        sut.repository.setDoors(doors)
+        sut.repository.setClockSkewSeconds(2.5)
         sut.repository.credentials.send(credentials)
         sut.repository.holdState.send(.pending)
         sut.coordinator.pendingDoorNos.send([1])
@@ -239,7 +239,7 @@ final class ShowerStatusCardViewModelTests: XCTestCase {
         }
         XCTAssertTrue(updated)
 
-        sut.repository.liveRefreshFailed.send(true)
+        sut.repository.setLiveRefreshFailed(true)
         let failed = await showerWaitUntil {
             sut.viewModel.uiState.phase == .message("加载失败")
         }

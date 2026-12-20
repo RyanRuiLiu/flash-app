@@ -61,8 +61,8 @@ final class PenguinLifeBalanceCardViewModel: ObservableObject {
         guard uiState.isLoggedIn else { return }
         let scope = sessionGeneration
         _ = await refreshExecutor.run(scope: scope, reason: reason) { [weak self] _ in
-            guard let self else { return .success(()) }
-            return await self.refreshOnce()
+            guard let self else { return RefreshAttemptResult(result: .success(())) }
+            return RefreshAttemptResult(result: await self.refreshOnce())
         }
     }
 

@@ -5,6 +5,18 @@ import javax.inject.Singleton
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+/** 浴室首页实时状态快照：所有展示字段在同一快照内一致更新。 */
+data class ShowerLiveState(
+    val isSocketConnected: Boolean = false,
+    val deviceOnline: Boolean = false,
+    val doors: List<ShowerDoor> = emptyList(),
+    val clockSkewSeconds: Double = 0.0,
+    val hasCompletedLiveRefresh: Boolean = false,
+    val isLiveRefreshInFlight: Boolean = false,
+    val liveRefreshFailed: Boolean = false,
+)
 
 /**
  * 浴室实时传输状态存储：[com.ryanliu.flash.shower.data.source.remote.ShowerLiveDataSource] 写入，
@@ -14,42 +26,41 @@ import kotlinx.coroutines.flow.asStateFlow
 class ShowerLiveStateStore
     @Inject
     constructor() {
-        private val isSocketConnectedState = MutableStateFlow(false)
-        private val deviceOnlineState = MutableStateFlow(false)
-        private val doorsState = MutableStateFlow<List<ShowerDoor>>(emptyList())
-        private val clockSkewSecondsState = MutableStateFlow(0.0)
-        private val hasCompletedLiveRefreshState = MutableStateFlow(false)
-        private val liveRefreshFailedState = MutableStateFlow(false)
+        private val state = MutableStateFlow(ShowerLiveState())
 
-        val isSocketConnected: StateFlow<Boolean> = isSocketConnectedState.asStateFlow()
+        val liveState: StateFlow<ShowerLiveState> = state.asStateFlow()
 
-        val deviceOnline: StateFlow<Boolean> = deviceOnlineState.asStateFlow()
-
-        val doors: StateFlow<List<ShowerDoor>> = doorsState.asStateFlow()
-
-        val clockSkewSeconds: StateFlow<Double> = clockSkewSecondsState.asStateFlow()
-
-        val hasCompletedLiveRefresh: StateFlow<Boolean> = hasCompletedLiveRefreshState.asStateFlow()
-
-        val liveRefreshFailed: StateFlow<Boolean> = liveRefreshFailedState.asStateFlow()
-
-        /** WSS 传输状态整体发布（连接/在线/喷头/钟偏/首屏）。 */
+        /** WSS 传输快照原子覆盖连接、在线、喷头、钟偏与首屏完成标志，保留引导进行中与失败标志。 */
         fun publishLiveState(
             isSocketConnected: Boolean,
             deviceOnline: Boolean,
             doors: List<ShowerDoor>,
             clockSkewSeconds: Double,
             hasCompletedLiveRefresh: Boolean,
-        ) {
-            isSocketConnectedState.value = isSocketConnected
-            deviceOnlineState.value = deviceOnline
-            doorsState.value = doors
-            clockSkewSecondsState.value = clockSkewSeconds
-            hasCompletedLiveRefreshState.value = hasCompletedLiveRefresh
+        ) = update { current ->
+            current.copy(
+                isSocketConnected = isSocketConnected,
+                deviceOnline = deviceOnline,
+                doors = doors,
+                clockSkewSeconds = clockSkewSeconds,
+                hasCompletedLiveRefresh = hasCompletedLiveRefresh,
+            )
         }
 
-        /** 引导刷新结果落地：失败置标志（由状态槽呈现），不再走 Toast 通道。 */
-        fun applyLiveRefreshOutcome(result: Result<Unit>) {
-            liveRefreshFailedState.value = result.isFailure
+        /** 引导开始：同一快照内标记进行中并清除上一次失败。 */
+        fun beginLiveRefresh() =
+            update { current ->
+                current.copy(isLiveRefreshInFlight = true, liveRefreshFailed = false)
+            }
+
+        /** 引导结束：清除进行中标志。 */
+        fun endLiveRefresh() =
+            update { current ->
+                current.copy(isLiveRefreshInFlight = false)
+            }
+
+        /** 原子变换快照；值未变化时 StateFlow 按相等性自动去重。 */
+        fun update(transform: (ShowerLiveState) -> ShowerLiveState) {
+            state.update(transform)
         }
     }

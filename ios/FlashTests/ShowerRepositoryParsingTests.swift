@@ -221,17 +221,13 @@ final class ShowerRepositoryParsingTests: XCTestCase {
         let harness = makeHarness()
         harness.repository.setAppForeground(false)
         harness.repository.onDefaultNetworkChanged()
-        harness.repository.setLiveRefreshInFlight(true)
-        XCTAssertTrue(harness.repository.isLiveRefreshInFlight.value)
-        harness.repository.setLiveRefreshInFlight(false)
-        XCTAssertFalse(harness.repository.isLiveRefreshInFlight.value)
-        harness.repository.applyLiveRefreshOutcome(.failure(URLError(.timedOut)))
-        XCTAssertTrue(harness.repository.liveRefreshFailed.value)
-        harness.repository.applyLiveRefreshOutcome(.success(()))
-        XCTAssertFalse(harness.repository.liveRefreshFailed.value)
+        harness.repository.beginLiveRefresh()
+        XCTAssertTrue(harness.repository.liveState.value.isLiveRefreshInFlight)
+        harness.repository.endLiveRefresh()
+        XCTAssertFalse(harness.repository.liveState.value.isLiveRefreshInFlight)
     }
 
-    func testAwaitLiveBootstrap_mapsTimeoutToURLError() async {
+    func testAwaitLiveBootstrap_returnsFailureUnchanged() async {
         let harness = makeHarness()
         let waiter = ShowerBootstrapWaiter()
         waiter.complete(.failure(ShowerTimeoutError()))
@@ -240,8 +236,7 @@ final class ShowerRepositoryParsingTests: XCTestCase {
             XCTFail("expected failure")
             return
         }
-        XCTAssertTrue(error is URLError)
-        XCTAssertEqual((error as? URLError)?.code, .timedOut)
+        XCTAssertTrue(error is ShowerTimeoutError)
     }
 
     func testAwaitLiveBootstrap_returnsCompletedResult() async {

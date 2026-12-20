@@ -7,6 +7,7 @@ import com.ryanliu.flash.shower.data.ShowerCredentialPair
 import com.ryanliu.flash.shower.data.ShowerCredentials
 import com.ryanliu.flash.shower.data.ShowerDoor
 import com.ryanliu.flash.shower.data.ShowerHoldState
+import com.ryanliu.flash.shower.data.ShowerLiveState
 import com.ryanliu.flash.shower.data.ShowerRepository
 import com.ryanliu.flash.shower.data.ShowerResumeOutcome
 import java.io.IOException
@@ -222,13 +223,8 @@ internal class ShowerStatusCardViewModelTest {
 
         override val credentials: MutableStateFlow<ShowerCredentials> =
             MutableStateFlow(ShowerCredentials())
-        override val isLiveSocketConnected: MutableStateFlow<Boolean> = MutableStateFlow(false)
-        override val deviceOnline: MutableStateFlow<Boolean> = MutableStateFlow(false)
-        override val doors: MutableStateFlow<List<ShowerDoor>> = MutableStateFlow(emptyList())
-        override val clockSkewSeconds: MutableStateFlow<Double> = MutableStateFlow(0.0)
-        override val hasCompletedLiveRefresh: MutableStateFlow<Boolean> = MutableStateFlow(false)
-        override val isLiveRefreshInFlight: MutableStateFlow<Boolean> = MutableStateFlow(false)
-        override val liveRefreshFailed: MutableStateFlow<Boolean> = MutableStateFlow(false)
+        override val liveState: MutableStateFlow<ShowerLiveState> =
+            MutableStateFlow(ShowerLiveState())
 
         override suspend fun saveCredentials(credentials: ShowerCredentials) = Unit
 
@@ -277,9 +273,14 @@ internal class ShowerStatusCardViewModelTest {
 
         override fun setLiveSessionEnsureHandler(handler: () -> Unit) = Unit
 
-        override fun setLiveRefreshInFlight(inFlight: Boolean) = Unit
+        override fun beginLiveRefresh() {
+            liveState.value =
+                liveState.value.copy(isLiveRefreshInFlight = true, liveRefreshFailed = false)
+        }
 
-        override fun applyLiveRefreshOutcome(result: Result<Unit>) = Unit
+        override fun endLiveRefresh() {
+            liveState.value = liveState.value.copy(isLiveRefreshInFlight = false)
+        }
     }
 
     private class FakeShowerAuthRepository : ShowerAuthRepository {

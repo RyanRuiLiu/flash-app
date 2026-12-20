@@ -6,6 +6,7 @@ import com.ryanliu.flash.shower.data.ShowerCredentialPair
 import com.ryanliu.flash.shower.data.ShowerCredentials
 import com.ryanliu.flash.shower.data.ShowerDoor
 import com.ryanliu.flash.shower.data.ShowerHoldState
+import com.ryanliu.flash.shower.data.ShowerLiveState
 import com.ryanliu.flash.shower.data.ShowerRepository
 import com.ryanliu.flash.shower.data.ShowerResumeOutcome
 import kotlinx.coroutines.CompletableDeferred
@@ -60,7 +61,7 @@ internal class ShowerSessionCommandCoordinatorTest {
     fun assignSucceededBeforeFrameReflected_nextDoorPicksAnotherAccount() =
         runTest {
             givenCredentialPairs("A", "B")
-            repository.doors.value = listOf(freeDoor(1), freeDoor(2))
+            repository.setDoors(listOf(freeDoor(1), freeDoor(2)))
 
             coordinator.onDoorClick(freeDoor(1))
             runCurrent()
@@ -76,12 +77,13 @@ internal class ShowerSessionCommandCoordinatorTest {
     fun assignSucceeded_frameReflected_releasesReservation() =
         runTest {
             givenCredentialPairs("A", "B")
-            repository.doors.value = listOf(freeDoor(1), freeDoor(2))
+            repository.setDoors(listOf(freeDoor(1), freeDoor(2)))
 
             coordinator.onDoorClick(freeDoor(1))
             runCurrent()
-            repository.doors.value =
-                listOf(occupiedDoor(doorNo = 1, studentId = "A"), freeDoor(2))
+            repository.setDoors(
+                listOf(occupiedDoor(doorNo = 1, studentId = "A"), freeDoor(2)),
+            )
             runCurrent()
 
             assertTrue(coordinator.pendingDoorNos.value.isEmpty())
@@ -91,7 +93,7 @@ internal class ShowerSessionCommandCoordinatorTest {
     fun assignFailed_releasesAccountImmediately() =
         runTest {
             givenCredentialPairs("A", "B")
-            repository.doors.value = listOf(freeDoor(1), freeDoor(2))
+            repository.setDoors(listOf(freeDoor(1), freeDoor(2)))
             repository.assignResult = Result.failure(IllegalStateException("分配失败"))
 
             coordinator.onDoorClick(freeDoor(1))
@@ -106,7 +108,7 @@ internal class ShowerSessionCommandCoordinatorTest {
     fun assignSucceeded_frameNeverArrives_releasesAfterTimeout() =
         runTest {
             givenCredentialPairs("A", "B")
-            repository.doors.value = listOf(freeDoor(1), freeDoor(2))
+            repository.setDoors(listOf(freeDoor(1), freeDoor(2)))
 
             coordinator.onDoorClick(freeDoor(1))
             runCurrent()
@@ -120,7 +122,7 @@ internal class ShowerSessionCommandCoordinatorTest {
     fun assignSucceeded_frameNeverArrives_timeoutLetsNextDoorReuseAccount() =
         runTest {
             givenCredentialPairs("A")
-            repository.doors.value = listOf(freeDoor(1), freeDoor(2))
+            repository.setDoors(listOf(freeDoor(1), freeDoor(2)))
 
             coordinator.onDoorClick(freeDoor(1))
             runCurrent()
@@ -136,7 +138,7 @@ internal class ShowerSessionCommandCoordinatorTest {
     fun assignPending_sameDoorReclickIgnored() =
         runTest {
             givenCredentialPairs("A", "B")
-            repository.doors.value = listOf(freeDoor(1), freeDoor(2))
+            repository.setDoors(listOf(freeDoor(1), freeDoor(2)))
             repository.assignGate = CompletableDeferred()
 
             coordinator.onDoorClick(freeDoor(1))
@@ -152,7 +154,7 @@ internal class ShowerSessionCommandCoordinatorTest {
         runTest {
             givenCredentialPairs("A")
             authRepository.session.value = ShowerAuthSession()
-            repository.doors.value = listOf(freeDoor(1))
+            repository.setDoors(listOf(freeDoor(1)))
 
             coordinator.onDoorClick(freeDoor(1))
             advanceUntilIdle()
@@ -165,7 +167,7 @@ internal class ShowerSessionCommandCoordinatorTest {
             ShowerCredentials(
                 pairs = studentIds.map { studentId -> ShowerCredentialPair(studentId, "123456") },
             )
-        repository.deviceOnline.value = true
+        repository.setDeviceOnline(true)
     }
 
     private fun freeDoor(doorNo: Int): ShowerDoor = ShowerDoor(doorNo = doorNo, state = "free")
@@ -178,13 +180,16 @@ internal class ShowerSessionCommandCoordinatorTest {
     /** 命令结果可编程、喷头列表可控的仓库替身；分配调用按顺序记录。 */
     private class FakeShowerRepository : ShowerRepository {
         override val credentials = MutableStateFlow(ShowerCredentials())
-        override val isLiveSocketConnected = MutableStateFlow(false)
-        override val deviceOnline = MutableStateFlow(false)
-        override val doors = MutableStateFlow<List<ShowerDoor>>(emptyList())
-        override val clockSkewSeconds = MutableStateFlow(0.0)
-        override val hasCompletedLiveRefresh = MutableStateFlow(false)
-        override val isLiveRefreshInFlight = MutableStateFlow(false)
-        override val liveRefreshFailed = MutableStateFlow(false)
+        override val liveState = MutableStateFlow(ShowerLiveState())
+
+        fun setDoors(value: List<ShowerDoor>) {
+            liveState.value = liveState.value.copy(doors = value)
+        }
+
+        fun setDeviceOnline(value: Boolean) {
+            liveState.value = liveState.value.copy(deviceOnline = value)
+        }
+
         override val holdState = MutableStateFlow(ShowerHoldState.NONE)
 
         var assignResult: Result<String> = Result.success("")
@@ -235,9 +240,14 @@ internal class ShowerSessionCommandCoordinatorTest {
 
         override fun setLiveSessionEnsureHandler(handler: () -> Unit) = Unit
 
-        override fun setLiveRefreshInFlight(inFlight: Boolean) = Unit
+        override fun beginLiveRefresh() {
+            liveState.value =
+                liveState.value.copy(isLiveRefreshInFlight = true, liveRefreshFailed = false)
+        }
 
-        override fun applyLiveRefreshOutcome(result: Result<Unit>) = Unit
+        override fun endLiveRefresh() {
+            liveState.value = liveState.value.copy(isLiveRefreshInFlight = false)
+        }
     }
 
     private class FakeShowerAuthRepository : ShowerAuthRepository {

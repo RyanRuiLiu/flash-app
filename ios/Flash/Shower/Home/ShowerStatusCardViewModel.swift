@@ -52,12 +52,7 @@ final class ShowerStatusCardViewModel: ObservableObject {
     }
 
     private func startObserving() {
-        observe(repository.hasCompletedLiveRefresh)
-        observe(repository.isLiveRefreshInFlight)
-        observe(repository.liveRefreshFailed)
-        observe(repository.deviceOnline)
-        observe(repository.doors)
-        observe(repository.clockSkewSeconds)
+        observe(repository.liveState)
         observe(repository.credentials)
         observe(repository.holdState)
         observe(commandCoordinator.pendingDoorNos)
@@ -84,25 +79,21 @@ final class ShowerStatusCardViewModel: ObservableObject {
     }
 
     private func publishState() {
-        let hasCompleted = repository.hasCompletedLiveRefresh.value
-        let inFlight = repository.isLiveRefreshInFlight.value
-        let failed = repository.liveRefreshFailed.value
-        let online = repository.deviceOnline.value
-        let doors = repository.doors.value
+        let live = repository.liveState.value
         let phase = ShowerDoorStatePresentation.resolveContentPhase(
-            liveRefreshFailed: failed,
-            hasCompletedLiveRefresh: hasCompleted,
-            isLiveRefreshInFlight: inFlight,
-            deviceOnline: online,
-            doors: doors
+            liveRefreshFailed: live.liveRefreshFailed,
+            hasCompletedLiveRefresh: live.hasCompletedLiveRefresh,
+            isLiveRefreshInFlight: live.isLiveRefreshInFlight,
+            deviceOnline: live.deviceOnline,
+            doors: live.doors
         )
         let next = ShowerStatusCardUiState(
-            hasCompletedLiveRefresh: hasCompleted,
-            isLiveRefreshInFlight: inFlight,
-            liveRefreshFailed: failed,
-            deviceOnline: online,
-            doors: doors,
-            clockSkewSeconds: repository.clockSkewSeconds.value,
+            hasCompletedLiveRefresh: live.hasCompletedLiveRefresh,
+            isLiveRefreshInFlight: live.isLiveRefreshInFlight,
+            liveRefreshFailed: live.liveRefreshFailed,
+            deviceOnline: live.deviceOnline,
+            doors: live.doors,
+            clockSkewSeconds: live.clockSkewSeconds,
             credentials: repository.credentials.value,
             holdState: repository.holdState.value,
             pendingDoorNos: commandCoordinator.pendingDoorNos.value,

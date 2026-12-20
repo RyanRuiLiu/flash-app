@@ -30,7 +30,6 @@ final class ShowerHTTPClient {
             configuration.timeoutIntervalForRequest = requestTimeoutSeconds
             configuration.timeoutIntervalForResource = requestTimeoutSeconds
             configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-            FlashNetworkPolicy.apply(to: configuration)
             self.urlSession = URLSession(configuration: configuration)
         }
     }

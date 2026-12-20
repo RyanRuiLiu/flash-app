@@ -15,12 +15,18 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.slf4j.Logger
 
+/** 单次刷新尝试结果；`retryable=false` 显式禁止执行器重试（由调用方自身策略负责恢复）。 */
+internal data class RefreshAttemptResult(
+    val result: Result<Unit>,
+    val retryable: Boolean = true,
+)
+
 /**
  * 网络感知的刷新执行器：每个刷新目标一个实例，由调用方 scope 驱动。
  *
  * - 同一目标同时只执行一次；在途触发记 pending，结束后补跑。
  * - 每次尝试绑定 network epoch；epoch 变化立即取消在途尝试并在新网络上重跑。
- * - 传输类失败按退避重试；业务失败直接返回，不重试。
+ * - 传输类失败按退避重试；业务失败与显式 `retryable=false` 直接返回，不重试。
  */
 internal class RefreshExecutor(
     private val networkEpochSource: NetworkEpochSource,
@@ -33,7 +39,7 @@ internal class RefreshExecutor(
     suspend fun run(
         reason: String,
         scope: Long = 0L,
-        block: suspend (attempt: Int) -> Result<Unit>,
+        block: suspend (attempt: Int) -> RefreshAttemptResult,
     ): Result<Unit> {
         val claim = claim(scope)
         if (!claim.owner) {
@@ -51,6 +57,7 @@ internal class RefreshExecutor(
         return try {
             var result = Result.success(Unit)
             var totalAttempts = 0
+            var lastRetryable = true
             var epochChanged: Boolean
             do {
                 val epoch = networkEpochSource.networkEpoch.value
@@ -66,8 +73,9 @@ internal class RefreshExecutor(
                 val outcome = executeAttempts(reason = reason, block = block, epoch = epoch)
                 result = outcome.result
                 totalAttempts += outcome.attempts
+                lastRetryable = outcome.retryable
                 epochChanged = networkEpochSource.networkEpoch.value != epoch
-            } while (epochChanged && !result.isSuccess && totalAttempts < MAX_TOTAL_ATTEMPTS)
+            } while (shouldRerun(epochChanged, result, lastRetryable, totalAttempts))
             claim.deferred.complete(result)
             result
         } finally {
@@ -80,10 +88,11 @@ internal class RefreshExecutor(
 
     private suspend fun executeAttempts(
         reason: String,
-        block: suspend (Int) -> Result<Unit>,
+        block: suspend (Int) -> RefreshAttemptResult,
         epoch: Long,
     ): AttemptSummary {
         var result: Result<Unit> = Result.failure(IllegalStateException("refresh not started"))
+        var retryable = true
         var attempt = 0
         var finished = false
         while (attempt < MAX_ATTEMPTS && !finished) {
@@ -100,6 +109,7 @@ internal class RefreshExecutor(
             )
             val outcome = attempt(block = block, epoch = epoch, attempt = attempt)
             result = outcome.result
+            retryable = outcome.retryable
             if (outcome.stale) {
                 OperationTrace.event(
                     logger = logger,
@@ -116,6 +126,7 @@ internal class RefreshExecutor(
             } else {
                 finished =
                     result.isSuccess ||
+                    !retryable ||
                     !isTransient(result.exceptionOrNull()) ||
                     attempt == MAX_ATTEMPTS
             }
@@ -134,12 +145,12 @@ internal class RefreshExecutor(
                 delay(delayMs)
             }
         }
-        return AttemptSummary(result = result, attempts = attempt)
+        return AttemptSummary(result = result, attempts = attempt, retryable = retryable)
     }
 
     @Suppress("TooGenericExceptionCaught")
     private suspend fun attempt(
-        block: suspend (Int) -> Result<Unit>,
+        block: suspend (Int) -> RefreshAttemptResult,
         epoch: Long,
         attempt: Int,
     ): AttemptOutcome =
@@ -152,7 +163,7 @@ internal class RefreshExecutor(
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: Throwable) {
-                        Result.failure(error)
+                        RefreshAttemptResult(result = Result.failure(error))
                     }
                 }
             val watcher =
@@ -161,15 +172,20 @@ internal class RefreshExecutor(
                     stale.set(true)
                     worker.cancel()
                 }
-            val result =
+            val outcome =
                 try {
                     worker.await()
                 } catch (error: CancellationException) {
-                    Result.failure(error)
+                    RefreshAttemptResult(result = Result.failure(error), retryable = false)
                 } finally {
                     watcher.cancel()
                 }
-            AttemptOutcome(result = result, stale = stale.get())
+            val staleNow = stale.get()
+            AttemptOutcome(
+                result = outcome.result,
+                retryable = if (staleNow) true else outcome.retryable,
+                stale = staleNow,
+            )
         }
 
     private suspend fun claim(scope: Long): Claim =
@@ -192,6 +208,17 @@ internal class RefreshExecutor(
         }
     }
 
+    private fun shouldRerun(
+        epochChanged: Boolean,
+        result: Result<Unit>,
+        retryable: Boolean,
+        totalAttempts: Int,
+    ): Boolean =
+        epochChanged &&
+            !result.isSuccess &&
+            retryable &&
+            totalAttempts < MAX_TOTAL_ATTEMPTS
+
     private fun isTransient(error: Throwable?): Boolean =
         error is IOException || error is TimeoutException
 
@@ -202,12 +229,14 @@ internal class RefreshExecutor(
 
     private data class AttemptOutcome(
         val result: Result<Unit>,
+        val retryable: Boolean,
         val stale: Boolean,
     )
 
     private data class AttemptSummary(
         val result: Result<Unit>,
         val attempts: Int,
+        val retryable: Boolean,
     )
 
     private companion object {

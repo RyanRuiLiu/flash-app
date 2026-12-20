@@ -6,9 +6,9 @@ import XCTest
 final class ShowerStatusRefreshCoordinatorTests: XCTestCase {
     private func makeHealthyRepository() -> ShowerFakeRepository {
         let repository = ShowerFakeRepository()
-        repository.hasCompletedLiveRefresh.send(true)
-        repository.isLiveSocketConnected.send(true)
-        repository.liveRefreshFailed.send(false)
+        repository.setHasCompletedLiveRefresh(true)
+        repository.setLiveSocketConnected(true)
+        repository.setLiveRefreshFailed(false)
         return repository
     }
 
@@ -27,7 +27,7 @@ final class ShowerStatusRefreshCoordinatorTests: XCTestCase {
         }
         XCTAssertEqual(repository.reconcileCallCount, 1)
         XCTAssertEqual(repository.bootstrapCallCount, 0)
-        XCTAssertFalse(repository.isLiveRefreshInFlight.value)
+        XCTAssertFalse(repository.liveState.value.isLiveRefreshInFlight)
     }
 
     func testHealthySession_reconcileFailure_retriesWithoutMarkingLiveFailed() async {
@@ -46,7 +46,7 @@ final class ShowerStatusRefreshCoordinatorTests: XCTestCase {
         }
         XCTAssertEqual(repository.reconcileCallCount, 3)
         XCTAssertEqual(repository.bootstrapCallCount, 0)
-        XCTAssertFalse(repository.liveRefreshFailed.value)
+        XCTAssertFalse(repository.liveState.value.liveRefreshFailed)
     }
 
     func testUnhealthySession_successfulBootstrapClearsInFlight() async {
@@ -65,8 +65,8 @@ final class ShowerStatusRefreshCoordinatorTests: XCTestCase {
         }
         XCTAssertEqual(repository.bootstrapCallCount, 1)
         XCTAssertEqual(repository.reconcileCallCount, 0)
-        XCTAssertFalse(repository.isLiveRefreshInFlight.value)
-        XCTAssertFalse(repository.liveRefreshFailed.value)
+        XCTAssertFalse(repository.liveState.value.isLiveRefreshInFlight)
+        XCTAssertFalse(repository.liveState.value.liveRefreshFailed)
     }
 
     func testConcurrentRefreshes_mergeIntoSingleBootstrap() async {
@@ -81,7 +81,7 @@ final class ShowerStatusRefreshCoordinatorTests: XCTestCase {
         let first = Task { await coordinator.refresh() }
         let started = await showerWaitUntil { repository.bootstrapCallCount == 1 }
         XCTAssertTrue(started)
-        XCTAssertTrue(repository.isLiveRefreshInFlight.value)
+        XCTAssertTrue(repository.liveState.value.isLiveRefreshInFlight)
 
         let second = Task { await coordinator.refresh() }
         try? await Task.sleep(nanoseconds: 60_000_000)
@@ -99,13 +99,14 @@ final class ShowerStatusRefreshCoordinatorTests: XCTestCase {
         }
         XCTAssertEqual(repository.bootstrapCallCount, 1)
         XCTAssertEqual(repository.reconcileCallCount, 0)
-        XCTAssertFalse(repository.isLiveRefreshInFlight.value)
+        XCTAssertFalse(repository.liveState.value.isLiveRefreshInFlight)
     }
 
-    func testFailedBootstrap_marksFailureFlag() async {
+    func testFailedBootstrap_doesNotRetryAndClearsInFlight() async {
         let repository = ShowerFakeRepository()
         let failure = ShowerBusinessError("引导失败")
         repository.beginLiveBootstrapHandler = {
+            repository.setLiveRefreshFailed(true)
             let waiter = ShowerBootstrapWaiter()
             waiter.complete(.failure(failure))
             return waiter
@@ -121,10 +122,34 @@ final class ShowerStatusRefreshCoordinatorTests: XCTestCase {
             XCTFail("expected failure")
             return
         }
+        // 建连重试由实时数据源独占，执行器不得再次触发引导；失败标志由数据源写入快照。
         XCTAssertEqual(repository.bootstrapCallCount, 1)
         XCTAssertEqual(repository.reconcileCallCount, 0)
-        XCTAssertTrue(repository.liveRefreshFailed.value)
-        XCTAssertFalse(repository.isLiveRefreshInFlight.value)
+        XCTAssertTrue(repository.liveState.value.liveRefreshFailed)
+        XCTAssertFalse(repository.liveState.value.isLiveRefreshInFlight)
+    }
+
+    func testBootstrapTimeout_doesNotRetryInExecutor() async {
+        let repository = ShowerFakeRepository()
+        repository.beginLiveBootstrapHandler = {
+            repository.setLiveRefreshFailed(true)
+            let waiter = ShowerBootstrapWaiter()
+            waiter.complete(.failure(ShowerTimeoutError()))
+            return waiter
+        }
+        let coordinator = ShowerStatusRefreshCoordinator(
+            repository: repository,
+            networkWatcher: NetworkWatcher.shared
+        )
+
+        let result = await coordinator.refresh()
+
+        guard case .failure = result else {
+            XCTFail("expected failure")
+            return
+        }
+        XCTAssertEqual(repository.bootstrapCallCount, 1)
+        XCTAssertFalse(repository.liveState.value.isLiveRefreshInFlight)
     }
 
     func testEnsureHandler_triggersRefresh() async {

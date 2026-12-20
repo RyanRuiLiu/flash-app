@@ -32,7 +32,7 @@ final class ShowerSessionCommandCoordinatorTests: XCTestCase {
                 pairs: studentIds.map { ShowerCredentialPair(studentId: $0, password: "123456") }
             )
         )
-        sut.repository.deviceOnline.send(true)
+        sut.repository.setDeviceOnline(true)
     }
 
     private func freeDoor(_ doorNo: Int) -> ShowerDoor {
@@ -48,7 +48,7 @@ final class ShowerSessionCommandCoordinatorTests: XCTestCase {
     func testAssignSucceededBeforeFrameReflected_nextDoorPicksAnotherAccount() async {
         let sut = makeSUT()
         givenCredentialPairs(sut, "A", "B")
-        sut.repository.doors.send([freeDoor(1), freeDoor(2)])
+        sut.repository.setDoors([freeDoor(1), freeDoor(2)])
 
         sut.coordinator.onDoorClick(freeDoor(1))
         let firstReturned = await showerWaitUntil { sut.repository.assignCalls.count == 1 }
@@ -68,14 +68,14 @@ final class ShowerSessionCommandCoordinatorTests: XCTestCase {
     func testAssignSucceeded_frameReflected_releasesReservation() async {
         let sut = makeSUT(assignConfirmTimeoutMs: 2_000)
         givenCredentialPairs(sut, "A", "B")
-        sut.repository.doors.send([freeDoor(1), freeDoor(2)])
+        sut.repository.setDoors([freeDoor(1), freeDoor(2)])
 
         sut.coordinator.onDoorClick(freeDoor(1))
         let assigned = await showerWaitUntil { sut.repository.assignCalls.count == 1 }
         XCTAssertTrue(assigned)
         XCTAssertTrue(sut.coordinator.pendingDoorNos.value.contains(1))
 
-        sut.repository.doors.send([occupiedDoor(doorNo: 1, studentId: "A"), freeDoor(2)])
+        sut.repository.setDoors([occupiedDoor(doorNo: 1, studentId: "A"), freeDoor(2)])
         let released = await showerWaitUntil { sut.coordinator.pendingDoorNos.value.isEmpty }
         XCTAssertTrue(released)
         XCTAssertEqual(sut.repository.assignCalls.count, 1)
@@ -84,7 +84,7 @@ final class ShowerSessionCommandCoordinatorTests: XCTestCase {
     func testAssignFailed_releasesAccountImmediately() async {
         let sut = makeSUT(assignConfirmTimeoutMs: 2_000)
         givenCredentialPairs(sut, "A", "B")
-        sut.repository.doors.send([freeDoor(1), freeDoor(2)])
+        sut.repository.setDoors([freeDoor(1), freeDoor(2)])
         sut.repository.assignResult = .failure(ShowerBusinessError("分配失败"))
 
         sut.coordinator.onDoorClick(freeDoor(1))
@@ -104,7 +104,7 @@ final class ShowerSessionCommandCoordinatorTests: XCTestCase {
     func testAssignSucceeded_frameNeverArrives_releasesAfterTimeout() async {
         let sut = makeSUT(assignConfirmTimeoutMs: 60)
         givenCredentialPairs(sut, "A", "B")
-        sut.repository.doors.send([freeDoor(1), freeDoor(2)])
+        sut.repository.setDoors([freeDoor(1), freeDoor(2)])
 
         sut.coordinator.onDoorClick(freeDoor(1))
         XCTAssertTrue(sut.coordinator.pendingDoorNos.value.contains(1))
@@ -116,7 +116,7 @@ final class ShowerSessionCommandCoordinatorTests: XCTestCase {
     func testAssignTimeout_letsNextDoorReuseAccount() async {
         let sut = makeSUT(assignConfirmTimeoutMs: 60)
         givenCredentialPairs(sut, "A")
-        sut.repository.doors.send([freeDoor(1), freeDoor(2)])
+        sut.repository.setDoors([freeDoor(1), freeDoor(2)])
 
         sut.coordinator.onDoorClick(freeDoor(1))
         let released = await showerWaitUntil { sut.coordinator.pendingDoorNos.value.isEmpty }
@@ -131,7 +131,7 @@ final class ShowerSessionCommandCoordinatorTests: XCTestCase {
     func testAssignPending_sameDoorReclickIgnored() async {
         let sut = makeSUT(assignConfirmTimeoutMs: 60)
         givenCredentialPairs(sut, "A", "B")
-        sut.repository.doors.send([freeDoor(1), freeDoor(2)])
+        sut.repository.setDoors([freeDoor(1), freeDoor(2)])
         let gate = ShowerTestGate()
         sut.repository.assignGate = gate
 
@@ -152,7 +152,7 @@ final class ShowerSessionCommandCoordinatorTests: XCTestCase {
         let sut = makeSUT()
         givenCredentialPairs(sut, "A")
         sut.auth.session.send(ShowerAuthSession())
-        sut.repository.doors.send([freeDoor(1)])
+        sut.repository.setDoors([freeDoor(1)])
 
         sut.coordinator.onDoorClick(freeDoor(1))
 
@@ -164,8 +164,8 @@ final class ShowerSessionCommandCoordinatorTests: XCTestCase {
 
     func testNoCredentialPairs_emitsUnconfiguredToast() async {
         let sut = makeSUT()
-        sut.repository.deviceOnline.send(true)
-        sut.repository.doors.send([freeDoor(1)])
+        sut.repository.setDeviceOnline(true)
+        sut.repository.setDoors([freeDoor(1)])
 
         sut.coordinator.onDoorClick(freeDoor(1))
 
@@ -177,7 +177,7 @@ final class ShowerSessionCommandCoordinatorTests: XCTestCase {
     func testAllPairsBusy_emitsToast() async {
         let sut = makeSUT()
         givenCredentialPairs(sut, "A")
-        sut.repository.doors.send([occupiedDoor(doorNo: 1, studentId: "A"), freeDoor(2)])
+        sut.repository.setDoors([occupiedDoor(doorNo: 1, studentId: "A"), freeDoor(2)])
 
         sut.coordinator.onDoorClick(freeDoor(2))
 
@@ -190,8 +190,8 @@ final class ShowerSessionCommandCoordinatorTests: XCTestCase {
     func testOfflineFreeDoor_ignored() async {
         let sut = makeSUT()
         givenCredentialPairs(sut, "A")
-        sut.repository.deviceOnline.send(false)
-        sut.repository.doors.send([freeDoor(1)])
+        sut.repository.setDeviceOnline(false)
+        sut.repository.setDoors([freeDoor(1)])
 
         sut.coordinator.onDoorClick(freeDoor(1))
         try? await Task.sleep(nanoseconds: 40_000_000)
@@ -206,7 +206,7 @@ final class ShowerSessionCommandCoordinatorTests: XCTestCase {
         let sut = makeSUT(assignConfirmTimeoutMs: 60)
         givenCredentialPairs(sut, "A")
         let mine = occupiedDoor(doorNo: 1, studentId: "A")
-        sut.repository.doors.send([mine])
+        sut.repository.setDoors([mine])
         sut.repository.settleResult = .success(" 结算 完成 ")
 
         sut.coordinator.onDoorClick(mine)
@@ -232,7 +232,7 @@ final class ShowerSessionCommandCoordinatorTests: XCTestCase {
         let sut = makeSUT()
         givenCredentialPairs(sut, "A")
         let mine = occupiedDoor(doorNo: 1, studentId: "A", state: "bathing")
-        sut.repository.doors.send([mine])
+        sut.repository.setDoors([mine])
         sut.repository.settleResult = .failure(ShowerBusinessError("服务端拒绝"))
 
         sut.coordinator.onDoorClick(mine)
@@ -247,7 +247,7 @@ final class ShowerSessionCommandCoordinatorTests: XCTestCase {
         let sut = makeSUT()
         givenCredentialPairs(sut, "A")
         let other = occupiedDoor(doorNo: 1, studentId: "9999")
-        sut.repository.doors.send([other])
+        sut.repository.setDoors([other])
 
         sut.coordinator.onDoorClick(other)
         try? await Task.sleep(nanoseconds: 40_000_000)
@@ -390,7 +390,7 @@ final class ShowerSessionCommandCoordinatorTests: XCTestCase {
     func testWaterLongClick_blockedWhileAssignPendingSameDoor() async {
         let sut = makeSUT(assignConfirmTimeoutMs: 60)
         givenCredentialPairs(sut, "A")
-        sut.repository.doors.send([freeDoor(1)])
+        sut.repository.setDoors([freeDoor(1)])
         let gate = ShowerTestGate()
         sut.repository.assignGate = gate
 

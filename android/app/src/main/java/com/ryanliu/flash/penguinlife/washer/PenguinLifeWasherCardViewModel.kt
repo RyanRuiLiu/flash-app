@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.core.network.NetworkWatcher
+import com.ryanliu.flash.core.network.RefreshAttemptResult
 import com.ryanliu.flash.core.network.RefreshExecutor
 import com.ryanliu.flash.penguinlife.data.PenguinLifeDeviceRepository
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWasherStatusEntry
@@ -47,6 +48,7 @@ private val log = LoggerFactory.getLogger("PenguinLifeWasherCardViewModel")
 internal data class PenguinLifeWasherCardUiState(
     val isLoading: Boolean = true,
     val isLoggedIn: Boolean = false,
+    val isSessionHydrated: Boolean = false,
     /** 格子清单：预设机在前，扫码添加的动态机居中，仅由账号运行单发现的机台在后。 */
     val devices: List<PenguinLifeWasherPreset> = emptyList(),
     val entries: Map<String, PenguinLifeWasherStatusEntry?> = emptyMap(),
@@ -54,6 +56,7 @@ internal data class PenguinLifeWasherCardUiState(
 )
 
 /** 首页洗衣机卡状态源：预设机与扫码添加的动态机 + 设备短状态 + 当前用户运行中订单。 */
+@Suppress("TooManyFunctions")
 @HiltViewModel
 internal class PenguinLifeWasherCardViewModel
     @Inject
@@ -96,14 +99,18 @@ internal class PenguinLifeWasherCardViewModel
         }
 
         /** 卡片状态流。 */
+        private val sessionState =
+            combine(sessionStore.session, sessionStore.isHydrated) { session, hydrated ->
+                session to hydrated
+            }
         val cardState: StateFlow<PenguinLifeWasherCardUiState> =
             combine(
                 entries,
                 runningOrders,
                 isLoading,
-                sessionStore.session,
+                sessionState,
                 scannedStore.entries,
-            ) { entryMap, orders, loading, session, scanned ->
+            ) { entryMap, orders, loading, (session, hydrated), scanned ->
                 val persistent =
                     presetDevices +
                         scanned.map { item ->
@@ -123,6 +130,7 @@ internal class PenguinLifeWasherCardViewModel
                 PenguinLifeWasherCardUiState(
                     isLoading = loading,
                     isLoggedIn = session.isLoggedIn,
+                    isSessionHydrated = hydrated,
                     devices = persistent + ephemeral,
                     entries = entryMap,
                     runningOrders = orders,
@@ -136,10 +144,13 @@ internal class PenguinLifeWasherCardViewModel
 
         /** 回前台 / 下拉刷新；reason 进入刷新执行器日志。订单与设备状态全部并发。 */
         fun refreshOnEntry(reason: String = "entry") {
-            viewModelScope.launch {
-                refreshExecutor.run(reason = reason) {
-                    refreshOnce()
-                }
+            viewModelScope.launch { refreshAwait(reason = reason) }
+        }
+
+        /** 下拉刷新等待本次执行结束。 */
+        suspend fun refreshAwait(reason: String = "entry") {
+            refreshExecutor.run(reason = reason) {
+                RefreshAttemptResult(result = refreshOnce())
             }
         }
 

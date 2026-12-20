@@ -36,25 +36,9 @@ class ShowerRepositoryImpl
         private val remoteDataSource: ShowerRemoteDataSource,
         private val liveDataSource: ShowerLiveDataSource,
     ) : ShowerRepository {
-        private val isLiveRefreshInFlightState = MutableStateFlow(false)
-
         override val credentials: StateFlow<ShowerCredentials> = localDataSource.credentials
 
-        override val isLiveSocketConnected: StateFlow<Boolean> = liveStateStore.isSocketConnected
-
-        override val deviceOnline: StateFlow<Boolean> = liveStateStore.deviceOnline
-
-        override val doors: StateFlow<List<ShowerDoor>> = liveStateStore.doors
-
-        override val clockSkewSeconds: StateFlow<Double> = liveStateStore.clockSkewSeconds
-
-        override val hasCompletedLiveRefresh: StateFlow<Boolean> =
-            liveStateStore.hasCompletedLiveRefresh
-
-        override val liveRefreshFailed: StateFlow<Boolean> = liveStateStore.liveRefreshFailed
-
-        override val isLiveRefreshInFlight: StateFlow<Boolean> =
-            isLiveRefreshInFlightState.asStateFlow()
+        override val liveState: StateFlow<ShowerLiveState> = liveStateStore.liveState
 
         override suspend fun saveCredentials(credentials: ShowerCredentials) {
             localDataSource.saveCredentials(credentials)
@@ -168,12 +152,12 @@ class ShowerRepositoryImpl
             liveDataSource.setSessionEnsureHandler(handler)
         }
 
-        override fun setLiveRefreshInFlight(inFlight: Boolean) {
-            isLiveRefreshInFlightState.value = inFlight
+        override fun beginLiveRefresh() {
+            liveStateStore.beginLiveRefresh()
         }
 
-        override fun applyLiveRefreshOutcome(result: Result<Unit>) {
-            liveStateStore.applyLiveRefreshOutcome(result = result)
+        override fun endLiveRefresh() {
+            liveStateStore.endLiveRefresh()
         }
 
         /** 命令结果只认 `status=ok`；失败抛出服务端终态文案供 Toast。 */

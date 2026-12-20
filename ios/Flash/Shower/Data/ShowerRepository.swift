@@ -4,13 +4,7 @@ import Foundation
 /// 浴室状态仓库入口：本地凭据 + 实时状态 + 远端命令与会话控制。
 protocol ShowerRepository: AnyObject {
     var credentials: CurrentValueSubject<ShowerCredentials, Never> { get }
-    var isLiveSocketConnected: CurrentValueSubject<Bool, Never> { get }
-    var deviceOnline: CurrentValueSubject<Bool, Never> { get }
-    var doors: CurrentValueSubject<[ShowerDoor], Never> { get }
-    var clockSkewSeconds: CurrentValueSubject<Double, Never> { get }
-    var hasCompletedLiveRefresh: CurrentValueSubject<Bool, Never> { get }
-    var isLiveRefreshInFlight: CurrentValueSubject<Bool, Never> { get }
-    var liveRefreshFailed: CurrentValueSubject<Bool, Never> { get }
+    var liveState: CurrentValueSubject<ShowerLiveState, Never> { get }
     var holdState: CurrentValueSubject<ShowerHoldState, Never> { get }
 
     func saveCredentials(_ credentials: ShowerCredentials) async throws
@@ -29,13 +23,12 @@ protocol ShowerRepository: AnyObject {
     func awaitLiveBootstrap(_ waiter: ShowerBootstrapWaiter) async -> Result<Void, Error>
     func reconcileLiveState() async -> Result<Void, Error>
     func setLiveSessionEnsureHandler(_ handler: @escaping () -> Void)
-    func setLiveRefreshInFlight(_ inFlight: Bool)
-    func applyLiveRefreshOutcome(_ result: Result<Void, Error>)
+    func beginLiveRefresh()
+    func endLiveRefresh()
 }
 
 /// 浴室状态仓库实现。
 final class ShowerRepositoryImpl: ShowerRepository {
-    private let logger = FlashLogger(name: "ShowerRepositoryImpl")
     private let localDataSource: ShowerLocalDataSource
     private let liveStateStore: ShowerLiveStateStore
     private let remoteDataSource: ShowerRemoteDataSource
@@ -43,7 +36,6 @@ final class ShowerRepositoryImpl: ShowerRepository {
 
     let credentials: CurrentValueSubject<ShowerCredentials, Never>
 
-    private let isLiveRefreshInFlightSubject = CurrentValueSubject<Bool, Never>(false)
     private let holdStateSubject = CurrentValueSubject<ShowerHoldState, Never>(.none)
 
     init(
@@ -59,13 +51,7 @@ final class ShowerRepositoryImpl: ShowerRepository {
         self.credentials = localDataSource.credentials
     }
 
-    var isLiveSocketConnected: CurrentValueSubject<Bool, Never> { liveStateStore.isSocketConnected }
-    var deviceOnline: CurrentValueSubject<Bool, Never> { liveStateStore.deviceOnline }
-    var doors: CurrentValueSubject<[ShowerDoor], Never> { liveStateStore.doors }
-    var clockSkewSeconds: CurrentValueSubject<Double, Never> { liveStateStore.clockSkewSeconds }
-    var hasCompletedLiveRefresh: CurrentValueSubject<Bool, Never> { liveStateStore.hasCompletedLiveRefresh }
-    var isLiveRefreshInFlight: CurrentValueSubject<Bool, Never> { isLiveRefreshInFlightSubject }
-    var liveRefreshFailed: CurrentValueSubject<Bool, Never> { liveStateStore.liveRefreshFailed }
+    var liveState: CurrentValueSubject<ShowerLiveState, Never> { liveStateStore.liveState }
     var holdState: CurrentValueSubject<ShowerHoldState, Never> { holdStateSubject }
 
     func saveCredentials(_ credentials: ShowerCredentials) async throws {
@@ -153,13 +139,7 @@ final class ShowerRepositoryImpl: ShowerRepository {
     }
 
     func awaitLiveBootstrap(_ waiter: ShowerBootstrapWaiter) async -> Result<Void, Error> {
-        let result = await waiter.wait()
-        if case .failure(let error) = result, error is ShowerTimeoutError {
-            // 引导超时由实时数据源的引导截止任务驱动；文案仍走 showerFailureMessage 的网络异常回落。
-            OperationTrace.failure(logger, nil, "浴室引导等待超时")
-            return .failure(URLError(.timedOut))
-        }
-        return result
+        await waiter.wait()
     }
 
     func reconcileLiveState() async -> Result<Void, Error> {
@@ -170,12 +150,12 @@ final class ShowerRepositoryImpl: ShowerRepository {
         liveDataSource.setSessionEnsureHandler(handler)
     }
 
-    func setLiveRefreshInFlight(_ inFlight: Bool) {
-        isLiveRefreshInFlightSubject.send(inFlight)
+    func beginLiveRefresh() {
+        liveStateStore.beginLiveRefresh()
     }
 
-    func applyLiveRefreshOutcome(_ result: Result<Void, Error>) {
-        liveStateStore.applyLiveRefreshOutcome(result)
+    func endLiveRefresh() {
+        liveStateStore.endLiveRefresh()
     }
 
     /// 命令结果只认 `status=ok`；失败抛出服务端终态文案供 Toast。

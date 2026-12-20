@@ -49,6 +49,7 @@ import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.shower.data.ShowerCredentials
 import com.ryanliu.flash.shower.data.ShowerDoor
 import com.ryanliu.flash.shower.data.ShowerHoldState
+import com.ryanliu.flash.shower.data.ShowerLiveState
 import com.ryanliu.flash.ui.component.FlashElevatedCard
 import com.ryanliu.flash.ui.component.FlashShimmerBlock
 import com.ryanliu.flash.ui.component.FlashToastEffect
@@ -56,6 +57,8 @@ import com.ryanliu.flash.ui.theme.Tokens
 import kotlin.math.floor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.asFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import org.slf4j.LoggerFactory
 
@@ -69,6 +72,24 @@ private const val LOADING_CONTENT_DESCRIPTION = "加载中"
 private fun currentServerNowSeconds(clockSkewSeconds: Double): Long =
     floor(System.currentTimeMillis() / MILLIS_PER_SECOND - clockSkewSeconds).toLong()
 
+private data class ShowerStatusDisplayState(
+    val phase: ShowerStatusContentPhase,
+    val doors: List<ShowerDoor>,
+)
+
+private fun ShowerLiveState.toDisplayState(): ShowerStatusDisplayState =
+    ShowerStatusDisplayState(
+        phase =
+            ShowerDoorStatePresentation.resolveContentPhase(
+                liveRefreshFailed = liveRefreshFailed,
+                hasCompletedLiveRefresh = hasCompletedLiveRefresh,
+                isLiveRefreshInFlight = isLiveRefreshInFlight,
+                deviceOnline = deviceOnline,
+                doors = doors,
+            ),
+        doors = doors,
+    )
+
 /** 浴室状态主页卡（纯展示 + 圆环点击；刷新由协调器编排）。 */
 @Composable
 fun ShowerStatusCard(
@@ -76,17 +97,20 @@ fun ShowerStatusCard(
     viewModel: ShowerStatusCardViewModel = hiltViewModel(),
 ) {
     val repository = viewModel.repository
-    val hasCompletedLiveRefresh by
-        repository.hasCompletedLiveRefresh.collectAsStateWithLifecycle()
-    val isLiveRefreshInFlight by
-        repository.isLiveRefreshInFlight.collectAsStateWithLifecycle()
-    val liveRefreshFailed by repository.liveRefreshFailed.collectAsStateWithLifecycle()
-    val deviceOnline by repository.deviceOnline.collectAsStateWithLifecycle()
-    val doors by repository.doors.collectAsStateWithLifecycle()
+    val displayStateFlow =
+        remember(repository) {
+            repository.liveState.map(ShowerLiveState::toDisplayState).distinctUntilChanged()
+        }
+    val initialDisplayState = remember(repository) { repository.liveState.value.toDisplayState() }
+    val displayState by
+        displayStateFlow.collectAsStateWithLifecycle(initialValue = initialDisplayState)
     // 时钟偏差只在秒级 ticker 的读取阶段消费，避免 WSS 每次校准触发整卡重组。
     val clockSkewState = remember { mutableDoubleStateOf(0.0) }
     LaunchedEffect(repository) {
-        repository.clockSkewSeconds.collect { skew -> clockSkewState.doubleValue = skew }
+        repository.liveState
+            .map { state -> state.clockSkewSeconds }
+            .distinctUntilChanged()
+            .collect { skew -> clockSkewState.doubleValue = skew }
     }
     val pendingDoorNos by viewModel.commandCoordinator.pendingDoorNos.collectAsStateWithLifecycle()
     val waterPendingDoorNos by
@@ -96,14 +120,8 @@ fun ShowerStatusCard(
     val credentials by repository.credentials.collectAsStateWithLifecycle()
     val holdState by repository.holdState.collectAsStateWithLifecycle()
 
-    val displayPhase =
-        ShowerDoorStatePresentation.resolveContentPhase(
-            liveRefreshFailed = liveRefreshFailed,
-            hasCompletedLiveRefresh = hasCompletedLiveRefresh,
-            isLiveRefreshInFlight = isLiveRefreshInFlight,
-            deviceOnline = deviceOnline,
-            doors = doors,
-        )
+    val displayPhase = displayState.phase
+    val doors = displayState.doors
 
     FlashToastEffect(viewModel.messageBus.asFlow())
 

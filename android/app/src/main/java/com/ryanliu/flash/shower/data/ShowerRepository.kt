@@ -12,26 +12,8 @@ interface ShowerRepository {
     /** 本地账号密码对；hydrate 后立刻持有当前值。 */
     val credentials: StateFlow<ShowerCredentials>
 
-    /** 本机 WSS 是否已连接。 */
-    val isLiveSocketConnected: StateFlow<Boolean>
-
-    /** 设备是否在线。 */
-    val deviceOnline: StateFlow<Boolean>
-
-    /** 当前喷头列表。 */
-    val doors: StateFlow<List<ShowerDoor>>
-
-    /** 时钟偏差（客户端秒 − 服务端秒）。 */
-    val clockSkewSeconds: StateFlow<Double>
-
-    /** 是否已完成当前连接的 live 首屏。 */
-    val hasCompletedLiveRefresh: StateFlow<Boolean>
-
-    /** 主页 live bootstrap 刷新进行中。 */
-    val isLiveRefreshInFlight: StateFlow<Boolean>
-
-    /** 最近一次 bootstrap 刷新是否失败。 */
-    val liveRefreshFailed: StateFlow<Boolean>
+    /** 实时状态单一快照（连接、在线、喷头、钟偏、首屏完成、引导中、失败）。 */
+    val liveState: StateFlow<ShowerLiveState>
 
     /** 保存浴室账号密码对，写入即持久化生效。 */
     suspend fun saveCredentials(credentials: ShowerCredentials)
@@ -84,7 +66,9 @@ interface ShowerRepository {
     /** 注册会话 Ensure 回调（连接缺失时触发主页刷新收敛）。 */
     fun setLiveSessionEnsureHandler(handler: () -> Unit)
 
-    fun setLiveRefreshInFlight(inFlight: Boolean)
+    /** 标记引导刷新开始（同一快照内清除上次失败）。 */
+    fun beginLiveRefresh()
 
-    fun applyLiveRefreshOutcome(result: Result<Unit>)
+    /** 标记引导刷新结束。 */
+    fun endLiveRefresh()
 }

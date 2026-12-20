@@ -70,14 +70,15 @@ class ShowerSessionCommandCoordinator
             val credentials = repository.credentials.value
             val isConfigured =
                 authRepository.session.value.isLoggedIn && credentials.pairs.isNotEmpty()
+            val liveState = repository.liveState.value
             val action =
                 ShowerDoorClickActions.resolve(
                     door = door,
-                    doors = repository.doors.value,
+                    doors = liveState.doors,
                     busyStudentIds = pendingAssignStudentIds.value,
                     pairs = credentials.pairs,
                     isConfigured = isConfigured,
-                    deviceOnline = repository.deviceOnline.value,
+                    deviceOnline = liveState.deviceOnline,
                 )
             when (action) {
                 is ShowerDoorClickAction.Assign -> {
@@ -216,8 +217,8 @@ class ShowerSessionCommandCoordinator
             studentId: String,
         ) {
             withTimeoutOrNull(ASSIGN_CONFIRM_TIMEOUT_MS) {
-                repository.doors.first { doors ->
-                    doors.any { door ->
+                repository.liveState.first { state ->
+                    state.doors.any { door ->
                         door.doorNo == doorNo &&
                             door.certno == studentId &&
                             ShowerDoorClickActions.isOccupiedState(door.state)

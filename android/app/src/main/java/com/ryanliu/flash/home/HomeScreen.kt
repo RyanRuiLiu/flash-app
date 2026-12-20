@@ -23,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -45,7 +46,9 @@ import com.ryanliu.flash.penguinlife.washer.PenguinLifeWasherCardViewModel
 import com.ryanliu.flash.shower.home.ShowerStatusCard
 import com.ryanliu.flash.shower.home.ShowerStatusCardViewModel
 import com.ryanliu.flash.ui.theme.Tokens
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
 import org.slf4j.LoggerFactory
 
 private val log = LoggerFactory.getLogger("HomeScreen")
@@ -66,70 +69,136 @@ fun HomeScreen(
     val showerViewModel: ShowerStatusCardViewModel = hiltViewModel()
     val networkViewModel: HomeNetworkViewModel = hiltViewModel()
     val washerCardState by washerCardViewModel.cardState.collectAsStateWithLifecycle()
+    val refreshScope = rememberCoroutineScope()
+    var isPullRefreshing by remember { mutableStateOf(false) }
 
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(text = stringResource(R.string.app_name)) },
-                actions = {
-                    IconButton(onClick = onNavigateToSettings) {
-                        Icon(
-                            imageVector = Icons.Filled.MoreVert,
-                            contentDescription = stringResource(R.string.settings),
-                        )
-                    }
-                },
-            )
-        },
+        topBar = { HomeTopBar(onNavigateToSettings) },
     ) { innerPadding ->
-        val refreshAll: (String) -> Unit = { trigger ->
-            OperationTrace.event(
-                logger = log,
-                action = "home-refresh",
-                category = "process",
-                outcome = null,
-                message = "home refresh requested by {}",
-                trigger,
-            )
-            balanceViewModel.refreshOnEntry(reason = trigger)
-            waterViewModel.refreshOnEntry(reason = trigger)
-            washerCardViewModel.refreshOnEntry(reason = trigger)
-            showerViewModel.refresh()
-        }
-        HomeForegroundRefreshEffect { refreshAll("foreground") }
-        HomeNetworkRefreshEffect(networkViewModel.restored) { refreshAll("network-restored") }
-        // 页面重新进入组合树（冷启动 / 详情页返回）时刷新全部卡片，与 iOS 首页可见即刷新一致。
-        LaunchedEffect(Unit) { refreshAll("home-visible") }
-        // 本地会话水合或登录后由页面统一补刷一次；卡片 ViewModel 不再自行触发网络请求。
-        LaunchedEffect(washerCardState.isLoggedIn) {
-            if (washerCardState.isLoggedIn) {
-                refreshAll("login")
+        val refreshAllAwait: suspend (String) -> Unit = { trigger ->
+            logHomeRefresh(trigger)
+            coroutineScope {
+                launch { balanceViewModel.refreshAwait(reason = trigger) }
+                launch { waterViewModel.refreshAwait(reason = trigger) }
+                launch { washerCardViewModel.refreshAwait(reason = trigger) }
+                launch { showerViewModel.refreshAwait() }
             }
         }
+        HomeRefreshEffects(
+            balanceViewModel = balanceViewModel,
+            waterViewModel = waterViewModel,
+            washerCardViewModel = washerCardViewModel,
+            showerViewModel = showerViewModel,
+            networkViewModel = networkViewModel,
+            isLoggedIn = washerCardState.isLoggedIn,
+            isSessionHydrated = washerCardState.isSessionHydrated,
+        )
         HomePullToRefreshContent(
             onNavigateToScan = onNavigateToScan,
             onOpenWasher = onOpenWasher,
-            onRefresh = { refreshAll("pull") },
+            isRefreshing = isPullRefreshing,
+            onRefresh = {
+                if (!isPullRefreshing) {
+                    isPullRefreshing = true
+                    refreshScope.launch {
+                        try {
+                            refreshAllAwait("pull-to-refresh")
+                        } finally {
+                            isPullRefreshing = false
+                        }
+                    }
+                }
+            },
             modifier = Modifier.padding(innerPadding),
         )
     }
 }
 
-/** 手势-only：刷新状态不传给指示器，刷新反馈由卡片内容承担。 */
+private fun logHomeRefresh(trigger: String) {
+    OperationTrace.event(
+        logger = log,
+        action = "home-refresh",
+        category = "process",
+        outcome = null,
+        message = "home refresh requested by {}",
+        trigger,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HomeTopBar(onNavigateToSettings: () -> Unit) {
+    TopAppBar(
+        title = { Text(text = stringResource(R.string.app_name)) },
+        actions = {
+            IconButton(onClick = onNavigateToSettings) {
+                Icon(
+                    imageVector = Icons.Filled.MoreVert,
+                    contentDescription = stringResource(R.string.settings),
+                )
+            }
+        },
+    )
+}
+
+/** 首页自动刷新触发：回前台、网络恢复、页面可见与登录跃迁统一经同一编排。 */
+@Composable
+private fun HomeRefreshEffects(
+    balanceViewModel: PenguinLifeBalanceCardViewModel,
+    waterViewModel: PenguinLifeWaterCardViewModel,
+    washerCardViewModel: PenguinLifeWasherCardViewModel,
+    showerViewModel: ShowerStatusCardViewModel,
+    networkViewModel: HomeNetworkViewModel,
+    isLoggedIn: Boolean,
+    isSessionHydrated: Boolean,
+) {
+    val refreshAll: (String) -> Unit = { trigger ->
+        logHomeRefresh(trigger)
+        balanceViewModel.refreshOnEntry(reason = trigger)
+        waterViewModel.refreshOnEntry(reason = trigger)
+        washerCardViewModel.refreshOnEntry(reason = trigger)
+        showerViewModel.refresh()
+    }
+    HomeForegroundRefreshEffect { refreshAll("foreground") }
+    HomeNetworkRefreshEffect(networkViewModel.restored) { refreshAll("network-restored") }
+    // 等待会话水合后再发起首次统一刷新；冷启动已登录由 home-visible 覆盖，不重复触发 login。
+    var initialRefreshDone by remember { mutableStateOf(false) }
+    var previousLoggedIn by remember { mutableStateOf(false) }
+    LaunchedEffect(isSessionHydrated, isLoggedIn) {
+        if (!isSessionHydrated) {
+            return@LaunchedEffect
+        }
+        if (!initialRefreshDone) {
+            initialRefreshDone = true
+            previousLoggedIn = isLoggedIn
+            refreshAll("home-visible")
+            return@LaunchedEffect
+        }
+        if (isLoggedIn && !previousLoggedIn) {
+            previousLoggedIn = isLoggedIn
+            refreshAll("login")
+        } else {
+            previousLoggedIn = isLoggedIn
+        }
+    }
+}
+
+/** 下拉刷新等待全部卡片完成后收起指示器；其余入口仍为单次触发式刷新。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HomePullToRefreshContent(
     onNavigateToScan: () -> Unit,
     onOpenWasher: (goodsId: String, deviceName: String) -> Unit,
+    isRefreshing: Boolean,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val state = rememberPullToRefreshState()
-    val showPullIndicator = !state.isAnimating && state.distanceFraction > 0f
+    val showPullIndicator = isRefreshing || (!state.isAnimating && state.distanceFraction > 0f)
     Box(
         modifier =
             modifier.pullToRefresh(
-                isRefreshing = false,
+                isRefreshing = isRefreshing,
                 state = state,
                 onRefresh = onRefresh,
                 threshold = Tokens.PullToRefreshThreshold,
@@ -153,7 +222,7 @@ private fun HomePullToRefreshContent(
         if (showPullIndicator) {
             PullToRefreshDefaults.Indicator(
                 modifier = Modifier.align(Alignment.TopCenter),
-                isRefreshing = false,
+                isRefreshing = isRefreshing,
                 state = state,
                 maxDistance = Tokens.PullToRefreshThreshold,
             )

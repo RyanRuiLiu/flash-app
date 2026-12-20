@@ -37,10 +37,14 @@ class PenguinLifeLocalSessionStore(
     private val secretCipher: FlashSecretCipher,
 ) {
     private val sessionStateFlow = MutableStateFlow(sessionHolder.session)
+    private val hydratedStateFlow = MutableStateFlow(false)
     private var hydrationLogged = false
 
     /** 当前会话的响应式流：登录态变化实时发布。 */
     val session: StateFlow<PenguinLifeSession> = sessionStateFlow.asStateFlow()
+
+    /** 磁盘首读是否完成；首页据此在登录态确定后发起首次统一刷新。 */
+    val isHydrated: StateFlow<Boolean> = hydratedStateFlow.asStateFlow()
 
     /**
      * 用磁盘偏好同步内存会话；密文损坏时清空会话。
@@ -61,7 +65,7 @@ class PenguinLifeLocalSessionStore(
                 publishSession(decoded.session)
             }
         }
-        sessionHolder.markHydrated()
+        markHydrated()
         if (!hydrationLogged) {
             hydrationLogged = true
             OperationTrace.event(
@@ -73,6 +77,12 @@ class PenguinLifeLocalSessionStore(
                 sessionHolder.session.isLoggedIn,
             )
         }
+    }
+
+    /** 标记磁盘首读完成（含数据流异常终止路径），并放行 Holder 水合门控。 */
+    fun markHydrated() {
+        sessionHolder.markHydrated()
+        hydratedStateFlow.value = true
     }
 
     suspend fun saveSession(session: PenguinLifeSession) {

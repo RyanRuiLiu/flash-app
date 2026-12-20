@@ -2,6 +2,7 @@ package com.ryanliu.flash.shower.data.source.remote
 
 import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.shower.data.ShowerDoor
+import com.ryanliu.flash.shower.data.ShowerLiveState
 import com.ryanliu.flash.shower.data.ShowerLiveStateStore
 import com.ryanliu.flash.shower.di.ShowerCoroutineScope
 import com.ryanliu.flash.shower.di.ShowerLiveOkHttpClient
@@ -20,6 +21,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -37,9 +39,10 @@ private val log = LoggerFactory.getLogger("ShowerLiveDataSource")
  * - 意外断线：liveRefreshFailed → 状态槽「加载失败」，指数退避静默重连。
  * - 连接建立后补取全量：/stream 仅推送增量，握手完成后不发初始状态，须待设备上报才有帧。
  * - 快照核对：健康会话下拉取 /devices 与 /doors，按推送版本合并（推送优先）。
+ * - 引导生命周期（建连、超时、退避重连与 waiter 完成）由本类独占；任一终态 waiter 恰好完成一次。
  */
 @Singleton
-@Suppress("TooManyFunctions")
+@Suppress("TooManyFunctions", "LargeClass")
 class ShowerLiveDataSource
     @Inject
     constructor(
@@ -61,7 +64,7 @@ class ShowerLiveDataSource
         private val backoffMs = AtomicLong(RECONNECT_BACKOFF_INITIAL_MS)
         private val sessionEnsureHandler = AtomicReference<(() -> Unit)?>(null)
 
-        /** 状态字段互斥：推送与快照核对并发改写同一组状态。 */
+        /** 状态字段互斥：推送与快照核对并发改写同一组状态，发布与字段更新保持同一临界区顺序。 */
         private val stateLock = Any()
 
         /** 推送事实版本：每次应用推送即递增，供快照核对判断是否已被更新的事实覆盖。 */
@@ -71,16 +74,9 @@ class ShowerLiveDataSource
         /** 快照核对去重：同一时刻只跑一次。 */
         private val reconcileInFlight = AtomicBoolean(false)
 
-        @Volatile
         private var deviceOnline: Boolean = false
-
-        @Volatile
         private var doors: List<ShowerDoor> = emptyList()
-
-        @Volatile
         private var clockSkewSeconds: Double = 0.0
-
-        @Volatile
         private var hasCompletedLiveRefresh: Boolean = false
 
         /** 注册会话 Ensure 回调（Coordinator：Mutex + inFlight）。 */
@@ -124,7 +120,9 @@ class ShowerLiveDataSource
             val waiter = CompletableDeferred<Result<Unit>>()
             if (!shouldStayConnected()) {
                 closeCurrent(clearLiveSnapshot = true)
-                waiter.complete(Result.failure(IllegalStateException("不应连接")))
+                val error = IllegalStateException("不应连接")
+                stateStore.update { current -> current.copy(liveRefreshFailed = true) }
+                waiter.complete(Result.failure(error))
                 return waiter
             }
             cancelReconnect()
@@ -158,13 +156,20 @@ class ShowerLiveDataSource
 
         private fun pauseForBackground() {
             cancelReconnect()
-            generation.incrementAndGet()
-            cancelBootstrapDeadline()
-            socketRef.getAndSet(null)?.cancel()
-            snapshotWaiters.getAndSet(null)?.complete(
+            var waiter: CompletableDeferred<Result<Unit>>? = null
+            synchronized(stateLock) {
+                generation.incrementAndGet()
+                cancelBootstrapDeadline()
+                socketRef.getAndSet(null)?.cancel()
+                waiter = snapshotWaiters.getAndSet(null)
+                publishStateLocked(
+                    isSocketConnected = false,
+                    liveRefreshFailed = if (waiter != null) true else null,
+                )
+            }
+            waiter?.complete(
                 Result.failure(IllegalStateException("已进入后台")),
             )
-            publishSocketPaused()
             OperationTrace.event(
                 logger = log,
                 action = "shower-wss-disconnect",
@@ -175,9 +180,23 @@ class ShowerLiveDataSource
         }
 
         private fun openSocket() {
-            if (!shouldStayConnected()) {
-                return
+            if (shouldStayConnected()) {
+                openSocketInternal()
+            } else {
+                failUnconnectedBootstrap()
             }
+        }
+
+        private fun failUnconnectedBootstrap() {
+            val waiter = snapshotWaiters.getAndSet(null)
+            if (waiter != null) {
+                val error = IllegalStateException("不应连接")
+                stateStore.update { current -> current.copy(liveRefreshFailed = true) }
+                waiter.complete(Result.failure(error))
+            }
+        }
+
+        private fun openSocketInternal() {
             OperationTrace.event(
                 logger = log,
                 action = "shower-wss-connect",
@@ -198,28 +217,27 @@ class ShowerLiveDataSource
                             ) {
                                 if (gen != generation.get()) {
                                     webSocket.close(NORMAL_CLOSE_CODE, null)
-                                    return
+                                } else {
+                                    // 不向该连接发送任何帧：服务端据此探测断连。
+                                    publishSocketOpenAwaitingLiveBootstrap()
+                                    OperationTrace.event(
+                                        logger = log,
+                                        action = "shower-wss-connect",
+                                        category = "network",
+                                        outcome = "success",
+                                        message = "wss connected",
+                                    )
+                                    refreshInitialState(gen)
                                 }
-                                // 不向该连接发送任何帧：服务端据此探测断连。
-                                publishSocketOpenAwaitingLiveBootstrap()
-                                OperationTrace.event(
-                                    logger = log,
-                                    action = "shower-wss-connect",
-                                    category = "network",
-                                    outcome = "success",
-                                    message = "wss connected",
-                                )
-                                refreshInitialState(gen)
                             }
 
                             override fun onMessage(
                                 webSocket: WebSocket,
                                 text: String,
                             ) {
-                                if (gen != generation.get()) {
-                                    return
+                                if (gen == generation.get()) {
+                                    handleMessage(text, gen)
                                 }
-                                handleMessage(text)
                             }
 
                             override fun onClosing(
@@ -243,20 +261,18 @@ class ShowerLiveDataSource
                                 t: Throwable,
                                 response: Response?,
                             ) {
-                                if (gen != generation.get()) {
-                                    return
+                                if (gen == generation.get()) {
+                                    OperationTrace.event(
+                                        logger = log,
+                                        action = "shower-wss-connect",
+                                        category = "network",
+                                        outcome = "failure",
+                                        message = "wss failure: {}",
+                                        t.message,
+                                        t,
+                                    )
+                                    onSocketGone(gen, t)
                                 }
-                                OperationTrace.event(
-                                    logger = log,
-                                    action = "shower-wss-connect",
-                                    category = "network",
-                                    outcome = "failure",
-                                    message = "wss failure: {}",
-                                    t.message,
-                                    t,
-                                )
-                                failWaiters(t)
-                                onSocketGone(gen)
                             }
                         },
                 )
@@ -264,9 +280,21 @@ class ShowerLiveDataSource
                 ShowerWebSocketLogging.wrapSocket(
                     socket = client.newWebSocket(request, listener),
                 )
-            socketRef.getAndSet(null)?.cancel()
-            socketRef.set(socket)
-            armBootstrapDeadline(gen)
+            val installed =
+                synchronized(stateLock) {
+                    if (gen == generation.get()) {
+                        socketRef.getAndSet(null)?.cancel()
+                        socketRef.set(socket)
+                        true
+                    } else {
+                        false
+                    }
+                }
+            if (installed) {
+                armBootstrapDeadline(gen)
+            } else {
+                socket.cancel()
+            }
         }
 
         // 连接建立后补取全量：设备在线标志与喷头列表。已在推送中（hasCompletedLiveRefresh）
@@ -280,7 +308,7 @@ class ShowerLiveDataSource
                     freshTrace = true,
                 ) {
                     if (gen != generation.get() || !shouldStayConnected() ||
-                        hasCompletedLiveRefresh
+                        isLiveBootstrapCompleted()
                     ) {
                         OperationTrace.outcome(log, "unknown", "shower initial state skipped")
                         return@run
@@ -290,7 +318,7 @@ class ShowerLiveDataSource
                     val (devicesResult, doorsResult) = fetchDeviceAndDoors()
                     if (gen != generation.get() ||
                         !shouldStayConnected() ||
-                        hasCompletedLiveRefresh
+                        isLiveBootstrapCompleted()
                     ) {
                         OperationTrace.outcome(log, "unknown", "shower initial state skipped")
                         return@run
@@ -304,7 +332,13 @@ class ShowerLiveDataSource
                             ShowerLiveMapping.parseDoorsResponse(raw)
                         }
                     if (online == null && fetchedDoors == null) {
-                        failure(null, "shower initial state unavailable")
+                        val error = IOException("shower initial state unavailable")
+                        failure(error, "shower initial state unavailable")
+                        terminateBootstrapFailure(
+                            error = error,
+                            expectedGen = gen,
+                            requireIncomplete = true,
+                        )
                         return@run
                     }
                     applySnapshot(
@@ -313,11 +347,12 @@ class ShowerLiveDataSource
                         deviceVersionAtStart = deviceVersionAtStart,
                         doorsVersionAtStart = doorsVersionAtStart,
                     )
-                    finalizeLiveBootstrapAndReleaseSnapshotWaiters()
+                    finalizeLiveBootstrapAndReleaseSnapshotWaiters(expectedGen = gen)
+                    val snapshot = liveStateSnapshot()
                     success(
                         "shower initial state loaded online={} doors={}",
-                        deviceOnline,
-                        doors.size,
+                        snapshot.deviceOnline,
+                        snapshot.doors.size,
                     )
                 }
             }
@@ -331,7 +366,7 @@ class ShowerLiveDataSource
          */
         suspend fun reconcileSnapshot(): Result<Unit> =
             if (!shouldStayConnected() ||
-                !hasCompletedLiveRefresh ||
+                !isLiveBootstrapCompleted() ||
                 !reconcileInFlight.compareAndSet(false, true)
             ) {
                 Result.success(Unit)
@@ -378,7 +413,7 @@ class ShowerLiveDataSource
                 }
                 if (gen != generation.get() ||
                     !shouldStayConnected() ||
-                    !hasCompletedLiveRefresh
+                    !isLiveBootstrapCompleted()
                 ) {
                     success("shower snapshot discarded after session change")
                     return@run Result.success(Unit)
@@ -393,10 +428,11 @@ class ShowerLiveDataSource
                 if (applied) {
                     publishState(isSocketConnected = socketRef.get() != null)
                 }
+                val snapshot = liveStateSnapshot()
                 success(
                     "shower snapshot reconciled online={} doors={} applied={}",
-                    deviceOnline,
-                    doors.size,
+                    snapshot.deviceOnline,
+                    snapshot.doors.size,
                     applied,
                 )
                 Result.success(Unit)
@@ -425,7 +461,7 @@ class ShowerLiveDataSource
 
         /** 设备恢复在线且喷头列表为空时补一次快照核对；失败由下一次刷新兜底。 */
         private fun requestSnapshotReconcile() {
-            if (!hasCompletedLiveRefresh || !shouldStayConnected()) {
+            if (!isLiveBootstrapCompleted() || !shouldStayConnected()) {
                 return
             }
             scope.launch {
@@ -433,7 +469,10 @@ class ShowerLiveDataSource
             }
         }
 
-        private fun handleMessage(text: String) {
+        private fun handleMessage(
+            text: String,
+            gen: Int = generation.get(),
+        ) {
             val message =
                 ShowerLiveMapping.parseObject(text)
                     ?: run {
@@ -448,104 +487,158 @@ class ShowerLiveDataSource
                     }
             ShowerLiveMapping
                 .calibrateClockSkew(message, clockSeconds())
-                ?.let { skew -> clockSkewSeconds = skew }
-            when (ShowerLiveMapping.messageType(message)) {
-                ShowerLiveMapping.TYPE_DOOR_UPDATE -> {
-                    val parsed = ShowerLiveMapping.parseDoorUpdate(message)
-                    if (parsed == null) {
-                        OperationTrace.event(
-                            logger = log,
-                            action = "shower-wss-door-update",
-                            category = "network",
-                            outcome = "failure",
-                            message = "wss door.update missing doors field, ignored",
-                        )
-                    } else {
-                        synchronized(stateLock) {
-                            doors = parsed
-                            doorsVersion.incrementAndGet()
-                        }
-                        if (!hasCompletedLiveRefresh) {
-                            finalizeLiveBootstrapAndReleaseSnapshotWaiters()
-                        } else {
-                            publishState(isSocketConnected = true)
-                        }
+                ?.let { skew ->
+                    synchronized(stateLock) {
+                        clockSkewSeconds = skew
                     }
                 }
+            when (ShowerLiveMapping.messageType(message)) {
+                ShowerLiveMapping.TYPE_DOOR_UPDATE -> handleDoorUpdate(message, gen)
+                ShowerLiveMapping.TYPE_DEVICE_UPDATE -> handleDeviceUpdate(message)
+            }
+        }
 
-                ShowerLiveMapping.TYPE_DEVICE_UPDATE -> {
-                    val online = ShowerLiveMapping.parseDeviceUpdateOnline(message)
-                    if (online != null) {
-                        var recovered = false
-                        synchronized(stateLock) {
-                            recovered = !deviceOnline && online
-                            deviceOnline = online
-                            deviceVersion.incrementAndGet()
-                            if (!online) {
-                                doors = emptyList()
-                                doorsVersion.incrementAndGet()
-                            }
-                        }
-                        if (recovered && doors.isEmpty()) {
-                            requestSnapshotReconcile()
-                        }
+        private fun handleDoorUpdate(
+            message: JsonObject,
+            gen: Int,
+        ) {
+            val parsed = ShowerLiveMapping.parseDoorUpdate(message)
+            if (parsed == null) {
+                OperationTrace.event(
+                    logger = log,
+                    action = "shower-wss-door-update",
+                    category = "network",
+                    outcome = "failure",
+                    message = "wss door.update missing doors field, ignored",
+                )
+            } else {
+                val shouldFinalize =
+                    synchronized(stateLock) {
+                        doors = parsed
+                        doorsVersion.incrementAndGet()
+                        !hasCompletedLiveRefresh
                     }
+                if (shouldFinalize) {
+                    finalizeLiveBootstrapAndReleaseSnapshotWaiters(expectedGen = gen)
+                } else {
                     publishState(isSocketConnected = true)
                 }
             }
         }
 
-        private fun onSocketGone(gen: Int) {
+        private fun handleDeviceUpdate(message: JsonObject) {
+            val online = ShowerLiveMapping.parseDeviceUpdateOnline(message)
+            var shouldReconcile = false
+            if (online != null) {
+                synchronized(stateLock) {
+                    val recovered = !deviceOnline && online
+                    deviceOnline = online
+                    deviceVersion.incrementAndGet()
+                    if (!online) {
+                        doors = emptyList()
+                        doorsVersion.incrementAndGet()
+                    }
+                    shouldReconcile = recovered && doors.isEmpty()
+                }
+            }
+            publishState(isSocketConnected = true)
+            if (shouldReconcile) {
+                requestSnapshotReconcile()
+            }
+        }
+
+        private fun onSocketGone(
+            gen: Int,
+            error: Throwable? = null,
+        ) {
             if (gen != generation.get()) {
                 return
             }
             socketRef.set(null)
-            if (shouldStayConnected()) {
-                OperationTrace.event(
-                    logger = log,
-                    action = "shower-wss-disconnect",
-                    category = "network",
-                    outcome = null,
-                    message = "wss connection lost",
-                )
-                markLiveSessionFailedWithoutToast()
-                hasCompletedLiveRefresh = false
-                stateStore.publishLiveState(
-                    isSocketConnected = false,
-                    deviceOnline = deviceOnline,
-                    doors = doors,
-                    clockSkewSeconds = clockSkewSeconds,
-                    hasCompletedLiveRefresh = false,
-                )
-                bumpBackoffAndScheduleSilentReconnect()
+            if (!shouldStayConnected()) {
+                return
             }
+            OperationTrace.event(
+                logger = log,
+                action = "shower-wss-disconnect",
+                category = "network",
+                outcome = null,
+                message = "wss connection lost",
+            )
+            terminateBootstrapFailure(
+                error = error ?: IOException("连接已关闭"),
+                expectedGen = gen,
+                requireIncomplete = false,
+            )
         }
 
-        private fun markLiveSessionFailedWithoutToast() {
-            stateStore.applyLiveRefreshOutcome(
-                result =
-                    Result.failure(
-                        java.io.IOException(ShowerApiConfig.NETWORK_FAILURE_MESSAGE),
-                    ),
-            )
+        /**
+         * 引导失败统一终态：在状态锁内校验代次与连接条件，原子更新实时快照并取代 waiter，
+         * 释放锁后完成 waiter 并安排静默重连；代次不再匹配或条件不满足时不做任何事。
+         */
+        private fun terminateBootstrapFailure(
+            error: Throwable,
+            expectedGen: Int,
+            requireIncomplete: Boolean,
+            timeout: Boolean = false,
+        ): Boolean {
+            var waiter: CompletableDeferred<Result<Unit>>? = null
+            var socket: WebSocket? = null
+            val accepted =
+                synchronized(stateLock) {
+                    if (expectedGen != generation.get() || !shouldStayConnected()) {
+                        false
+                    } else if (requireIncomplete && hasCompletedLiveRefresh) {
+                        false
+                    } else {
+                        hasCompletedLiveRefresh = false
+                        waiter = snapshotWaiters.getAndSet(null)
+                        stateStore.update { current ->
+                            current.copy(
+                                isSocketConnected = false,
+                                deviceOnline = deviceOnline,
+                                doors = doors,
+                                clockSkewSeconds = clockSkewSeconds,
+                                hasCompletedLiveRefresh = false,
+                                liveRefreshFailed = true,
+                            )
+                        }
+                        generation.incrementAndGet()
+                        socket = socketRef.getAndSet(null)
+                        true
+                    }
+                }
+            if (!accepted) {
+                return false
+            }
+            socket?.cancel()
+            waiter?.let { pending ->
+                if (timeout) {
+                    OperationTrace.failure(log, error, "浴室引导等待超时")
+                }
+                pending.complete(Result.failure(error))
+            }
+            bumpBackoffAndScheduleSilentReconnect()
+            return true
         }
 
         private fun closeCurrent(clearLiveSnapshot: Boolean) {
-            generation.incrementAndGet()
-            cancelBootstrapDeadline()
-            socketRef.getAndSet(null)?.cancel()
-            snapshotWaiters.getAndSet(null)?.complete(
-                Result.failure(IllegalStateException("连接已关闭")),
-            )
-            if (clearLiveSnapshot) {
-                publishDisconnected()
-            } else {
-                publishTransportConnecting()
+            var waiter: CompletableDeferred<Result<Unit>>? = null
+            var socket: WebSocket? = null
+            synchronized(stateLock) {
+                generation.incrementAndGet()
+                cancelBootstrapDeadline()
+                socket = socketRef.getAndSet(null)
+                waiter = snapshotWaiters.getAndSet(null)
+                val failed = if (waiter != null) true else null
+                if (clearLiveSnapshot) {
+                    publishDisconnectedLocked(liveRefreshFailed = failed)
+                } else {
+                    publishTransportConnectingLocked(liveRefreshFailed = failed)
+                }
             }
-        }
-
-        private fun failWaiters(error: Throwable) {
-            snapshotWaiters.getAndSet(null)?.complete(Result.failure(error))
+            socket?.cancel()
+            waiter?.complete(Result.failure(IllegalStateException("连接已关闭")))
         }
 
         private fun bumpBackoffAndScheduleSilentReconnect() {
@@ -590,43 +683,51 @@ class ShowerLiveDataSource
             val job =
                 scope.launch {
                     delay(bootstrapTimeoutMs)
-                    if (gen != generation.get() ||
-                        !shouldStayConnected() ||
-                        hasCompletedLiveRefresh
-                    ) {
-                        return@launch
-                    }
-                    val timeout = TimeoutException()
-                    failWaiters(timeout)
-                    stateStore.applyLiveRefreshOutcome(
-                        result = Result.failure(timeout),
+                    terminateBootstrapFailure(
+                        error = TimeoutException(),
+                        expectedGen = gen,
+                        requireIncomplete = true,
+                        timeout = true,
                     )
-                    clearHungSocketRef()
-                    publishState(isSocketConnected = false)
-                    bumpBackoffAndScheduleSilentReconnect()
                 }
             bootstrapDeadlineJob.set(job)
-        }
-
-        private fun clearHungSocketRef() {
-            generation.incrementAndGet()
-            socketRef.getAndSet(null)?.cancel()
         }
 
         private fun cancelBootstrapDeadline() {
             bootstrapDeadlineJob.getAndSet(null)?.cancel()
         }
 
-        private fun finalizeLiveBootstrapAndReleaseSnapshotWaiters() {
+        private fun finalizeLiveBootstrapAndReleaseSnapshotWaiters(expectedGen: Int? = null) {
+            var waiter: CompletableDeferred<Result<Unit>>? = null
+            val finalized =
+                synchronized(stateLock) {
+                    if (expectedGen != null && expectedGen != generation.get()) {
+                        false
+                    } else if (hasCompletedLiveRefresh) {
+                        false
+                    } else {
+                        hasCompletedLiveRefresh = true
+                        stateStore.update { current ->
+                            current.copy(
+                                isSocketConnected = true,
+                                deviceOnline = deviceOnline,
+                                doors = doors,
+                                clockSkewSeconds = clockSkewSeconds,
+                                hasCompletedLiveRefresh = true,
+                                liveRefreshFailed = false,
+                            )
+                        }
+                        waiter = snapshotWaiters.getAndSet(null)
+                        true
+                    }
+                }
+            if (!finalized) {
+                return
+            }
             cancelBootstrapDeadline()
             cancelReconnect()
             backoffMs.set(RECONNECT_BACKOFF_INITIAL_MS)
-            hasCompletedLiveRefresh = true
-            stateStore.applyLiveRefreshOutcome(
-                result = Result.success(Unit),
-            )
-            publishState(isSocketConnected = true)
-            snapshotWaiters.getAndSet(null)?.complete(Result.success(Unit))
+            waiter?.complete(Result.success(Unit))
             OperationTrace.event(
                 logger = log,
                 action = "shower-wss-bootstrap",
@@ -637,63 +738,58 @@ class ShowerLiveDataSource
         }
 
         private fun publishSocketOpenAwaitingLiveBootstrap() {
-            hasCompletedLiveRefresh = false
-            stateStore.publishLiveState(
-                isSocketConnected = true,
-                deviceOnline = deviceOnline,
-                doors = doors,
-                clockSkewSeconds = clockSkewSeconds,
-                hasCompletedLiveRefresh = false,
-            )
+            synchronized(stateLock) {
+                hasCompletedLiveRefresh = false
+                publishStateLocked(isSocketConnected = true)
+            }
         }
 
         private fun publishTransportConnecting() {
-            hasCompletedLiveRefresh = false
-            stateStore.publishLiveState(
-                isSocketConnected = false,
-                deviceOnline = deviceOnline,
-                doors = doors,
-                clockSkewSeconds = clockSkewSeconds,
-                hasCompletedLiveRefresh = false,
-            )
-        }
-
-        private fun publishSocketPaused() {
-            stateStore.publishLiveState(
-                isSocketConnected = false,
-                deviceOnline = deviceOnline,
-                doors = doors,
-                clockSkewSeconds = clockSkewSeconds,
-                hasCompletedLiveRefresh = hasCompletedLiveRefresh,
-            )
-        }
-
-        private fun publishDisconnected() {
-            hasCompletedLiveRefresh = false
             synchronized(stateLock) {
-                deviceOnline = false
-                doors = emptyList()
-                deviceVersion.incrementAndGet()
-                doorsVersion.incrementAndGet()
+                publishTransportConnectingLocked()
             }
-            stateStore.publishLiveState(
-                isSocketConnected = false,
-                deviceOnline = false,
-                doors = emptyList(),
-                clockSkewSeconds = clockSkewSeconds,
-                hasCompletedLiveRefresh = false,
-            )
+        }
+
+        private fun publishTransportConnectingLocked(liveRefreshFailed: Boolean? = null) {
+            hasCompletedLiveRefresh = false
+            publishStateLocked(isSocketConnected = false, liveRefreshFailed = liveRefreshFailed)
+        }
+
+        private fun publishDisconnectedLocked(liveRefreshFailed: Boolean? = null) {
+            hasCompletedLiveRefresh = false
+            deviceOnline = false
+            doors = emptyList()
+            deviceVersion.incrementAndGet()
+            doorsVersion.incrementAndGet()
+            publishStateLocked(isSocketConnected = false, liveRefreshFailed = liveRefreshFailed)
         }
 
         private fun publishState(isSocketConnected: Boolean) {
-            stateStore.publishLiveState(
-                isSocketConnected = isSocketConnected,
-                deviceOnline = deviceOnline,
-                doors = doors,
-                clockSkewSeconds = clockSkewSeconds,
-                hasCompletedLiveRefresh = hasCompletedLiveRefresh,
-            )
+            synchronized(stateLock) {
+                publishStateLocked(isSocketConnected = isSocketConnected)
+            }
         }
+
+        private fun publishStateLocked(
+            isSocketConnected: Boolean,
+            liveRefreshFailed: Boolean? = null,
+        ) {
+            stateStore.update { current ->
+                current.copy(
+                    isSocketConnected = isSocketConnected,
+                    deviceOnline = deviceOnline,
+                    doors = doors,
+                    clockSkewSeconds = clockSkewSeconds,
+                    hasCompletedLiveRefresh = hasCompletedLiveRefresh,
+                    liveRefreshFailed = liveRefreshFailed ?: current.liveRefreshFailed,
+                )
+            }
+        }
+
+        private fun isLiveBootstrapCompleted(): Boolean =
+            synchronized(stateLock) { hasCompletedLiveRefresh }
+
+        private fun liveStateSnapshot(): ShowerLiveState = stateStore.liveState.value
 
         private fun clockSeconds(): Double = System.currentTimeMillis() / MILLIS_PER_SECOND
 

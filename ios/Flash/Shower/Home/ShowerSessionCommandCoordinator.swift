@@ -45,13 +45,14 @@ final class ShowerSessionCommandCoordinator {
         }
         let credentials = repository.credentials.value
         let isConfigured = authRepository.session.value.isLoggedIn && !credentials.pairs.isEmpty
+        let liveState = repository.liveState.value
         let action = ShowerDoorClickActions.resolve(
             door: door,
-            doors: repository.doors.value,
+            doors: liveState.doors,
             busyStudentIds: pendingAssignStudentIds.value,
             pairs: credentials.pairs,
             isConfigured: isConfigured,
-            deviceOnline: repository.deviceOnline.value
+            deviceOnline: liveState.deviceOnline
         )
         switch action {
         case .assign(let pair):
@@ -130,14 +131,22 @@ final class ShowerSessionCommandCoordinator {
 
     /// 分配成功到实时帧反映之间的占用保持：等推送显示该格已被该学号占用，超时按未确认释放。
     private func awaitAssignConfirmed(doorNo: Int, studentId: String) async {
-        if Self.isAssignConfirmed(doors: repository.doors.value, doorNo: doorNo, studentId: studentId) {
+        if Self.isAssignConfirmed(
+            doors: repository.liveState.value.doors,
+            doorNo: doorNo,
+            studentId: studentId
+        ) {
             return
         }
         let deadline = Date().addingTimeInterval(Double(max(assignConfirmTimeoutMs, 0)) / 1_000)
         while !Task.isCancelled && Date() < deadline {
             try? await Task.sleep(nanoseconds: assignConfirmPollNanos)
             if Task.isCancelled { return }
-            if Self.isAssignConfirmed(doors: repository.doors.value, doorNo: doorNo, studentId: studentId) {
+            if Self.isAssignConfirmed(
+                doors: repository.liveState.value.doors,
+                doorNo: doorNo,
+                studentId: studentId
+            ) {
                 return
             }
         }

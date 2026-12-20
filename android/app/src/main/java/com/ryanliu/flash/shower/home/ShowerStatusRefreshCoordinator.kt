@@ -2,9 +2,9 @@ package com.ryanliu.flash.shower.home
 
 import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.core.network.NetworkEpochSource
+import com.ryanliu.flash.core.network.RefreshAttemptResult
 import com.ryanliu.flash.core.network.RefreshExecutor
 import com.ryanliu.flash.shower.data.ShowerRepository
-import com.ryanliu.flash.shower.data.showerFailureMessage
 import com.ryanliu.flash.shower.di.ShowerCoroutineScope
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -45,42 +45,41 @@ class ShowerStatusRefreshCoordinator
             executor.run(reason = "shower") {
                 OperationTrace.run(log, "shower-refresh") {
                     val outcome = executeRefresh()
-                    outcome
+                    outcome.result
                         .onSuccess { success("shower refresh completed") }
                         .onFailure { error -> failure(error, "shower refresh failed") }
                     outcome
                 }
             }
 
-        /** 健康会话下拉取权威快照核对；仅未健康时才重连引导。 */
-        private suspend fun executeRefresh(): Result<Unit> =
+        /** 健康会话下拉取权威快照核对（允许执行器按传输失败重试）；不健康时进入 WSS 引导（不重试）。 */
+        private suspend fun executeRefresh(): RefreshAttemptResult =
             if (isLiveHealthy()) {
-                repository.reconcileLiveState()
+                RefreshAttemptResult(result = repository.reconcileLiveState())
             } else {
-                awaitBootstrapWithInFlight {
-                    repository.beginLiveBootstrap()
-                }.fold(
-                    onSuccess = { Result.success(Unit) },
-                    onFailure = { error ->
-                        if (error is CancellationException) {
-                            throw error
-                        }
-                        // WSS 引导失败由 ShowerLiveDataSource 的退避任务负责重连，执行器不再重复重试。
-                        Result.failure(ShowerLiveBootstrapDeferredException(error))
-                    },
-                )
+                val result =
+                    awaitBootstrapWithInFlight {
+                        repository.beginLiveBootstrap()
+                    }
+                val error = result.exceptionOrNull()
+                if (error is CancellationException) {
+                    throw error
+                }
+                // WSS 连接生命周期、超时与退避重连由 ShowerLiveDataSource 独占；执行器不重复引导。
+                RefreshAttemptResult(result = result, retryable = false)
             }
 
-        private fun isLiveHealthy(): Boolean =
-            repository.hasCompletedLiveRefresh.value &&
-                !repository.liveRefreshFailed.value &&
-                repository.isLiveSocketConnected.value
+        private fun isLiveHealthy(): Boolean {
+            val state = repository.liveState.value
+            return state.hasCompletedLiveRefresh &&
+                !state.liveRefreshFailed &&
+                state.isSocketConnected
+        }
 
         private suspend fun awaitBootstrapWithInFlight(
             beginWaiter: () -> CompletableDeferred<Result<Unit>>,
         ): Result<Unit> {
-            repository.setLiveRefreshInFlight(inFlight = true)
-            repository.applyLiveRefreshOutcome(result = Result.success(Unit))
+            repository.beginLiveRefresh()
             yield()
             delay(IN_FLIGHT_UI_OBSERVE_DELAY_MS)
             return try {
@@ -91,12 +90,10 @@ class ShowerStatusRefreshCoordinator
                 val result = repository.awaitLiveBootstrap(snapshotWaiter)
                 result.exceptionOrNull()?.let { error ->
                     OperationTrace.failure(log, error, "浴室会话引导失败")
-                    // 失败信息由状态槽承载（加载失败文案），不再走 Toast 通道。
-                    repository.applyLiveRefreshOutcome(result = result)
                 }
                 result
             } finally {
-                repository.setLiveRefreshInFlight(inFlight = false)
+                repository.endLiveRefresh()
             }
         }
 
@@ -104,8 +101,3 @@ class ShowerStatusRefreshCoordinator
             const val IN_FLIGHT_UI_OBSERVE_DELAY_MS = 1L
         }
     }
-
-/** 引导失败终态：WSS 建连重试由实时数据源独占，避免与执行器重试竞争。 */
-private class ShowerLiveBootstrapDeferredException(
-    cause: Throwable,
-) : Exception(cause)

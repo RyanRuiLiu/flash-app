@@ -7,6 +7,7 @@ import Foundation
 /// - 意外断线：刷新失败标记置位，指数退避静默重连。
 /// - 连接建立后补取 `/api/v1/devices` 与 `/api/v1/doors` 全量快照；通道仅推送增量。
 /// - 不向连接发送任何文本或二进制帧，仅按固定间隔发送协议层 ping。
+/// - 引导生命周期（建连、超时、退避重连与 waiter 完成）由本类独占；任一终态 waiter 恰好完成一次。
 final class ShowerLiveDataSource {
     private let logger = FlashLogger(name: "ShowerLiveDataSource")
     private let stateStore: ShowerLiveStateStore
@@ -19,7 +20,7 @@ final class ShowerLiveDataSource {
     private let pingIntervalSeconds: TimeInterval
     private let urlSessionConfiguration: URLSessionConfiguration
 
-    private let lock = NSLock()
+    private let lock = NSRecursiveLock()
     private var policyShouldConnect = false
     private var appForeground = true
     private var generation = 0
@@ -132,7 +133,13 @@ final class ShowerLiveDataSource {
         let waiter = ShowerBootstrapWaiter()
         if !shouldStayConnected() {
             closeCurrent(clearLiveSnapshot: true)
-            waiter.complete(.failure(ShowerBusinessError("不应连接")))
+            let error = ShowerBusinessError("不应连接")
+            stateStore.update { current in
+                var next = current
+                next.liveRefreshFailed = true
+                return next
+            }
+            waiter.complete(.failure(error))
             return waiter
         }
         cancelReconnect()
@@ -183,6 +190,10 @@ final class ShowerLiveDataSource {
         receiveTask = nil
         let waiter = snapshotWaiter
         snapshotWaiter = nil
+        publishLiveStateLocked(
+            isSocketConnected: false,
+            liveRefreshFailed: waiter != nil ? true : nil
+        )
         lock.unlock()
         deadline?.cancel()
         ping?.cancel()
@@ -190,7 +201,6 @@ final class ShowerLiveDataSource {
         task?.cancel(with: .goingAway, reason: nil)
         session?.invalidateAndCancel()
         waiter?.complete(.failure(ShowerBusinessError("已进入后台")))
-        publishSocketPaused()
         OperationTrace.event(
             logger: logger,
             action: "shower-wss-disconnect",
@@ -203,7 +213,10 @@ final class ShowerLiveDataSource {
     // MARK: - 连接生命周期
 
     private func openSocket() {
-        guard shouldStayConnected() else { return }
+        guard shouldStayConnected() else {
+            failUnconnectedBootstrap(error: ShowerBusinessError("不应连接"))
+            return
+        }
         OperationTrace.event(
             logger: logger,
             action: "shower-wss-connect",
@@ -240,6 +253,12 @@ final class ShowerLiveDataSource {
         )
         let task = session.webSocketTask(with: request)
         lock.lock()
+        if gen != generation {
+            lock.unlock()
+            task.cancel(with: .goingAway, reason: nil)
+            session.invalidateAndCancel()
+            return
+        }
         let previousTask = socketTask
         let previousSession = socketSession
         let previousPing = pingTask
@@ -295,11 +314,10 @@ final class ShowerLiveDataSource {
             outcome: "failure",
             message: "wss failure: \(OperationTrace.describe(error))"
         )
-        failWaiters(error: error)
-        onSocketGone(gen: gen)
+        onSocketGone(gen: gen, error: error)
     }
 
-    private func onSocketGone(gen: Int) {
+    private func onSocketGone(gen: Int, error: Error? = nil) {
         lock.lock()
         guard gen == generation, socketTask != nil else {
             lock.unlock()
@@ -319,30 +337,19 @@ final class ShowerLiveDataSource {
         receive?.cancel()
         task?.cancel(with: .goingAway, reason: nil)
         session?.invalidateAndCancel()
-        if stayConnected {
-            OperationTrace.event(
-                logger: logger,
-                action: "shower-wss-disconnect",
-                category: "network",
-                outcome: nil,
-                message: "wss connection lost"
-            )
-            markLiveSessionFailedWithoutToast()
-            lock.lock()
-            hasCompletedLiveRefresh = false
-            let online = deviceOnline
-            let currentDoors = doors
-            let skew = clockSkewSeconds
-            lock.unlock()
-            stateStore.publishLiveState(
-                isSocketConnected: false,
-                deviceOnline: online,
-                doors: currentDoors,
-                clockSkewSeconds: skew,
-                hasCompletedLiveRefresh: false
-            )
-            bumpBackoffAndScheduleSilentReconnect()
-        }
+        guard stayConnected else { return }
+        OperationTrace.event(
+            logger: logger,
+            action: "shower-wss-disconnect",
+            category: "network",
+            outcome: nil,
+            message: "wss connection lost"
+        )
+        _ = terminateBootstrapFailure(
+            error: error ?? URLError(.networkConnectionLost),
+            expectedGen: gen,
+            requireIncomplete: false
+        )
     }
 
     private func startReceiveLoop(gen: Int, task: URLSessionWebSocketTask) {
@@ -364,7 +371,7 @@ final class ShowerLiveDataSource {
                 guard gen == current else { return }
                 switch message {
                 case .string(let text):
-                    self.handleMessage(text)
+                    self.handleMessage(text, gen: gen)
                 case .data:
                     break
                 @unknown default:
@@ -429,19 +436,12 @@ final class ShowerLiveDataSource {
             }
             guard let self else { return }
             if Task.isCancelled { return }
-            self.lock.lock()
-            let expired = gen == self.generation
-                && self.policyShouldConnect
-                && self.appForeground
-                && !self.hasCompletedLiveRefresh
-            self.lock.unlock()
-            guard expired else { return }
-            let timeout = ShowerTimeoutError()
-            self.failWaiters(error: timeout)
-            self.stateStore.applyLiveRefreshOutcome(.failure(timeout))
-            self.clearHungSocketRef()
-            self.publishState(isSocketConnected: false)
-            self.bumpBackoffAndScheduleSilentReconnect()
+            _ = self.terminateBootstrapFailure(
+                error: ShowerTimeoutError(),
+                expectedGen: gen,
+                requireIncomplete: true,
+                timeout: true
+            )
         }
         lock.lock()
         if gen == generation {
@@ -450,24 +450,6 @@ final class ShowerLiveDataSource {
             deadline.cancel()
         }
         lock.unlock()
-    }
-
-    private func clearHungSocketRef() {
-        lock.lock()
-        generation += 1
-        let task = socketTask
-        socketTask = nil
-        let session = socketSession
-        socketSession = nil
-        let ping = pingTask
-        pingTask = nil
-        let receive = receiveTask
-        receiveTask = nil
-        lock.unlock()
-        ping?.cancel()
-        receive?.cancel()
-        task?.cancel(with: .goingAway, reason: nil)
-        session?.invalidateAndCancel()
     }
 
     private func cancelBootstrapDeadline() {
@@ -575,7 +557,13 @@ final class ShowerLiveDataSource {
                     ShowerLiveMapping.parseDoorsResponse(raw)
                 }
                 if online == nil && fetchedDoors == nil {
-                    OperationTrace.failure(self.logger, nil, "shower initial state unavailable")
+                    let error = URLError(.badServerResponse)
+                    OperationTrace.failure(self.logger, error, "shower initial state unavailable")
+                    _ = self.terminateBootstrapFailure(
+                        error: error,
+                        expectedGen: gen,
+                        requireIncomplete: true
+                    )
                     return
                 }
                 _ = self.applySnapshot(
@@ -584,7 +572,7 @@ final class ShowerLiveDataSource {
                     deviceVersionAtStart: deviceVersionAtStart,
                     doorsVersionAtStart: doorsVersionAtStart
                 )
-                self.finalizeLiveBootstrapAndReleaseSnapshotWaiters()
+                self.finalizeLiveBootstrapAndReleaseSnapshotWaiters(expectedGen: gen)
                 self.lock.lock()
                 let onlineNow = self.deviceOnline
                 let doorCount = self.doors.count
@@ -719,7 +707,7 @@ final class ShowerLiveDataSource {
     // MARK: - 增量消息
 
     /// 处理一条 WSS 文本消息（解析失败仅记录日志）。
-    func handleMessage(_ text: String) {
+    func handleMessage(_ text: String, gen: Int? = nil) {
         guard let message = ShowerLiveMapping.parseObject(text) else {
             OperationTrace.event(
                 logger: logger,
@@ -730,6 +718,9 @@ final class ShowerLiveDataSource {
             )
             return
         }
+        lock.lock()
+        let messageGeneration = gen ?? generation
+        lock.unlock()
         let clientNowSeconds = Date().timeIntervalSince1970
         if let skew = ShowerLiveMapping.calibrateClockSkew(message, clientNowSeconds: clientNowSeconds) {
             lock.lock()
@@ -754,7 +745,7 @@ final class ShowerLiveDataSource {
             let completed = hasCompletedLiveRefresh
             lock.unlock()
             if !completed {
-                finalizeLiveBootstrapAndReleaseSnapshotWaiters()
+                finalizeLiveBootstrapAndReleaseSnapshotWaiters(expectedGen: messageGeneration)
             } else {
                 publishState(isSocketConnected: true)
             }
@@ -773,26 +764,35 @@ final class ShowerLiveDataSource {
                 shouldReconcile = recovered && doors.isEmpty
                 lock.unlock()
             }
+            publishState(isSocketConnected: true)
             if shouldReconcile {
                 requestSnapshotReconcile()
             }
-            publishState(isSocketConnected: true)
         default:
             break
         }
     }
 
-    private func finalizeLiveBootstrapAndReleaseSnapshotWaiters() {
+    private func finalizeLiveBootstrapAndReleaseSnapshotWaiters(expectedGen: Int? = nil) {
+        lock.lock()
+        if let expectedGen, expectedGen != generation {
+            lock.unlock()
+            return
+        }
+        if hasCompletedLiveRefresh {
+            lock.unlock()
+            return
+        }
+        hasCompletedLiveRefresh = true
+        let waiter = snapshotWaiter
+        snapshotWaiter = nil
+        publishLiveStateLocked(isSocketConnected: true, liveRefreshFailed: false)
+        lock.unlock()
         cancelBootstrapDeadline()
         cancelReconnect()
         lock.lock()
         backoffMs = reconnectBackoffInitialMs
-        hasCompletedLiveRefresh = true
-        let waiter = snapshotWaiter
-        snapshotWaiter = nil
         lock.unlock()
-        stateStore.applyLiveRefreshOutcome(.success(()))
-        publishState(isSocketConnected: true)
         waiter?.complete(.success(()))
         OperationTrace.event(
             logger: logger,
@@ -818,6 +818,12 @@ final class ShowerLiveDataSource {
         receiveTask = nil
         let waiter = snapshotWaiter
         snapshotWaiter = nil
+        let failed = waiter != nil ? true : nil
+        if clearLiveSnapshot {
+            publishDisconnectedLocked(liveRefreshFailed: failed)
+        } else {
+            publishTransportConnectingLocked(liveRefreshFailed: failed)
+        }
         lock.unlock()
         deadline?.cancel()
         ping?.cancel()
@@ -825,105 +831,119 @@ final class ShowerLiveDataSource {
         task?.cancel(with: .goingAway, reason: nil)
         session?.invalidateAndCancel()
         waiter?.complete(.failure(ShowerBusinessError("连接已关闭")))
-        if clearLiveSnapshot {
-            publishDisconnected()
-        } else {
-            publishTransportConnecting()
-        }
     }
 
-    private func failWaiters(error: Error) {
+    /// 引导失败统一终态：校验代次与连接条件后原子更新实时快照并取代 waiter，
+    /// 释放锁后完成 waiter 并安排静默重连；代次不再匹配或条件不满足时不做任何事。
+    @discardableResult
+    private func terminateBootstrapFailure(
+        error: Error,
+        expectedGen: Int,
+        requireIncomplete: Bool,
+        timeout: Bool = false
+    ) -> Bool {
+        lock.lock()
+        guard expectedGen == generation, policyShouldConnect, appForeground else {
+            lock.unlock()
+            return false
+        }
+        if requireIncomplete && hasCompletedLiveRefresh {
+            lock.unlock()
+            return false
+        }
+        hasCompletedLiveRefresh = false
+        let waiter = snapshotWaiter
+        snapshotWaiter = nil
+        publishLiveStateLocked(isSocketConnected: false, liveRefreshFailed: true)
+        generation += 1
+        let task = socketTask
+        socketTask = nil
+        let session = socketSession
+        socketSession = nil
+        let ping = pingTask
+        pingTask = nil
+        let receive = receiveTask
+        receiveTask = nil
+        lock.unlock()
+        ping?.cancel()
+        receive?.cancel()
+        task?.cancel(with: .goingAway, reason: nil)
+        session?.invalidateAndCancel()
+        if let waiter {
+            if timeout {
+                OperationTrace.failure(logger, error, "浴室引导等待超时")
+            }
+            waiter.complete(.failure(error))
+        }
+        bumpBackoffAndScheduleSilentReconnect()
+        return true
+    }
+
+    private func failUnconnectedBootstrap(error: Error) {
         lock.lock()
         let waiter = snapshotWaiter
         snapshotWaiter = nil
         lock.unlock()
-        waiter?.complete(.failure(error))
-    }
-
-    private func markLiveSessionFailedWithoutToast() {
-        stateStore.applyLiveRefreshOutcome(.failure(URLError(.networkConnectionLost)))
+        guard let waiter else { return }
+        stateStore.update { current in
+            var next = current
+            next.liveRefreshFailed = true
+            return next
+        }
+        waiter.complete(.failure(error))
     }
 
     private func publishSocketOpenAwaitingLiveBootstrap() {
         lock.lock()
         hasCompletedLiveRefresh = false
-        let online = deviceOnline
-        let currentDoors = doors
-        let skew = clockSkewSeconds
+        publishLiveStateLocked(isSocketConnected: true)
         lock.unlock()
-        stateStore.publishLiveState(
-            isSocketConnected: true,
-            deviceOnline: online,
-            doors: currentDoors,
-            clockSkewSeconds: skew,
-            hasCompletedLiveRefresh: false
-        )
     }
 
     private func publishTransportConnecting() {
         lock.lock()
+        publishTransportConnectingLocked()
+        lock.unlock()
+    }
+
+    private func publishTransportConnectingLocked(liveRefreshFailed: Bool? = nil) {
         hasCompletedLiveRefresh = false
-        let online = deviceOnline
-        let currentDoors = doors
-        let skew = clockSkewSeconds
-        lock.unlock()
-        stateStore.publishLiveState(
-            isSocketConnected: false,
-            deviceOnline: online,
-            doors: currentDoors,
-            clockSkewSeconds: skew,
-            hasCompletedLiveRefresh: false
-        )
+        publishLiveStateLocked(isSocketConnected: false, liveRefreshFailed: liveRefreshFailed)
     }
 
-    private func publishSocketPaused() {
-        lock.lock()
-        let online = deviceOnline
-        let currentDoors = doors
-        let skew = clockSkewSeconds
-        let completed = hasCompletedLiveRefresh
-        lock.unlock()
-        stateStore.publishLiveState(
-            isSocketConnected: false,
-            deviceOnline: online,
-            doors: currentDoors,
-            clockSkewSeconds: skew,
-            hasCompletedLiveRefresh: completed
-        )
-    }
-
-    private func publishDisconnected() {
-        lock.lock()
+    private func publishDisconnectedLocked(liveRefreshFailed: Bool? = nil) {
         hasCompletedLiveRefresh = false
         deviceOnline = false
         doors = []
         deviceVersion += 1
         doorsVersion += 1
-        let skew = clockSkewSeconds
-        lock.unlock()
-        stateStore.publishLiveState(
-            isSocketConnected: false,
-            deviceOnline: false,
-            doors: [],
-            clockSkewSeconds: skew,
-            hasCompletedLiveRefresh: false
-        )
+        publishLiveStateLocked(isSocketConnected: false, liveRefreshFailed: liveRefreshFailed)
     }
 
     private func publishState(isSocketConnected: Bool) {
         lock.lock()
+        publishLiveStateLocked(isSocketConnected: isSocketConnected)
+        lock.unlock()
+    }
+
+    private func publishLiveStateLocked(isSocketConnected: Bool, liveRefreshFailed: Bool? = nil) {
+        let connected = isSocketConnected
         let online = deviceOnline
         let currentDoors = doors
         let skew = clockSkewSeconds
         let completed = hasCompletedLiveRefresh
-        lock.unlock()
-        stateStore.publishLiveState(
-            isSocketConnected: isSocketConnected,
-            deviceOnline: online,
-            doors: currentDoors,
-            clockSkewSeconds: skew,
-            hasCompletedLiveRefresh: completed
-        )
+        stateStore.update { current in
+            var next = current
+            next.isSocketConnected = connected
+            next.deviceOnline = online
+            next.doors = currentDoors
+            next.clockSkewSeconds = skew
+            next.hasCompletedLiveRefresh = completed
+            if let liveRefreshFailed {
+                next.liveRefreshFailed = liveRefreshFailed
+            }
+            return next
+        }
     }
 }
 

@@ -6,7 +6,6 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.ryanliu.flash.core.logging.OperationTrace
-import com.ryanliu.flash.core.network.flashHttpDispatcher
 import com.ryanliu.flash.core.security.FlashKeystoreSecretCipher
 import com.ryanliu.flash.core.security.FlashSecretCipher
 import com.ryanliu.flash.shower.data.ShowerAuthRepository
@@ -254,7 +253,6 @@ internal object ShowerModule {
     ): OkHttpClient =
         OkHttpClient
             .Builder()
-            .dispatcher(flashHttpDispatcher())
             .connectTimeout(ShowerApiConfig.BOOTSTRAP_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .readTimeout(ShowerApiConfig.COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .writeTimeout(ShowerApiConfig.COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
@@ -273,7 +271,6 @@ internal object ShowerModule {
     fun provideAuthHttpOkHttpClient(): OkHttpClient =
         OkHttpClient
             .Builder()
-            .dispatcher(flashHttpDispatcher())
             .connectTimeout(ShowerApiConfig.COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .readTimeout(ShowerApiConfig.COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .writeTimeout(ShowerApiConfig.COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)

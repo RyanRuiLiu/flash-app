@@ -6,7 +6,6 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.ryanliu.flash.core.logging.OperationTrace
-import com.ryanliu.flash.core.network.flashHttpDispatcher
 import com.ryanliu.flash.core.security.FlashKeystoreSecretCipher
 import com.ryanliu.flash.core.security.FlashSecretCipher
 import com.ryanliu.flash.penguinlife.PenguinLifeDispenseController
@@ -50,6 +49,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import okhttp3.Dispatcher
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -89,6 +89,8 @@ annotation class PenguinLifeIoDispatcher
 @Module
 @InstallIn(SingletonComponent::class)
 internal object PenguinLifeModule {
+    private const val MAX_REQUESTS_PER_HOST = 10
+
     @Provides
     @Singleton
     fun provideSessionHolder(): PenguinLifeSessionHolder = PenguinLifeSessionHolder()
@@ -113,10 +115,12 @@ internal object PenguinLifeModule {
     @Singleton
     @PenguinLifeOkHttpClient
     fun provideOkHttpClient(authInterceptor: PenguinLifeAuthInterceptor): OkHttpClient {
+        val dispatcher = Dispatcher()
+        dispatcher.maxRequestsPerHost = MAX_REQUESTS_PER_HOST
         val builder =
             OkHttpClient
                 .Builder()
-                .dispatcher(flashHttpDispatcher())
+                .dispatcher(dispatcher)
                 .addInterceptor(authInterceptor)
         builder.addInterceptor(
             HttpLoggingInterceptor { message -> httpLog.info(message) }.apply {
@@ -226,7 +230,7 @@ internal object PenguinLifeDataModule {
                     message = "session data flow terminated, using in-memory session",
                     error,
                 )
-                sessionHolder.markHydrated()
+                store.markHydrated()
             } catch (error: IOException) {
                 OperationTrace.event(
                     logger = log,
@@ -236,7 +240,7 @@ internal object PenguinLifeDataModule {
                     message = "session data flow terminated, using in-memory session",
                     error,
                 )
-                sessionHolder.markHydrated()
+                store.markHydrated()
             }
         }
         return store

@@ -20,16 +20,16 @@ final class ShowerStatusRefreshCoordinator: @unchecked Sendable {
     /// 主页刷新入口：下拉/回前台/网络恢复统一走本方法。
     func refresh() async -> Result<Void, Error> {
         await executor.run(reason: "shower") { [weak self] _ in
-            guard let self else { return .success(()) }
+            guard let self else { return RefreshAttemptResult(result: .success(())) }
             return await self.runRefresh()
         }
     }
 
-    private func runRefresh() async -> Result<Void, Error> {
+    private func runRefresh() async -> RefreshAttemptResult {
         do {
             return try await OperationTrace.run(logger: logger, action: "shower-refresh") {
-                let outcome = await self.executeRefresh()
-                switch outcome {
+                let outcome = try await self.executeRefresh()
+                switch outcome.result {
                 case .success:
                     OperationTrace.success(self.logger, "shower refresh completed")
                 case .failure(let error):
@@ -37,43 +37,42 @@ final class ShowerStatusRefreshCoordinator: @unchecked Sendable {
                 }
                 return outcome
             }
+        } catch is CancellationError {
+            return RefreshAttemptResult(result: .failure(CancellationError()), retryable: false)
         } catch {
-            return .failure(error)
+            return RefreshAttemptResult(result: .failure(error))
         }
     }
 
-    /// 健康会话下拉取权威快照核对；仅未健康时才重连引导。
-    private func executeRefresh() async -> Result<Void, Error> {
+    /// 健康会话下拉取权威快照核对（允许执行器按传输失败重试）；不健康时进入 WSS 引导（不重试）。
+    private func executeRefresh() async throws -> RefreshAttemptResult {
         if isLiveHealthy() {
-            return await repository.reconcileLiveState()
+            return RefreshAttemptResult(result: await repository.reconcileLiveState())
         }
         let result = await awaitBootstrapWithInFlight {
             self.repository.beginLiveBootstrap()
         }
-        if case .failure(let error) = result {
-            if error is CancellationError {
-                return .failure(error)
-            }
-            // WSS 引导失败由 ShowerLiveDataSource 的退避任务负责重连，执行器不再重复重试。
-            return .failure(ShowerLiveBootstrapDeferredError(cause: error))
+        if case .failure(let error) = result, error is CancellationError {
+            throw error
         }
-        return result
+        // WSS 连接生命周期、超时与退避重连由 ShowerLiveDataSource 独占；执行器不重复引导。
+        return RefreshAttemptResult(result: result, retryable: false)
     }
 
     private func isLiveHealthy() -> Bool {
-        repository.hasCompletedLiveRefresh.value
-            && !repository.liveRefreshFailed.value
-            && repository.isLiveSocketConnected.value
+        let state = repository.liveState.value
+        return state.hasCompletedLiveRefresh
+            && !state.liveRefreshFailed
+            && state.isSocketConnected
     }
 
     private func awaitBootstrapWithInFlight(
         _ beginWaiter: @escaping () -> ShowerBootstrapWaiter
     ) async -> Result<Void, Error> {
-        repository.setLiveRefreshInFlight(true)
-        repository.applyLiveRefreshOutcome(.success(()))
+        repository.beginLiveRefresh()
+        defer { repository.endLiveRefresh() }
         await Task.yield()
         try? await Task.sleep(nanoseconds: 1_000_000)
-        defer { repository.setLiveRefreshInFlight(false) }
         let waiter: ShowerBootstrapWaiter
         do {
             waiter = try await bootstrapMutex.withLock {
@@ -85,14 +84,7 @@ final class ShowerStatusRefreshCoordinator: @unchecked Sendable {
         let result = await repository.awaitLiveBootstrap(waiter)
         if case .failure(let error) = result {
             OperationTrace.failure(logger, error, "浴室会话引导失败")
-            // 失败信息由状态槽承载（加载失败文案），不再走 Toast 通道。
-            repository.applyLiveRefreshOutcome(result)
         }
         return result
     }
-}
-
-/// 引导失败终态：WSS 建连重试由实时数据源独占，避免与执行器重试竞争。
-private struct ShowerLiveBootstrapDeferredError: Error {
-    let cause: Error
 }

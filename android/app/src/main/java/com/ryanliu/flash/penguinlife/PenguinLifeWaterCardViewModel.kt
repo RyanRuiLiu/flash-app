@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ryanliu.flash.core.logging.OperationTrace
 import com.ryanliu.flash.core.network.NetworkWatcher
+import com.ryanliu.flash.core.network.RefreshAttemptResult
 import com.ryanliu.flash.core.network.RefreshExecutor
 import com.ryanliu.flash.penguinlife.data.PenguinLifeDevice
 import com.ryanliu.flash.penguinlife.data.PenguinLifeWaterFilterDevices
@@ -151,16 +152,18 @@ class PenguinLifeWaterCardViewModel
         /** 回前台 / 下拉刷新（登录态）；reason 进入刷新执行器日志。 */
         fun refreshOnEntry(reason: String = "entry") {
             if (localSessionStore.session.value.isLoggedIn) {
-                refresh(reason = reason)
+                viewModelScope.launch { refreshAwait(reason = reason) }
             }
         }
 
-        private fun refresh(reason: String) {
+        /** 下拉刷新等待本次执行结束（登录态）。 */
+        suspend fun refreshAwait(reason: String = "entry") {
+            if (!localSessionStore.session.value.isLoggedIn) {
+                return
+            }
             val scope = sessionGeneration
-            viewModelScope.launch {
-                refreshExecutor.run(reason = reason, scope = scope) {
-                    refreshOnce()
-                }
+            refreshExecutor.run(reason = reason, scope = scope) {
+                RefreshAttemptResult(result = refreshOnce())
             }
         }
 

@@ -1,10 +1,21 @@
 import Foundation
 
+/// 单次刷新尝试结果；`retryable=false` 显式禁止执行器重试（由调用方自身策略负责恢复）。
+struct RefreshAttemptResult: Sendable {
+    let result: Result<Void, Error>
+    let retryable: Bool
+
+    init(result: Result<Void, Error>, retryable: Bool = true) {
+        self.result = result
+        self.retryable = retryable
+    }
+}
+
 /// 网络感知的刷新执行器：每个刷新目标一个实例。
 ///
 /// - 同一目标同时只执行一次，在途触发合并等待；
 /// - 每次尝试绑定网络代次，代次变化立即放弃并在新网络上重跑；
-/// - 传输类失败按退避重试，业务失败直接返回。
+/// - 传输类失败按退避重试，业务失败与显式 `retryable=false` 直接返回。
 actor RefreshExecutor {
     private let networkWatcher: NetworkWatcher
     private let logger: FlashLogger
@@ -20,7 +31,7 @@ actor RefreshExecutor {
     func run(
         scope: Int = 0,
         reason: String,
-        block: @escaping @Sendable (Int) async -> Result<Void, Error>
+        block: @escaping @Sendable (Int) async -> RefreshAttemptResult
     ) async -> Result<Void, Error> {
         if let existing = sharedTask, sharedScope == scope {
             OperationTrace.event(
@@ -52,10 +63,11 @@ actor RefreshExecutor {
         reason: String,
         networkWatcher: NetworkWatcher,
         logger: FlashLogger,
-        block: @escaping @Sendable (Int) async -> Result<Void, Error>
+        block: @escaping @Sendable (Int) async -> RefreshAttemptResult
     ) async -> Result<Void, Error> {
         var result: Result<Void, Error> = .success(())
         var totalAttempts = 0
+        var lastRetryable = true
         var epochChanged = false
         repeat {
             let epoch = networkWatcher.currentEpoch()
@@ -75,8 +87,9 @@ actor RefreshExecutor {
             )
             result = outcome.result
             totalAttempts += outcome.attempts
+            lastRetryable = outcome.retryable
             epochChanged = networkWatcher.currentEpoch() != epoch
-        } while epochChanged && !isSuccess(result) && totalAttempts < maxTotalAttempts
+        } while epochChanged && !isSuccess(result) && lastRetryable && totalAttempts < maxTotalAttempts
         return result
     }
 
@@ -84,10 +97,11 @@ actor RefreshExecutor {
         reason: String,
         networkWatcher: NetworkWatcher,
         logger: FlashLogger,
-        block: @escaping @Sendable (Int) async -> Result<Void, Error>,
+        block: @escaping @Sendable (Int) async -> RefreshAttemptResult,
         epoch: Int
     ) async -> AttemptSummary {
         var result: Result<Void, Error> = .failure(RefreshFailure.notStarted)
+        var retryable = true
         var attempt = 0
         var finished = false
         while attempt < maxAttempts && !finished {
@@ -107,6 +121,7 @@ actor RefreshExecutor {
                 attempt: attempt
             )
             result = outcome.result
+            retryable = outcome.retryable
             if outcome.stale {
                 OperationTrace.event(
                     logger: logger,
@@ -117,7 +132,7 @@ actor RefreshExecutor {
                 )
                 finished = true
             } else {
-                finished = isSuccess(result) || !isTransient(result) || attempt == maxAttempts
+                finished = isSuccess(result) || !retryable || !isTransient(result) || attempt == maxAttempts
             }
             if !finished {
                 let delayMs = retryDelaysMs[attempt - 1]
@@ -131,11 +146,11 @@ actor RefreshExecutor {
                 try? await Task.sleep(nanoseconds: UInt64(delayMs) * 1_000_000)
             }
         }
-        return AttemptSummary(result: result, attempts: attempt)
+        return AttemptSummary(result: result, attempts: attempt, retryable: retryable)
     }
 
     private static func runAttempt(
-        block: @escaping @Sendable (Int) async -> Result<Void, Error>,
+        block: @escaping @Sendable (Int) async -> RefreshAttemptResult,
         networkWatcher: NetworkWatcher,
         logger: FlashLogger,
         epoch: Int,
@@ -148,10 +163,14 @@ actor RefreshExecutor {
             block: block
         )
         switch event {
-        case .completed(let result):
-            return AttemptOutcome(result: result, stale: false)
+        case .completed(let outcome):
+            return AttemptOutcome(
+                result: outcome.result,
+                retryable: outcome.retryable,
+                stale: false
+            )
         case .epochChanged:
-            return AttemptOutcome(result: .failure(RefreshFailure.stale), stale: true)
+            return AttemptOutcome(result: .failure(RefreshFailure.stale), retryable: true, stale: true)
         }
     }
 
@@ -167,7 +186,7 @@ actor RefreshExecutor {
             networkWatcher: NetworkWatcher,
             epoch: Int,
             attempt: Int,
-            block: @escaping @Sendable (Int) async -> Result<Void, Error>
+            block: @escaping @Sendable (Int) async -> RefreshAttemptResult
         ) async -> AttemptEvent {
             await withTaskCancellationHandler {
                 await withCheckedContinuation { (continuation: CheckedContinuation<AttemptEvent, Never>) in
@@ -180,8 +199,8 @@ actor RefreshExecutor {
                     self.continuation = continuation
                     lock.unlock()
                     let blockTask = Task {
-                        let result = await block(attempt)
-                        self.finish(.completed(result))
+                        let outcome = await block(attempt)
+                        self.finish(.completed(outcome))
                     }
                     let watcherTask = Task {
                         await networkWatcher.waitForEpochChange(from: epoch)
@@ -201,7 +220,14 @@ actor RefreshExecutor {
                     }
                 }
             } onCancel: {
-                self.finish(.completed(.failure(CancellationError())))
+                self.finish(
+                    .completed(
+                        RefreshAttemptResult(
+                            result: .failure(CancellationError()),
+                            retryable: false
+                        )
+                    )
+                )
             }
         }
 
@@ -248,18 +274,20 @@ actor RefreshExecutor {
     }
 
     private enum AttemptEvent: Sendable {
-        case completed(Result<Void, Error>)
+        case completed(RefreshAttemptResult)
         case epochChanged
     }
 
     private struct AttemptOutcome {
         let result: Result<Void, Error>
+        let retryable: Bool
         let stale: Bool
     }
 
     private struct AttemptSummary {
         let result: Result<Void, Error>
         let attempts: Int
+        let retryable: Bool
     }
 
     private static let maxAttempts = 3

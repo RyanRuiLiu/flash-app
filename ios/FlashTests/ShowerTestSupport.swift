@@ -112,13 +112,7 @@ func showerWaitUntil(
 /// 浴室仓库替身：全量可编程结果与门控。
 final class ShowerFakeRepository: ShowerRepository {
     let credentials = CurrentValueSubject<ShowerCredentials, Never>(ShowerCredentials())
-    let isLiveSocketConnected = CurrentValueSubject<Bool, Never>(false)
-    let deviceOnline = CurrentValueSubject<Bool, Never>(false)
-    let doors = CurrentValueSubject<[ShowerDoor], Never>([])
-    let clockSkewSeconds = CurrentValueSubject<Double, Never>(0.0)
-    let hasCompletedLiveRefresh = CurrentValueSubject<Bool, Never>(false)
-    let isLiveRefreshInFlight = CurrentValueSubject<Bool, Never>(false)
-    let liveRefreshFailed = CurrentValueSubject<Bool, Never>(false)
+    let liveState = CurrentValueSubject<ShowerLiveState, Never>(ShowerLiveState())
     let holdState = CurrentValueSubject<ShowerHoldState, Never>(.none)
 
     var saveResult: Result<Void, Error> = .success(())
@@ -255,17 +249,51 @@ final class ShowerFakeRepository: ShowerRepository {
         registeredEnsureHandler = handler
     }
 
-    func setLiveRefreshInFlight(_ inFlight: Bool) {
-        isLiveRefreshInFlight.send(inFlight)
+    func beginLiveRefresh() {
+        updateLiveState { state in
+            state.isLiveRefreshInFlight = true
+            state.liveRefreshFailed = false
+        }
     }
 
-    func applyLiveRefreshOutcome(_ result: Result<Void, Error>) {
-        switch result {
-        case .success:
-            liveRefreshFailed.send(false)
-        case .failure:
-            liveRefreshFailed.send(true)
+    func endLiveRefresh() {
+        updateLiveState { state in
+            state.isLiveRefreshInFlight = false
         }
+    }
+
+    func updateLiveState(_ transform: (inout ShowerLiveState) -> Void) {
+        var next = liveState.value
+        transform(&next)
+        liveState.send(next)
+    }
+
+    func setLiveSocketConnected(_ value: Bool) {
+        updateLiveState { $0.isSocketConnected = value }
+    }
+
+    func setDeviceOnline(_ value: Bool) {
+        updateLiveState { $0.deviceOnline = value }
+    }
+
+    func setDoors(_ value: [ShowerDoor]) {
+        updateLiveState { $0.doors = value }
+    }
+
+    func setClockSkewSeconds(_ value: Double) {
+        updateLiveState { $0.clockSkewSeconds = value }
+    }
+
+    func setHasCompletedLiveRefresh(_ value: Bool) {
+        updateLiveState { $0.hasCompletedLiveRefresh = value }
+    }
+
+    func setIsLiveRefreshInFlight(_ value: Bool) {
+        updateLiveState { $0.isLiveRefreshInFlight = value }
+    }
+
+    func setLiveRefreshFailed(_ value: Bool) {
+        updateLiveState { $0.liveRefreshFailed = value }
     }
 
     func triggerRegisteredEnsureHandler() {

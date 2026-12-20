@@ -30,9 +30,9 @@ internal class RefreshExecutorTest {
                 executor.run("test") {
                     attempts += 1
                     if (attempts < 3) {
-                        Result.failure(IOException("timeout"))
+                        RefreshAttemptResult(Result.failure(IOException("timeout")))
                     } else {
-                        Result.success(Unit)
+                        RefreshAttemptResult(Result.success(Unit))
                     }
                 }
             assertTrue(result.isSuccess)
@@ -47,7 +47,24 @@ internal class RefreshExecutorTest {
             val result =
                 executor.run("test") {
                     attempts += 1
-                    Result.failure(IllegalArgumentException("bad request"))
+                    RefreshAttemptResult(Result.failure(IllegalArgumentException("bad request")))
+                }
+            assertTrue(result.isFailure)
+            assertEquals(1, attempts)
+        }
+
+    @Test
+    fun `explicit non retryable failure is not retried even when transient`() =
+        runTest {
+            val executor = RefreshExecutor(networkEpochSource, logger)
+            var attempts = 0
+            val result =
+                executor.run("test") {
+                    attempts += 1
+                    RefreshAttemptResult(
+                        result = Result.failure(IOException("bootstrap unavailable")),
+                        retryable = false,
+                    )
                 }
             assertTrue(result.isFailure)
             assertEquals(1, attempts)
@@ -65,7 +82,7 @@ internal class RefreshExecutorTest {
                         if (attempts == 1) {
                             delay(10_000)
                         }
-                        Result.success(Unit)
+                        RefreshAttemptResult(Result.success(Unit))
                     }
                 }
             advanceTimeBy(100)
@@ -85,14 +102,14 @@ internal class RefreshExecutorTest {
                     executor.run("first", scope = 1L) {
                         attempts += 1
                         delay(1_000)
-                        Result.success(Unit)
+                        RefreshAttemptResult(Result.success(Unit))
                     }
                 }
             val second =
                 async {
                     executor.run("second", scope = 2L) {
                         attempts += 1
-                        Result.success(Unit)
+                        RefreshAttemptResult(Result.success(Unit))
                     }
                 }
             advanceUntilIdle()
@@ -111,14 +128,14 @@ internal class RefreshExecutorTest {
                     executor.run("first") {
                         attempts += 1
                         delay(1_000)
-                        Result.success(Unit)
+                        RefreshAttemptResult(Result.success(Unit))
                     }
                 }
             val second =
                 async {
                     executor.run("second") {
                         attempts += 1
-                        Result.success(Unit)
+                        RefreshAttemptResult(Result.success(Unit))
                     }
                 }
             advanceUntilIdle()

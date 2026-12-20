@@ -146,16 +146,23 @@ final class ShowerLiveTests: XCTestCase {
             clockSkewSeconds: 2.5,
             hasCompletedLiveRefresh: true
         )
-        XCTAssertTrue(store.isSocketConnected.value)
-        XCTAssertTrue(store.deviceOnline.value)
-        XCTAssertEqual(store.doors.value, doors)
-        XCTAssertEqual(store.clockSkewSeconds.value, 2.5)
-        XCTAssertTrue(store.hasCompletedLiveRefresh.value)
+        XCTAssertTrue(store.liveState.value.isSocketConnected)
+        XCTAssertTrue(store.liveState.value.deviceOnline)
+        XCTAssertEqual(store.liveState.value.doors, doors)
+        XCTAssertEqual(store.liveState.value.clockSkewSeconds, 2.5)
+        XCTAssertTrue(store.liveState.value.hasCompletedLiveRefresh)
 
-        store.applyLiveRefreshOutcome(.failure(URLError(.timedOut)))
-        XCTAssertTrue(store.liveRefreshFailed.value)
-        store.applyLiveRefreshOutcome(.success(()))
-        XCTAssertFalse(store.liveRefreshFailed.value)
+        store.beginLiveRefresh()
+        XCTAssertTrue(store.liveState.value.isLiveRefreshInFlight)
+        XCTAssertFalse(store.liveState.value.liveRefreshFailed)
+        store.update { current in
+            var next = current
+            next.liveRefreshFailed = true
+            return next
+        }
+        XCTAssertTrue(store.liveState.value.liveRefreshFailed)
+        store.endLiveRefresh()
+        XCTAssertFalse(store.liveState.value.isLiveRefreshInFlight)
     }
 
     // MARK: - 增量消息
@@ -174,29 +181,29 @@ final class ShowerLiveTests: XCTestCase {
         harness.liveDataSource.handleMessage(message)
 
         let store = harness.liveStateStore
-        XCTAssertTrue(store.hasCompletedLiveRefresh.value)
-        XCTAssertTrue(store.isSocketConnected.value)
-        XCTAssertFalse(store.liveRefreshFailed.value)
-        XCTAssertEqual(store.doors.value.map { $0.doorNo }, [1, 2])
-        XCTAssertEqual(store.doors.value[1].state, "waiting")
-        XCTAssertEqual(store.doors.value[1].certno, "1001")
+        XCTAssertTrue(store.liveState.value.hasCompletedLiveRefresh)
+        XCTAssertTrue(store.liveState.value.isSocketConnected)
+        XCTAssertFalse(store.liveState.value.liveRefreshFailed)
+        XCTAssertEqual(store.liveState.value.doors.map { $0.doorNo }, [1, 2])
+        XCTAssertEqual(store.liveState.value.doors[1].state, "waiting")
+        XCTAssertEqual(store.liveState.value.doors[1].certno, "1001")
         let expectedSkew = Date().timeIntervalSince1970 - Double(serverEpoch)
-        XCTAssertEqual(store.clockSkewSeconds.value, expectedSkew, accuracy: 5.0)
+        XCTAssertEqual(store.liveState.value.clockSkewSeconds, expectedSkew, accuracy: 5.0)
 
-        let skewAfterFirst = store.clockSkewSeconds.value
+        let skewAfterFirst = store.liveState.value.clockSkewSeconds
         harness.liveDataSource.handleMessage(
             #"{"type":"door.update","payload":{"doors":[{"door_no":1,"state":"selected"}]}}"#
         )
-        XCTAssertEqual(store.doors.value.map { $0.doorNo }, [1])
-        XCTAssertEqual(store.doors.value[0].state, "selected")
-        XCTAssertEqual(store.clockSkewSeconds.value, skewAfterFirst, accuracy: 0.000_001)
+        XCTAssertEqual(store.liveState.value.doors.map { $0.doorNo }, [1])
+        XCTAssertEqual(store.liveState.value.doors[0].state, "selected")
+        XCTAssertEqual(store.liveState.value.clockSkewSeconds, skewAfterFirst, accuracy: 0.000_001)
 
         // 缺少 doors 字段的 door.update 不清空现有喷头列表。
         harness.liveDataSource.handleMessage(
             #"{"type":"door.update","payload":{"at":"2026-11-21T08:00:00Z"}}"#
         )
-        XCTAssertEqual(store.doors.value.map { $0.doorNo }, [1])
-        XCTAssertEqual(store.doors.value[0].state, "selected")
+        XCTAssertEqual(store.liveState.value.doors.map { $0.doorNo }, [1])
+        XCTAssertEqual(store.liveState.value.doors[0].state, "selected")
     }
 
     func testHandleMessage_deviceUpdateOfflineClearsDoors_andMissingOnlineIgnored() async {
@@ -207,28 +214,28 @@ final class ShowerLiveTests: XCTestCase {
         harness.liveDataSource.handleMessage(
             #"{"type":"device.update","payload":{"online":true}}"#
         )
-        XCTAssertTrue(harness.liveStateStore.deviceOnline.value)
-        XCTAssertEqual(harness.liveStateStore.doors.value.count, 1)
+        XCTAssertTrue(harness.liveStateStore.liveState.value.deviceOnline)
+        XCTAssertEqual(harness.liveStateStore.liveState.value.doors.count, 1)
 
         // online 缺失的 device.update 不改写设备在线或喷头。
         harness.liveDataSource.handleMessage(#"{"type":"device.update","payload":{}}"#)
-        XCTAssertTrue(harness.liveStateStore.deviceOnline.value)
-        XCTAssertEqual(harness.liveStateStore.doors.value.count, 1)
+        XCTAssertTrue(harness.liveStateStore.liveState.value.deviceOnline)
+        XCTAssertEqual(harness.liveStateStore.liveState.value.doors.count, 1)
 
         harness.liveDataSource.handleMessage(
             #"{"type":"device.update","payload":{"online":false}}"#
         )
-        XCTAssertFalse(harness.liveStateStore.deviceOnline.value)
-        XCTAssertTrue(harness.liveStateStore.doors.value.isEmpty)
+        XCTAssertFalse(harness.liveStateStore.liveState.value.deviceOnline)
+        XCTAssertTrue(harness.liveStateStore.liveState.value.doors.isEmpty)
     }
 
     func testHandleMessage_unknownTypeOrInvalidJsonIsIgnored() async {
         let harness = ShowerRepositoryHarness()
         harness.liveDataSource.handleMessage("not-json")
         harness.liveDataSource.handleMessage(#"{"type":"heartbeat","payload":{}}"#)
-        XCTAssertFalse(harness.liveStateStore.hasCompletedLiveRefresh.value)
-        XCTAssertTrue(harness.liveStateStore.doors.value.isEmpty)
-        XCTAssertFalse(harness.liveStateStore.isSocketConnected.value)
+        XCTAssertFalse(harness.liveStateStore.liveState.value.hasCompletedLiveRefresh)
+        XCTAssertTrue(harness.liveStateStore.liveState.value.doors.isEmpty)
+        XCTAssertFalse(harness.liveStateStore.liveState.value.isSocketConnected)
     }
 
     @MainActor
@@ -241,8 +248,8 @@ final class ShowerLiveTests: XCTestCase {
         harness.liveDataSource.handleMessage(
             #"{"type":"device.update","payload":{"online":false}}"#
         )
-        XCTAssertTrue(harness.liveStateStore.hasCompletedLiveRefresh.value)
-        XCTAssertTrue(harness.liveStateStore.doors.value.isEmpty)
+        XCTAssertTrue(harness.liveStateStore.liveState.value.hasCompletedLiveRefresh)
+        XCTAssertTrue(harness.liveStateStore.liveState.value.doors.isEmpty)
 
         StubURLProtocol.reset()
         StubURLProtocol.enqueue(
@@ -256,8 +263,8 @@ final class ShowerLiveTests: XCTestCase {
         )
 
         let updated = await showerWaitUntil {
-            harness.liveStateStore.doors.value.map { $0.doorNo } == [2]
-                && harness.liveStateStore.deviceOnline.value
+            harness.liveStateStore.liveState.value.doors.map { $0.doorNo } == [2]
+                && harness.liveStateStore.liveState.value.deviceOnline
         }
         XCTAssertTrue(updated)
         XCTAssertEqual(StubURLProtocol.requests.compactMap { $0.url?.path }, ["/api/v1/devices", "/api/v1/doors"])
@@ -271,5 +278,50 @@ final class ShowerLiveTests: XCTestCase {
             return
         }
         XCTAssertTrue(StubURLProtocol.requests.isEmpty)
+    }
+
+    func testBeginForceReconnect_whenUnavailable_failsWaiterAndMarksSnapshotFailed() async {
+        let harness = ShowerRepositoryHarness()
+        let waiter = harness.liveDataSource.beginForceReconnect()
+        let result = await waiter.wait()
+        guard case .failure(let error) = result else {
+            XCTFail("expected failure")
+            return
+        }
+        XCTAssertEqual((error as? ShowerBusinessError)?.message, "不应连接")
+        let state = harness.liveStateStore.liveState.value
+        XCTAssertFalse(state.isSocketConnected)
+        XCTAssertFalse(state.hasCompletedLiveRefresh)
+        XCTAssertTrue(state.liveRefreshFailed)
+    }
+
+    func testHandleMessage_staleGeneration_doesNotFinalizeBootstrap() async {
+        let harness = ShowerRepositoryHarness()
+        let waiter = harness.liveDataSource.beginForceReconnect()
+        _ = await waiter.wait()
+        harness.liveDataSource.handleMessage(
+            #"{"type":"door.update","payload":{"doors":[{"door_no":1,"state":"free"}]}}"#,
+            gen: 0
+        )
+        let state = harness.liveStateStore.liveState.value
+        XCTAssertFalse(state.hasCompletedLiveRefresh)
+        XCTAssertFalse(state.isSocketConnected)
+        XCTAssertTrue(state.doors.isEmpty)
+    }
+
+    func testSetPolicyDisconnected_publishesDisconnectedSnapshotAtomically() async {
+        let harness = ShowerRepositoryHarness()
+        harness.liveDataSource.handleMessage(
+            #"{"type":"door.update","payload":{"doors":[{"door_no":1,"state":"free"}]}}"#
+        )
+        XCTAssertTrue(harness.liveStateStore.liveState.value.hasCompletedLiveRefresh)
+
+        harness.liveDataSource.setPolicyShouldConnect(false)
+
+        let state = harness.liveStateStore.liveState.value
+        XCTAssertFalse(state.isSocketConnected)
+        XCTAssertFalse(state.deviceOnline)
+        XCTAssertTrue(state.doors.isEmpty)
+        XCTAssertFalse(state.hasCompletedLiveRefresh)
     }
 }

@@ -10,6 +10,7 @@ import com.ryanliu.flash.shower.data.showerFailureMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import org.slf4j.LoggerFactory
@@ -37,11 +38,21 @@ class ShowerStatusCardViewModel
             viewModelScope.launch {
                 refreshCoordinator.refresh()
             }
-            if (holdRefreshJob?.isActive == true) {
-                return
+            refreshHold()
+        }
+
+        /** 下拉刷新等待状态引导与延长服务现状均结束。 */
+        suspend fun refreshAwait() {
+            coroutineScope {
+                launch { refreshCoordinator.refresh() }
+                launch { refreshHold().join() }
             }
-            holdRefreshJob =
-                viewModelScope.launch {
+        }
+
+        private fun refreshHold(): Job {
+            holdRefreshJob?.takeIf { it.isActive }?.let { return it }
+            return viewModelScope
+                .launch {
                     OperationTrace.run(log, "shower-hold-refresh") {
                         repository.refreshHoldStatus().fold(
                             onSuccess = { success("shower hold status refreshed") },
@@ -50,7 +61,7 @@ class ShowerStatusCardViewModel
                             },
                         )
                     }
-                }
+                }.also { holdRefreshJob = it }
         }
 
         /** 长按切换今晚延长服务：先查现状再决定登记或恢复；成功反馈由边框变化与文案承载。 */
