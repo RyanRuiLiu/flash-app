@@ -27,14 +27,14 @@ struct PenguinLifeWasherOrderListItem: Equatable {
         return nil
     }
 
-    /// 列表项自带的完成时间：顶层 `completeTime`/`compleTime` 或订单项 `compleTime` 第一个非空。
+    /// 列表项自带的完成时间：顶层 `completeTime`/`compleTime` 或订单项 `compleTime` 第一个非空；洗衣机项优先。
     func completeTimeRaw() -> String? {
         for key in ["completeTime", "compleTime"] {
             if let value = field(key)?.trimmedNonBlank {
                 return value
             }
         }
-        for item in tradeOrderItems {
+        for item in orderedTradeOrderItems() {
             if let value = (item["compleTime"] ?? nil)?.trimmedNonBlank {
                 return value
             }
@@ -42,11 +42,24 @@ struct PenguinLifeWasherOrderListItem: Equatable {
         return nil
     }
 
-    /// 订单项内全部 goodsId 候选。
+    /// 订单项内全部 goodsId 候选；`goodsCategory=00` 的洗衣机项优先于附加商品项。
     func goodsPicks() -> [String] {
-        tradeOrderItems.compactMap { item in
+        orderedTradeOrderItems().compactMap { item in
             (item["goodsId"] ?? nil)?.trimmedNonBlank
         }
+    }
+
+    /// 洗衣机分类项排在附加商品项之前，保持同分类内原顺序。
+    private func orderedTradeOrderItems() -> [[String: String?]] {
+        let washer = tradeOrderItems.filter { item in
+            (item["goodsCategory"] ?? nil)?.trimmedNonBlank
+                == PenguinLifeApiConfig.categoryCodeWasher
+        }
+        let other = tradeOrderItems.filter { item in
+            (item["goodsCategory"] ?? nil)?.trimmedNonBlank
+                != PenguinLifeApiConfig.categoryCodeWasher
+        }
+        return washer + other
     }
 }
 

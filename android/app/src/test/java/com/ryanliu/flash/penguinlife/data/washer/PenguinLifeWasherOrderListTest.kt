@@ -81,6 +81,43 @@ internal class PenguinLifeWasherOrderListTest {
     }
 
     @Test
+    fun runningOrder_combinedOrderPrefersWasherCategoryItem() {
+        // 组合单附加商品项可能排在洗衣机项之前，必须按 goodsCategory=00 选定洗衣机商品与完成时间。
+        val item =
+            jsonObjectToListItem(
+                buildJsonObject {
+                    put("id", JsonPrimitive("id-combined"))
+                    put("orderStatus", JsonPrimitive(2))
+                    put(
+                        "tradeOrderItem",
+                        buildJsonArray {
+                            add(
+                                buildJsonObject {
+                                    put("goodsId", JsonPrimitive("addon-1"))
+                                    put("goodsCategory", JsonPrimitive("04"))
+                                    put("compleTime", JsonPrimitive("2026-12-20 22:00:00"))
+                                },
+                            )
+                            add(
+                                buildJsonObject {
+                                    put("goodsId", JsonPrimitive("1101169505"))
+                                    put("goodsCategory", JsonPrimitive("00"))
+                                    put("compleTime", JsonPrimitive("2026-12-20 23:30:00"))
+                                },
+                            )
+                        },
+                    )
+                },
+            )
+        val running = item.toWasherRunningOrder()
+        assertEquals("1101169505", running?.goodsId)
+        assertEquals(
+            penguinLifeWasherParseCompleteTime("2026-12-20 23:30:00"),
+            running?.completeTimeEpochMs,
+        )
+    }
+
+    @Test
     fun navigationId_jsonNullFallsBackToOrderId() {
         // JSON null 不得转成 "null" 文本，否则 order/detail 会查错订单。
         val item =

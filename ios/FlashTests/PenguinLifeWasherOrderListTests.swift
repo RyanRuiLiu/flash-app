@@ -294,6 +294,19 @@ final class PenguinLifeWasherOrderListTests: XCTestCase {
         XCTAssertNotEqual(state.valueText, "—")
     }
 
+    func testOrderList_combinedOrderPrefersWasherCategoryItem() throws {
+        // 组合单附加商品项可能排在洗衣机项之前，必须按 goodsCategory=00 选定洗衣机商品与完成时间。
+        let json = """
+        {"list":[{"id":"id-combined","orderStatus":2,"tradeOrderItem":[
+        {"goodsId":"addon-1","goodsCategory":"04","compleTime":"2026-12-20 22:00:00"},
+        {"goodsId":"1101169505","goodsCategory":"00","compleTime":"\(completeTime)"}]}]}
+        """
+        let item = try XCTUnwrap(try parseItems(json).first)
+        let running = try XCTUnwrap(item.toWasherRunningOrder())
+        XCTAssertEqual(running.goodsId, "1101169505")
+        XCTAssertEqual(running.completeTimeEpochMs, penguinLifeWasherParseCompleteTime(completeTime))
+    }
+
     func testOrderDetail_mapsNestedCompleTimeWhenTopLevelBlank() throws {
         let json = """
         {"id":"id-1","orderNo":"no-1","orderStatus":2,"completeTime":" ",

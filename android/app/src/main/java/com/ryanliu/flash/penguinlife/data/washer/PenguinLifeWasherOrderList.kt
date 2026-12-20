@@ -1,6 +1,7 @@
 package com.ryanliu.flash.penguinlife.data.washer
 
 import com.ryanliu.flash.core.logging.OperationTrace
+import com.ryanliu.flash.penguinlife.remote.PenguinLifeApiConfig
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -65,21 +66,34 @@ internal fun PenguinLifeWasherOrderListItem.navigationId(): String? =
         field(key)?.trim()?.takeIf { text -> text.isNotBlank() }
     }
 
-/** 列表项自带的完成时间：顶层 `completeTime`/`compleTime` 或订单项 `compleTime` 第一个非空。 */
+/** 列表项自带的完成时间：顶层 `completeTime`/`compleTime` 或订单项 `compleTime` 第一个非空；洗衣机项优先。 */
 internal fun PenguinLifeWasherOrderListItem.completeTimeRaw(): String? {
     listOf("completeTime", "compleTime").forEach { key ->
         field(key)?.trim()?.takeIf { text -> text.isNotBlank() }?.let { return it }
     }
-    return tradeOrderItems.firstNotNullOfOrNull { item ->
+    return orderedTradeOrderItems().firstNotNullOfOrNull { item ->
         item["compleTime"]?.trim()?.takeIf { text -> text.isNotBlank() }
     }
 }
 
-/** 订单项内全部 goodsId 候选。 */
+/** 订单项内全部 goodsId 候选；`goodsCategory=00` 的洗衣机项优先于附加商品项。 */
 internal fun PenguinLifeWasherOrderListItem.goodsPicks(): List<PenguinLifeWasherGoodsPick> =
-    tradeOrderItems.mapNotNull { item ->
-        item["goodsId"]?.trim()?.takeIf { it.isNotBlank() }?.let { PenguinLifeWasherGoodsPick(it) }
-    }
+    orderedTradeOrderItems()
+        .mapNotNull { item ->
+            item["goodsId"]
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
+                ?.let { PenguinLifeWasherGoodsPick(it) }
+        }
+
+/** 洗衣机分类项排在附加商品项之前，保持同分类内原顺序。 */
+private fun PenguinLifeWasherOrderListItem.orderedTradeOrderItems(): List<Map<String, String?>> {
+    val (washer, other) =
+        tradeOrderItems.partition { item ->
+            item["goodsCategory"]?.trim() == PenguinLifeApiConfig.CATEGORY_CODE_WASHER
+        }
+    return washer + other
+}
 
 /** 服务端 `order/list` 中当前用户正在使用的洗衣机订单摘要。 */
 data class PenguinLifeWasherRunningOrder(
