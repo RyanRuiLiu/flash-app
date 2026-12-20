@@ -11,7 +11,7 @@
 | `xcodebuild test-without-building -workspace Flash.xcworkspace -scheme Flash -configuration Debug -destination 'platform=iOS Simulator,name=iPhone 17' CODE_SIGNING_ALLOWED=NO` | 运行单元测试（模拟器名称以本机可用设备为准） |
 
 - 无 macOS 环境时经 GitHub Actions 工作流 `.github/workflows/ios.yml`（`macos-26-intel` runner）执行同等门禁
-- 发布：版本号取 `MARKETING_VERSION` 与 `CURRENT_PROJECT_VERSION`（当前 2.0.0+6）；在 `main` 的发布提交创建 annotated 标签 `ios-v<version>+<build>` 并推送，工作流仅在 `ios-v*` 标签推送且构建与单测通过后创建正式 GitHub Release 并上传 `Flash-ios-unsigned.ipa`；普通分支推送仅上传 Actions 工作流产物
+- 发布：版本号取 `MARKETING_VERSION` 与 `CURRENT_PROJECT_VERSION`（当前 2.0.0+7）；在 `main` 的发布提交创建 annotated 标签 `ios-v<version>+<build>` 并推送，工作流仅在 `ios-v*` 标签推送且构建与单测通过后创建正式 GitHub Release 并上传 `Flash-ios-unsigned.ipa`；普通分支推送仅上传 Actions 工作流产物
 - 签名与开发团队不入库，真机安装需在 Xcode 中配置签名
 
 ## 代码风格与结构
