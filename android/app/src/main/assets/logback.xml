@@ -12,8 +12,10 @@
             <totalSizeCap>1GB</totalSizeCap>
         </rollingPolicy>
         <encoder class="net.logstash.logback.encoder.LoggingEventCompositeJsonEncoder">
-            <!-- logback-android 3.0.0 的 lite Logback 缺少 ILoggingEvent.getMarker，
-                 不启用 tags/logstashMarkers provider；其余字段对齐 LogstashEncoder 默认输出。 -->
+            <!-- logback-android 3.0.0 的 lite Logback 未提供 ILoggingEvent.getInstant 与
+                 LoggerContext.getSequenceNumberGenerator；编码器固定为会探测 Logback 能力并回退兼容的
+                 logstash-logback-encoder 7.3，不启用 tags/logstashMarkers provider；
+                 其余字段对齐 LogstashEncoder 默认输出。 -->
             <providers>
                 <!-- 协议层日志不经过 OperationTrace，统一由编码器输出全局服务名。 -->
                 <pattern>
