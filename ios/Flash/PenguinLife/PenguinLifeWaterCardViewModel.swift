@@ -96,7 +96,9 @@ final class PenguinLifeWaterCardViewModel: ObservableObject {
     /// 回前台 / 下拉刷新（登录态）；reason 进入刷新执行器日志。
     func refreshOnEntry(reason: String = "entry") {
         guard sessionHolder.session.isLoggedIn else { return }
-        refresh(reason: reason)
+        Task { [weak self] in
+            await self?.refreshAwait(reason: reason)
+        }
     }
 
     /// 等待本次刷新执行器结束（下拉刷新等待其完成）。
