@@ -1,7 +1,7 @@
 import Combine
 import Foundation
 
-/// 分配/结算与水控命令编排：in-flight 粒度为喷头格。
+/// 分配/结算/释放与水控命令编排：in-flight 粒度为喷头格。
 ///
 /// 多账号可并行：不同喷头的命令同时进行，互不阻塞；同一格进行中重复点击忽略；
 /// 分配进行中与已下发未推送确认的学号均视作占用，参与下一轮账号选择。
@@ -59,6 +59,8 @@ final class ShowerSessionCommandCoordinator {
             launchAssign(doorNo: door.doorNo, pair: pair)
         case .settle(let pair):
             launchSettle(doorNo: door.doorNo, pair: pair)
+        case .release:
+            launchRelease(doorNo: door.doorNo)
         case .showUnconfiguredToast:
             messageBus.post(Self.unconfiguredToast)
         case .allPairsBusy:
@@ -107,6 +109,29 @@ final class ShowerSessionCommandCoordinator {
                     } catch {
                         self.emitCommandResult(.failure(error))
                         OperationTrace.failure(self.logger, error, "shower settle failed doorNo=\(doorNo)")
+                    }
+                }
+            } catch {
+                // 记录由 OperationTrace 在内部收口。
+            }
+        }
+    }
+
+    private func launchRelease(doorNo: Int) {
+        markPending(doorNo: doorNo, studentId: nil)
+        Task { [weak self] in
+            guard let self else { return }
+            defer { self.clearPending(doorNo: doorNo, studentId: nil) }
+            do {
+                try await OperationTrace.run(logger: self.logger, action: "shower-release") {
+                    OperationTrace.subEvent(self.logger, "shower-release", nil, "shower release start doorNo=\(doorNo)")
+                    do {
+                        let serverMessage = try await self.repository.releaseDoor(doorNo: doorNo)
+                        self.emitCommandResult(.success(serverMessage))
+                        OperationTrace.outcome(self.logger, "success", "shower release finished doorNo=\(doorNo)")
+                    } catch {
+                        self.emitCommandResult(.failure(error))
+                        OperationTrace.failure(self.logger, error, "shower release failed doorNo=\(doorNo)")
                     }
                 }
             } catch {

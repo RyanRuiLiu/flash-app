@@ -160,6 +160,32 @@ final class ShowerRepositoryParsingTests: XCTestCase {
         XCTAssertNil(body["door_no"])
     }
 
+    func testReleaseDoor_postsDoorNoOnlyAndNormalizesMessage() async throws {
+        let harness = makeHarness()
+        StubURLProtocol.enqueue(
+            #"{"status":"ok","terminal_message":"已释放\n喷头 1"}"#
+        )
+        let message = try await harness.repository.releaseDoor(doorNo: 1)
+        XCTAssertEqual(message, "已释放 喷头 1")
+        let request = try XCTUnwrap(StubURLProtocol.requests.first)
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.url?.path, "/api/v1/devices/1c94310a536777d6/release")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer test-token")
+        XCTAssertTrue(request.value(forHTTPHeaderField: "Content-Type")?.hasPrefix("application/json") == true)
+        let body = jsonBody(request)
+        XCTAssertEqual(body.keys.sorted(), ["door_no"])
+        XCTAssertEqual(body["door_no"] as? Int, 1)
+    }
+
+    func testReleaseDoor_failedEnvelopeCarriesServerMessage() async throws {
+        let harness = makeHarness()
+        StubURLProtocol.enqueue(
+            #"{"status":"failed","reason_code":"session.release_timeout","terminal_message":"设备未在时限内确认释放"}"#
+        )
+        let message = try await harness.repository.releaseDoor(doorNo: 1)
+        XCTAssertEqual(message, "设备未在时限内确认释放")
+    }
+
     func testWaterOpen_postsDoorNoEmptyEnvelopeAccepted() async throws {
         let harness = makeHarness()
         StubURLProtocol.enqueue(#"{"status":"ok"}"#)

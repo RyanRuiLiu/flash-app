@@ -207,12 +207,53 @@ final class ShowerDoorPresentationTests: XCTestCase {
                 isConfigured: true,
                 deviceOnline: true
             ),
-            .none
+            .release
         )
         XCTAssertEqual(
             ShowerDoorClickActions.resolve(
                 door: mine,
                 doors: [mine],
+                busyStudentIds: [],
+                pairs: [pair("1001")],
+                isConfigured: true,
+                deviceOnline: false
+            ),
+            .none
+        )
+    }
+
+    func testClick_releaseFallbackOnlyPausedOrWaiting() {
+        for state in ["paused", "waiting"] {
+            let other = door(doorNo: 1, state: state, certno: "9999")
+            XCTAssertEqual(
+                ShowerDoorClickActions.resolve(
+                    door: other,
+                    doors: [other],
+                    busyStudentIds: [],
+                    pairs: [pair("1001")],
+                    isConfigured: true,
+                    deviceOnline: true
+                ),
+                .release,
+                state
+            )
+        }
+        let bathing = door(doorNo: 1, state: "bathing", certno: "9999")
+        XCTAssertEqual(
+            ShowerDoorClickActions.resolve(
+                door: bathing,
+                doors: [bathing],
+                busyStudentIds: [],
+                pairs: [pair("1001")],
+                isConfigured: true,
+                deviceOnline: true
+            ),
+            .none
+        )
+        XCTAssertEqual(
+            ShowerDoorClickActions.resolve(
+                door: bathing,
+                doors: [bathing],
                 busyStudentIds: [],
                 pairs: [pair("1001")],
                 isConfigured: true,

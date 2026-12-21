@@ -10,6 +10,7 @@ enum ShowerApiConfig {
 
     static let pathAssign = "api/v1/devices/\(deviceId)/assign"
     static let pathSettle = "api/v1/devices/\(deviceId)/settle"
+    static let pathRelease = "api/v1/devices/\(deviceId)/release"
     static let pathWaterOpen = "api/v1/devices/\(deviceId)/water/open"
     static let pathWaterClose = "api/v1/devices/\(deviceId)/water/close"
     static let pathWaterStatus = "api/v1/devices/\(deviceId)/water"

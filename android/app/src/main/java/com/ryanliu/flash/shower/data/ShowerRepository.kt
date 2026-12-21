@@ -27,6 +27,9 @@ interface ShowerRepository {
     /** 结束用水（HTTP 命令，账密随请求体）；成功携带归一后的服务端提示文案（空串表示无文案）。 */
     suspend fun settleDoor(pair: ShowerCredentialPair): Result<String>
 
+    /** 释放喷头（HTTP 命令，仅喷头号）；成功携带归一后的服务端提示文案（空串表示无文案）。 */
+    suspend fun releaseDoor(doorNo: Int): Result<String>
+
     /** 水控板：授权出水。 */
     suspend fun waterOpen(doorNo: Int): Result<Unit>
 

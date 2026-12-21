@@ -8,7 +8,7 @@
 - 外部系统：
   - 胖乖生活 API：登录会话、设备、订单、账户、支付
   - 星火助手 API：账密登录、常用设备绑定 / 选择、截取模式支付链会话 token
-  - NTU Shower 后端：喷头现态与实时推送（`GET /api/v1/doors`、`WS /api/v1/stream`）、分配 / 结算 / 水控板直控命令
+  - NTU Shower 后端：喷头现态与实时推送（`GET /api/v1/doors`、`WS /api/v1/stream`）、分配 / 结算 / 释放 / 水控板直控命令
   - Ryan Liu 账号中心：OAuth 2.0 公共客户端（Application 内部名 `app-flash-app`，显示名 `Flash`；Authorization Code + PKCE S256，回调采用 RFC 8252 §7.1 私有协议，访问令牌受众绑定 NTU Shower API）
 
 ## 2. Building Block View（构建块视图）

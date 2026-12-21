@@ -60,6 +60,8 @@ internal class ShowerStatusRefreshCoordinatorTest {
         override suspend fun settleDoor(pair: ShowerCredentialPair): Result<String> =
             Result.success("")
 
+        override suspend fun releaseDoor(doorNo: Int): Result<String> = Result.success("")
+
         override suspend fun waterOpen(doorNo: Int): Result<Unit> = Result.success(Unit)
 
         override suspend fun waterClose(doorNo: Int): Result<Unit> = Result.success(Unit)

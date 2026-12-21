@@ -6,6 +6,7 @@ enum ShowerDoorClickAction: Equatable {
     case allPairsBusy
     case assign(ShowerCredentialPair)
     case settle(ShowerCredentialPair)
+    case release
     case none
 }
 
@@ -14,7 +15,10 @@ enum ShowerDoorClickActions {
     private static let minuteSeconds: Int64 = 60
     private static let activeStates: Set<String> = ["waiting", "bathing", "paused"]
     private static let assignableStates: Set<String> = ["free", "selected"]
+    private static let releasableStates: Set<String> = ["paused", "waiting"]
 
+    /// 占用喷头学号匹配已配置账密对时结算；未匹配的 paused / waiting 喷头补位释放，
+    /// 释放权限与状态由服务端裁决。
     static func resolve(
         door: ShowerDoor,
         doors: [ShowerDoor],
@@ -39,7 +43,9 @@ enum ShowerDoorClickActions {
             if let pair = pairs.first(where: { $0.studentId == door.certno }) {
                 return .settle(pair)
             }
-            return .none
+            if releasableStates.contains(door.state) {
+                return .release
+            }
         }
         return .none
     }

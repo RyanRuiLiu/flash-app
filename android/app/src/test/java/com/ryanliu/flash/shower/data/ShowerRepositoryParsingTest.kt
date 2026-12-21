@@ -2,11 +2,16 @@ package com.ryanliu.flash.shower.data
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import com.ryanliu.flash.shower.data.source.local.ShowerLocalDataSource
+import com.ryanliu.flash.shower.data.source.remote.ShowerApiConfig
 import com.ryanliu.flash.shower.data.source.remote.ShowerLiveDataSource
 import com.ryanliu.flash.shower.data.source.remote.ShowerRemoteDataSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -123,6 +128,36 @@ internal class ShowerRepositoryParsingTest {
                     .assignDoor(doorId = 1, pair = ShowerCredentialPair("1001", "123456"))
                     .getOrThrow()
             assertEquals("账号占用", message)
+        }
+
+    @Test
+    fun releaseDoor_postsDoorNoOnlyAndNormalizesServerMessage() =
+        runTest {
+            server.enqueue(
+                MockResponse().setBody(
+                    """{"status":"ok","terminal_message":"已释放\n喷头 1"}""",
+                ),
+            )
+            val message = repository.releaseDoor(doorNo = 1).getOrThrow()
+            assertEquals("已释放 喷头 1", message)
+            val request = server.takeRequest()
+            assertEquals("POST", request.method)
+            assertEquals("/api/v1/devices/${ShowerApiConfig.DEVICE_ID}/release", request.path)
+            val body = Json.parseToJsonElement(request.body.readUtf8()).jsonObject
+            assertEquals(setOf("door_no"), body.keys)
+            assertEquals(1.0, body.getValue("door_no").jsonPrimitive.double, 0.0)
+        }
+
+    @Test
+    fun releaseDoor_failedEnvelopeCarriesServerMessage() =
+        runTest {
+            server.enqueue(
+                MockResponse().setBody(
+                    """{"status":"failed","reason_code":"session.release_timeout","terminal_message":"设备未在时限内确认释放"}""",
+                ),
+            )
+            val message = repository.releaseDoor(doorNo = 1).getOrThrow()
+            assertEquals("设备未在时限内确认释放", message)
         }
 
     private fun buildLocalDataSource(): ShowerLocalDataSource =

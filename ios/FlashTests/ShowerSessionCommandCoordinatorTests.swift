@@ -243,16 +243,77 @@ final class ShowerSessionCommandCoordinatorTests: XCTestCase {
         XCTAssertEqual(sut.repository.settleCalls.count, 1)
     }
 
-    func testSettle_otherStudentDoorIgnored() async {
+    func testRelease_otherStudentDoorPostsNormalizedMessageAndClearsPending() async {
         let sut = makeSUT()
         givenCredentialPairs(sut, "A")
-        let other = occupiedDoor(doorNo: 1, studentId: "9999")
+        let other = occupiedDoor(doorNo: 1, studentId: "9999", state: "paused")
+        sut.repository.setDoors([other])
+        sut.repository.releaseResult = .success(" 已释放 喷头 1 ")
+
+        sut.coordinator.onDoorClick(other)
+        let done = await showerWaitUntil {
+            sut.repository.releaseCalls == [1] && sut.inbox.count == 1
+        }
+        XCTAssertTrue(done)
+        let cleared = await showerWaitUntil { sut.coordinator.pendingDoorNos.value.isEmpty }
+        XCTAssertTrue(cleared)
+        XCTAssertEqual(sut.inbox.messages, ["已释放 喷头 1"])
+        XCTAssertTrue(sut.repository.settleCalls.isEmpty)
+        XCTAssertTrue(sut.repository.assignCalls.isEmpty)
+
+        sut.inbox.reset()
+        sut.repository.releaseResult = .success("")
+        sut.coordinator.onDoorClick(other)
+        let fallback = await showerWaitUntil { sut.inbox.count == 1 }
+        XCTAssertTrue(fallback)
+        XCTAssertEqual(sut.inbox.messages, ["操作成功"])
+    }
+
+    func testReleaseFailure_postsBusinessMessage() async {
+        let sut = makeSUT()
+        givenCredentialPairs(sut, "A")
+        let other = occupiedDoor(doorNo: 1, studentId: "9999", state: "waiting")
+        sut.repository.setDoors([other])
+        sut.repository.releaseResult = .failure(ShowerBusinessError("喷头当前状态不允许释放"))
+
+        sut.coordinator.onDoorClick(other)
+
+        let posted = await showerWaitUntil { sut.inbox.count == 1 }
+        XCTAssertTrue(posted)
+        XCTAssertEqual(sut.inbox.messages, ["喷头当前状态不允许释放"])
+        XCTAssertEqual(sut.repository.releaseCalls, [1])
+    }
+
+    func testReleasePending_sameDoorReclickIgnored() async {
+        let sut = makeSUT()
+        givenCredentialPairs(sut, "A")
+        let other = occupiedDoor(doorNo: 1, studentId: "9999", state: "waiting")
+        sut.repository.setDoors([other])
+        let gate = ShowerTestGate()
+        sut.repository.releaseGate = gate
+
+        sut.coordinator.onDoorClick(other)
+        sut.coordinator.onDoorClick(other)
+        XCTAssertTrue(sut.repository.releaseCalls.isEmpty)
+        XCTAssertTrue(sut.coordinator.pendingDoorNos.value.contains(1))
+        gate.open()
+
+        let done = await showerWaitUntil {
+            sut.repository.releaseCalls == [1] && sut.coordinator.pendingDoorNos.value.isEmpty
+        }
+        XCTAssertTrue(done)
+    }
+
+    func testRelease_bathingOtherStudentIgnored() async {
+        let sut = makeSUT()
+        givenCredentialPairs(sut, "A")
+        let other = occupiedDoor(doorNo: 1, studentId: "9999", state: "bathing")
         sut.repository.setDoors([other])
 
         sut.coordinator.onDoorClick(other)
         try? await Task.sleep(nanoseconds: 40_000_000)
 
-        XCTAssertTrue(sut.repository.settleCalls.isEmpty)
+        XCTAssertTrue(sut.repository.releaseCalls.isEmpty)
         XCTAssertTrue(sut.inbox.messages.isEmpty)
     }
 

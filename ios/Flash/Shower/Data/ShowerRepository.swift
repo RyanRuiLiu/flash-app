@@ -10,6 +10,7 @@ protocol ShowerRepository: AnyObject {
     func saveCredentials(_ credentials: ShowerCredentials) async throws
     func assignDoor(doorId: Int, pair: ShowerCredentialPair) async throws -> String
     func settleDoor(pair: ShowerCredentialPair) async throws -> String
+    func releaseDoor(doorNo: Int) async throws -> String
     func waterOpen(doorNo: Int) async throws
     func waterClose(doorNo: Int) async throws
     func waterDoorStatuses() async throws -> [Int: Int]
@@ -77,6 +78,14 @@ final class ShowerRepositoryImpl: ShowerRepository {
                 ShowerApiConfig.fieldCertNo: pair.studentId.trimmingCharacters(in: .whitespacesAndNewlines),
                 ShowerApiConfig.fieldPassword: pair.password,
             ]
+        )
+        return envelope.toastText(fallback: "")
+    }
+
+    func releaseDoor(doorNo: Int) async throws -> String {
+        let envelope = try await remoteDataSource.postJson(
+            path: ShowerApiConfig.pathRelease,
+            jsonBody: [ShowerApiConfig.fieldDoorNo: doorNo]
         )
         return envelope.toastText(fallback: "")
     }

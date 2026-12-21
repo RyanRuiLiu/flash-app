@@ -162,6 +162,67 @@ internal class ShowerSessionCommandCoordinatorTest {
             assertTrue(repository.assignCalls.isEmpty())
         }
 
+    @Test
+    fun clickOtherPausedDoor_releaseCalled() =
+        runTest {
+            givenCredentialPairs("A")
+            val other = ShowerDoor(doorNo = 1, state = "paused", certno = "9999")
+            repository.setDoors(listOf(other))
+
+            coordinator.onDoorClick(other)
+            advanceUntilIdle()
+
+            assertEquals(listOf(1), repository.releaseCalls)
+            assertTrue(repository.assignCalls.isEmpty())
+            assertTrue(repository.settleCalls.isEmpty())
+            assertTrue(coordinator.pendingDoorNos.value.isEmpty())
+        }
+
+    @Test
+    fun clickOwnPausedDoor_settlesInsteadOfRelease() =
+        runTest {
+            givenCredentialPairs("A")
+            val mine = ShowerDoor(doorNo = 1, state = "paused", certno = "A")
+            repository.setDoors(listOf(mine))
+
+            coordinator.onDoorClick(mine)
+            advanceUntilIdle()
+
+            assertEquals(listOf("A"), repository.settleCalls.map { it.studentId })
+            assertTrue(repository.releaseCalls.isEmpty())
+        }
+
+    @Test
+    fun clickOtherBathingDoor_doesNotRelease() =
+        runTest {
+            givenCredentialPairs("A")
+            val other = ShowerDoor(doorNo = 1, state = "bathing", certno = "9999")
+            repository.setDoors(listOf(other))
+
+            coordinator.onDoorClick(other)
+            advanceUntilIdle()
+
+            assertTrue(repository.releaseCalls.isEmpty())
+        }
+
+    @Test
+    fun releasePending_sameDoorReclickIgnored() =
+        runTest {
+            givenCredentialPairs("A")
+            val other = ShowerDoor(doorNo = 1, state = "waiting", certno = "9999")
+            repository.setDoors(listOf(other))
+            repository.releaseGate = CompletableDeferred()
+
+            coordinator.onDoorClick(other)
+            runCurrent()
+            assertTrue(1 in coordinator.pendingDoorNos.value)
+            coordinator.onDoorClick(other)
+            repository.releaseGate?.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals(listOf(1), repository.releaseCalls)
+        }
+
     private fun givenCredentialPairs(vararg studentIds: String) {
         repository.credentials.value =
             ShowerCredentials(
@@ -195,6 +256,10 @@ internal class ShowerSessionCommandCoordinatorTest {
         var assignResult: Result<String> = Result.success("")
         var assignGate: CompletableDeferred<Unit>? = null
         val assignCalls = mutableListOf<Pair<Int, String>>()
+        val settleCalls = mutableListOf<ShowerCredentialPair>()
+        var releaseResult: Result<String> = Result.success("")
+        var releaseGate: CompletableDeferred<Unit>? = null
+        val releaseCalls = mutableListOf<Int>()
 
         override suspend fun saveCredentials(credentials: ShowerCredentials) = Unit
 
@@ -207,8 +272,16 @@ internal class ShowerSessionCommandCoordinatorTest {
             return assignResult
         }
 
-        override suspend fun settleDoor(pair: ShowerCredentialPair): Result<String> =
-            Result.success("")
+        override suspend fun settleDoor(pair: ShowerCredentialPair): Result<String> {
+            settleCalls += pair
+            return Result.success("")
+        }
+
+        override suspend fun releaseDoor(doorNo: Int): Result<String> {
+            releaseGate?.await()
+            releaseCalls += doorNo
+            return releaseResult
+        }
 
         override suspend fun waterOpen(doorNo: Int): Result<Unit> = Result.success(Unit)
 

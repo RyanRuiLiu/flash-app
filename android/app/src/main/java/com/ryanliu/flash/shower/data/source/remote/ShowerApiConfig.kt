@@ -17,6 +17,7 @@ internal object ShowerApiConfig {
 
     const val PATH_ASSIGN = "api/v1/devices/$DEVICE_ID/assign"
     const val PATH_SETTLE = "api/v1/devices/$DEVICE_ID/settle"
+    const val PATH_RELEASE = "api/v1/devices/$DEVICE_ID/release"
 
     /** 水控板直控：授权出水 / 断水 / 读板配置与状态。 */
     const val PATH_WATER_OPEN = "api/v1/devices/$DEVICE_ID/water/open"
@@ -43,7 +44,7 @@ internal object ShowerApiConfig {
      */
     const val WSS_URL = "wss://ntu-shower.ryanliu.cn/api/v1/stream?device_id=$DEVICE_ID"
 
-    /** 命令 HTTP（assign/settle）超时（秒）。 */
+    /** 命令 HTTP（assign/settle/release）超时（秒）。 */
     const val COMMAND_TIMEOUT_SECONDS = 30L
 
     /** 主页 WSS bootstrap、下拉刷新与连接超时上限（秒）。 */

@@ -118,6 +118,7 @@ final class ShowerFakeRepository: ShowerRepository {
     var saveResult: Result<Void, Error> = .success(())
     var assignResult: Result<String, Error> = .success("")
     var settleResult: Result<String, Error> = .success("")
+    var releaseResult: Result<String, Error> = .success("")
     var waterOpenResult: Result<Void, Error> = .success(())
     var waterCloseResult: Result<Void, Error> = .success(())
     var waterDoorStatusesResult: Result<[Int: Int], Error> = .success([:])
@@ -131,6 +132,7 @@ final class ShowerFakeRepository: ShowerRepository {
     var saveGate: ShowerTestGate?
     var assignGate: ShowerTestGate?
     var settleGate: ShowerTestGate?
+    var releaseGate: ShowerTestGate?
     var waterOpenGate: ShowerTestGate?
     var waterCloseGate: ShowerTestGate?
     var waterDoorStatusesGate: ShowerTestGate?
@@ -142,6 +144,7 @@ final class ShowerFakeRepository: ShowerRepository {
     private(set) var saveCalls: [ShowerCredentials] = []
     private(set) var assignCalls: [(doorId: Int, pair: ShowerCredentialPair)] = []
     private(set) var settleCalls: [ShowerCredentialPair] = []
+    private(set) var releaseCalls: [Int] = []
     private(set) var waterOpenCalls: [Int] = []
     private(set) var waterCloseCalls: [Int] = []
     private(set) var waterDoorStatusesCalls = 0
@@ -173,6 +176,12 @@ final class ShowerFakeRepository: ShowerRepository {
         if let settleGate { await settleGate.wait() }
         settleCalls.append(pair)
         return try settleResult.get()
+    }
+
+    func releaseDoor(doorNo: Int) async throws -> String {
+        if let releaseGate { await releaseGate.wait() }
+        releaseCalls.append(doorNo)
+        return try releaseResult.get()
     }
 
     func waterOpen(doorNo: Int) async throws {

@@ -79,6 +79,7 @@ final class ShowerPkceTests: XCTestCase {
         )
         XCTAssertEqual(ShowerApiConfig.pathAssign, "api/v1/devices/1c94310a536777d6/assign")
         XCTAssertEqual(ShowerApiConfig.pathSettle, "api/v1/devices/1c94310a536777d6/settle")
+        XCTAssertEqual(ShowerApiConfig.pathRelease, "api/v1/devices/1c94310a536777d6/release")
         XCTAssertEqual(ShowerApiConfig.pathWaterOpen, "api/v1/devices/1c94310a536777d6/water/open")
         XCTAssertEqual(ShowerApiConfig.pathWaterClose, "api/v1/devices/1c94310a536777d6/water/close")
         XCTAssertEqual(ShowerApiConfig.pathWaterStatus, "api/v1/devices/1c94310a536777d6/water")

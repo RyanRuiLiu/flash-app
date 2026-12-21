@@ -70,6 +70,13 @@ class ShowerRepositoryImpl
                         ),
                 ).map { envelope -> envelope.toastText(fallback = "") }
 
+        override suspend fun releaseDoor(doorNo: Int): Result<String> =
+            remoteDataSource
+                .postJson(
+                    path = ShowerApiConfig.PATH_RELEASE,
+                    jsonBody = mapOf(ShowerApiConfig.FIELD_DOOR_NO to doorNo),
+                ).map { envelope -> envelope.toastText(fallback = "") }
+
         override suspend fun waterOpen(doorNo: Int): Result<Unit> =
             remoteDataSource.waterOpen(doorNo).map { envelope -> requireOk(envelope) }
 

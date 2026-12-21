@@ -147,7 +147,7 @@ internal class ShowerDoorPresentationTest {
             )
         assertEquals(ShowerDoorClickAction.Settle(pair("1001")), settle)
         val other = door(doorNo = 1, state = "waiting", certno = "9999")
-        val none =
+        val releaseFallback =
             ShowerDoorClickActions.resolve(
                 door = other,
                 doors = listOf(other),
@@ -156,7 +156,46 @@ internal class ShowerDoorPresentationTest {
                 isConfigured = true,
                 deviceOnline = true,
             )
-        assertEquals(ShowerDoorClickAction.None, none)
+        assertEquals(ShowerDoorClickAction.Release, releaseFallback)
+    }
+
+    @Test
+    fun click_releaseFallbackOnlyPausedOrWaiting() {
+        val paused = door(doorNo = 1, state = "paused", certno = "9999")
+        assertEquals(
+            ShowerDoorClickAction.Release,
+            ShowerDoorClickActions.resolve(
+                door = paused,
+                doors = listOf(paused),
+                busyStudentIds = emptySet(),
+                pairs = listOf(pair("1001")),
+                isConfigured = true,
+                deviceOnline = true,
+            ),
+        )
+        val bathing = door(doorNo = 1, state = "bathing", certno = "9999")
+        assertEquals(
+            ShowerDoorClickAction.None,
+            ShowerDoorClickActions.resolve(
+                door = bathing,
+                doors = listOf(bathing),
+                busyStudentIds = emptySet(),
+                pairs = listOf(pair("1001")),
+                isConfigured = true,
+                deviceOnline = true,
+            ),
+        )
+        assertEquals(
+            ShowerDoorClickAction.None,
+            ShowerDoorClickActions.resolve(
+                door = paused,
+                doors = listOf(paused),
+                busyStudentIds = emptySet(),
+                pairs = listOf(pair("1001")),
+                isConfigured = true,
+                deviceOnline = false,
+            ),
+        )
     }
 
     @Test

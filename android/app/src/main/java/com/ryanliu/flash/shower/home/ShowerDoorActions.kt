@@ -8,8 +8,12 @@ internal object ShowerDoorClickActions {
     private const val MINUTE_SECONDS = 60L
     private val activeStates = setOf("waiting", "bathing", "paused")
     private val assignableStates = setOf("free", "selected")
+    private val releasableStates = setOf("paused", "waiting")
 
     /**
+     * 占用喷头学号匹配已配置账密对时结算；未匹配的 paused / waiting 喷头补位释放，
+     * 释放权限与状态由服务端裁决。
+     *
      * @param door 被点击的喷头。
      * @param doors 当前喷头列表（判断各账密对是否已占用）。
      * @param busyStudentIds 分配命令进行中的学号（并行时视作占用）。
@@ -42,10 +46,20 @@ internal object ShowerDoorClickActions {
                 }
             }
         } else if (activeStates.contains(door.state) && deviceOnline) {
-            pairs
-                .firstOrNull { pair -> pair.studentId == door.certno }
-                ?.let { pair -> ShowerDoorClickAction.Settle(pair) }
-                ?: ShowerDoorClickAction.None
+            val mine = pairs.firstOrNull { pair -> pair.studentId == door.certno }
+            when {
+                mine != null -> {
+                    ShowerDoorClickAction.Settle(mine)
+                }
+
+                releasableStates.contains(door.state) -> {
+                    ShowerDoorClickAction.Release
+                }
+
+                else -> {
+                    ShowerDoorClickAction.None
+                }
+            }
         } else {
             ShowerDoorClickAction.None
         }
@@ -100,6 +114,8 @@ internal sealed interface ShowerDoorClickAction {
     data class Settle(
         val pair: ShowerCredentialPair,
     ) : ShowerDoorClickAction
+
+    data object Release : ShowerDoorClickAction
 
     data object None : ShowerDoorClickAction
 }

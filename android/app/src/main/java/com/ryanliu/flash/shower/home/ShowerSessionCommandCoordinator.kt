@@ -28,12 +28,13 @@ import org.slf4j.LoggerFactory
 private val log = LoggerFactory.getLogger("ShowerSessionCommandCoordinator")
 
 /**
- * 分配/结算命令编排：in-flight 粒度为喷头格。
+ * 分配/结算/释放命令编排：in-flight 粒度为喷头格。
  *
  * 多账号可并行：不同喷头的命令同时进行，互不阻塞；同一格进行中重复点击忽略；
  * 分配进行中与已下发未推送确认的学号均视作占用，参与下一轮账号选择。
  */
 @Singleton
+@Suppress("TooManyFunctions")
 class ShowerSessionCommandCoordinator
     @Inject
     constructor(
@@ -87,6 +88,10 @@ class ShowerSessionCommandCoordinator
 
                 is ShowerDoorClickAction.Settle -> {
                     launchSettle(doorNo = door.doorNo, pair = action.pair)
+                }
+
+                ShowerDoorClickAction.Release -> {
+                    launchRelease(doorNo = door.doorNo)
                 }
 
                 ShowerDoorClickAction.ShowUnconfiguredToast -> {
@@ -175,6 +180,45 @@ class ShowerSessionCommandCoordinator
                                     log,
                                     error,
                                     "shower settle failed doorNo={}",
+                                    doorNo,
+                                )
+                            },
+                        )
+                    }
+                } finally {
+                    clearPending(doorNo, studentId = null)
+                }
+            }
+        }
+
+        private fun launchRelease(doorNo: Int) {
+            markPending(doorNo, studentId = null)
+            scope.launch {
+                try {
+                    withContext(OperationTrace.context("shower-release")) {
+                        OperationTrace.subEvent(
+                            log,
+                            "shower-release",
+                            null,
+                            "shower release start doorNo={}",
+                            doorNo,
+                        )
+                        val result = repository.releaseDoor(doorNo = doorNo)
+                        emitCommandResult(result)
+                        result.fold(
+                            onSuccess = {
+                                OperationTrace.outcome(
+                                    log,
+                                    "success",
+                                    "shower release finished doorNo={}",
+                                    doorNo,
+                                )
+                            },
+                            onFailure = { error ->
+                                OperationTrace.failure(
+                                    log,
+                                    error,
+                                    "shower release failed doorNo={}",
                                     doorNo,
                                 )
                             },
