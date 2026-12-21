@@ -253,10 +253,12 @@ final class ShowerLiveTests: XCTestCase {
 
         StubURLProtocol.reset()
         StubURLProtocol.enqueue(
-            #"[{"device_id":"1c94310a536777d6","online":true}]"#
+            path: "/api/v1/devices",
+            body: #"[{"device_id":"1c94310a536777d6","online":true}]"#
         )
         StubURLProtocol.enqueue(
-            #"[{"door_no":2,"state":"free"}]"#
+            path: "/api/v1/doors",
+            body: #"[{"door_no":2,"state":"free"}]"#
         )
         harness.liveDataSource.handleMessage(
             #"{"type":"device.update","payload":{"online":true}}"#
@@ -267,7 +269,10 @@ final class ShowerLiveTests: XCTestCase {
                 && harness.liveStateStore.liveState.value.deviceOnline
         }
         XCTAssertTrue(updated)
-        XCTAssertEqual(StubURLProtocol.requests.compactMap { $0.url?.path }, ["/api/v1/devices", "/api/v1/doors"])
+        XCTAssertEqual(
+            StubURLProtocol.requests.compactMap { $0.url?.path }.sorted(),
+            ["/api/v1/devices", "/api/v1/doors"]
+        )
     }
 
     func testReconcileSnapshot_whenNotConnectedPolicyReturnsSuccessWithoutNetwork() async {

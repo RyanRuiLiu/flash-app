@@ -11,6 +11,7 @@ final class StubURLProtocol: URLProtocol {
 
     private static let lock = NSLock()
     private static var queued: [StubResponse] = []
+    private static var routed: [String: StubResponse] = [:]
     private static var recorded: [URLRequest] = []
 
     static func enqueue(_ body: String, statusCode: Int = 200) {
@@ -19,9 +20,17 @@ final class StubURLProtocol: URLProtocol {
         lock.unlock()
     }
 
+    /// 按请求路径预置响应，供并行请求用例避免依赖到达顺序。
+    static func enqueue(path: String, body: String, statusCode: Int = 200) {
+        lock.lock()
+        routed[path] = StubResponse(statusCode: statusCode, body: body)
+        lock.unlock()
+    }
+
     static func reset() {
         lock.lock()
         queued.removeAll()
+        routed.removeAll()
         recorded.removeAll()
         lock.unlock()
     }
@@ -60,7 +69,9 @@ final class StubURLProtocol: URLProtocol {
         let response: StubResponse
         Self.lock.lock()
         Self.recorded.append(recordedRequest)
-        if Self.queued.isEmpty {
+        if let path = request.url?.path, let matched = Self.routed.removeValue(forKey: path) {
+            response = matched
+        } else if Self.queued.isEmpty {
             response = StubResponse(statusCode: 500, body: "")
         } else {
             response = Self.queued.removeFirst()
