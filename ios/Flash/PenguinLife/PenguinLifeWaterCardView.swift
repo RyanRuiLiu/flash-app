@@ -3,7 +3,6 @@ import SwiftUI
 /// 首页喝水记录卡片：设备筛选 + 今日 / 昨日 / 近 7 天；点击卡片循环筛选。
 struct PenguinLifeWaterCardView: View {
     @ObservedObject var viewModel: PenguinLifeWaterCardViewModel
-    @ScaledMetric(relativeTo: .footnote) private var firstColumnWidth: CGFloat = 56
 
     var body: some View {
         FlashElevatedCard {
@@ -15,7 +14,7 @@ struct PenguinLifeWaterCardView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityHint("轻点切换统计设备")
+            .accessibilityLabel("切换统计设备")
         }
     }
 
@@ -40,14 +39,14 @@ struct PenguinLifeWaterCardView: View {
         HStack(spacing: 0) {
             Text(filterLabel)
                 .font(FlashTypography.labelMedium)
-                .foregroundStyle(FlashColors.accent)
+                .foregroundStyle(FlashColors.primary)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .frame(width: firstColumnWidth, alignment: .leading)
+                .frame(width: Self.firstColumnWidth, alignment: .leading)
             ForEach(Self.metricHeaders, id: \.self) { label in
                 Text(label)
                     .font(FlashTypography.labelMedium)
-                    .foregroundStyle(FlashColors.secondaryLabel)
+                    .foregroundStyle(FlashColors.onSurfaceVariant)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .multilineTextAlignment(.center)
@@ -67,10 +66,10 @@ struct PenguinLifeWaterCardView: View {
         HStack(spacing: 0) {
             Text(period)
                 .font(FlashTypography.labelMedium)
-                .foregroundStyle(FlashColors.secondaryLabel)
+                .foregroundStyle(FlashColors.onSurfaceVariant)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .frame(width: firstColumnWidth, alignment: .leading)
+                .frame(width: Self.firstColumnWidth, alignment: .leading)
             waterGridValue(
                 value: stats.map { String($0.orderCount) },
                 showValueLoading: showValueLoading,
@@ -99,11 +98,12 @@ struct PenguinLifeWaterCardView: View {
             label: nil,
             value: value,
             isLoading: showValueLoading,
-            valueFont: emphasized ? FlashTypography.titleSmall : FlashTypography.bodyMedium,
-            valueColor: emphasized ? FlashColors.label : FlashColors.secondaryLabel
+            valueFont: emphasized ? .system(size: 14, weight: .semibold) : FlashTypography.bodyMedium,
+            valueColor: emphasized ? FlashColors.onSurface : FlashColors.onSurfaceVariant
         )
         .frame(maxWidth: .infinity)
     }
 
+    private static let firstColumnWidth: CGFloat = 44
     private static let metricHeaders = ["次数", "水量", "金额"]
 }

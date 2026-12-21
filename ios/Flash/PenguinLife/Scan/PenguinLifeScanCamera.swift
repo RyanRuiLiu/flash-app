@@ -2,7 +2,8 @@ import AVFoundation
 import SwiftUI
 
 /// 扫码相机控制器：仅在本页生命周期内持有相机会话（离开即停并关灯）。
-/// 使用 AVFoundation 元数据输出识别二维码。
+///
+/// 对应 Android 端 CameraX + ML Kit 的 QR 识别路径，iOS 使用 AVFoundation 元数据输出识别二维码。
 final class PenguinLifeScanCameraController: NSObject, ObservableObject, AVCaptureMetadataOutputObjectsDelegate {
     private let logger = FlashLogger(name: "PenguinLifeScanCameraPreview")
     private let session = AVCaptureSession()

@@ -18,37 +18,42 @@ struct HomeView: View {
     @State private var wasBackground = false
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: FlashTokens.spacingMedium) {
-                PenguinLifeBalanceCardView(viewModel: balanceCardViewModel)
-                PenguinLifeWaterCardView(viewModel: waterCardViewModel)
-                PenguinLifeWasherCardView(
-                    uiState: cardViewModel.cardState,
-                    onOpenDevice: onOpenWasher,
-                    onMessage: { cardViewModel.showMessage($0) }
-                )
-                PenguinLifeDeviceControlCardView(
-                    viewModel: deviceControlViewModel,
-                    onNavigateToScan: onNavigateToScan
-                )
-                ShowerStatusCardView(viewModel: showerCardViewModel)
-            }
-            .padding(FlashTokens.spacingLarge)
-        }
-        .background(FlashColors.background.ignoresSafeArea())
-        .navigationTitle("Flash")
-        .navigationBarTitleDisplayMode(.large)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+        VStack(spacing: 0) {
+            FlashTopBar(title: "Flash") {
                 Button(action: onNavigateToSettings) {
-                    Image(systemName: "gearshape")
+                    Image(systemName: "ellipsis")
+                        .rotationEffect(.degrees(90))
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(FlashColors.onSurface)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel("设置")
             }
+            ScrollView {
+                VStack(spacing: FlashTokens.spacingMedium) {
+                    PenguinLifeBalanceCardView(viewModel: balanceCardViewModel)
+                    PenguinLifeWaterCardView(viewModel: waterCardViewModel)
+                    PenguinLifeWasherCardView(
+                        uiState: cardViewModel.cardState,
+                        onOpenDevice: onOpenWasher,
+                        onMessage: { cardViewModel.showMessage($0) }
+                    )
+                    PenguinLifeDeviceControlCardView(
+                        viewModel: deviceControlViewModel,
+                        onNavigateToScan: onNavigateToScan
+                    )
+                    ShowerStatusCardView(viewModel: showerCardViewModel)
+                }
+                .padding(FlashTokens.spacingLarge)
+            }
+            .refreshable {
+                await refreshAllAwait(trigger: "pull-to-refresh")
+            }
         }
-        .refreshable {
-            await refreshAllAwait(trigger: "pull-to-refresh")
-        }
+        .background(FlashColors.background.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
         .onChange(of: isActive, initial: true) { _, active in
             if active {
                 registerNetworkRestore()

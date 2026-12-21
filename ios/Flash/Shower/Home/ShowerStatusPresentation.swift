@@ -38,7 +38,7 @@ enum ShowerDoorStateColors {
         )
     }
 
-    /// 延长服务待生效边框色（浅色 0x3F3F46 / 深色 0xD4D4D8）。
+    /// 延长服务待生效边框色（Material tertiary：浅 0x3F3F46 / 深 0xD4D4D8）。
     static var tertiary: Color {
         Color(
             uiColor: UIColor { traits in

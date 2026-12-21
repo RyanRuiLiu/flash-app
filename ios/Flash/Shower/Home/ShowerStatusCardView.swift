@@ -1,13 +1,13 @@
 import Foundation
 import SwiftUI
+import UIKit
 
 /// 浴室状态主页卡（纯展示 + 圆环点击；刷新由协调器编排）。
 struct ShowerStatusCardView: View {
     @ObservedObject var viewModel: ShowerStatusCardViewModel
 
     private static let logger = FlashLogger(name: "ShowerStatusCard")
-    @ScaledMetric(relativeTo: .headline) private var slotHeight: CGFloat = 40
-    @State private var holdFeedbackTrigger = 0
+    private static let slotHeight: CGFloat = 40
 
     init(viewModel: ShowerStatusCardViewModel) {
         self.viewModel = viewModel
@@ -20,7 +20,7 @@ struct ShowerStatusCardView: View {
                 Color.clear
                     .contentShape(Rectangle())
                     .onLongPressGesture(minimumDuration: 0.5) {
-                        holdFeedbackTrigger += 1
+                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                         viewModel.toggleHold()
                     }
                 contentSlot(uiState)
@@ -29,7 +29,6 @@ struct ShowerStatusCardView: View {
                     .allowsHitTesting(uiState.phase == .grid)
             }
         }
-        .sensoryFeedback(.impact(weight: .medium), trigger: holdFeedbackTrigger)
         .animation(.easeInOut(duration: 0.25), value: uiState.holdState)
     }
 
@@ -49,20 +48,19 @@ struct ShowerStatusCardView: View {
         Group {
             switch uiState.phase {
             case .loading:
-                ProgressView("加载中")
-                    .font(FlashTypography.bodyMedium)
+                FlashShimmerBlock()
                     .frame(maxWidth: .infinity)
-                    .frame(height: slotHeight)
+                    .frame(height: Self.slotHeight)
                     .accessibilityLabel("加载中")
             case .message(let text):
                 Text(text)
                     .font(FlashTypography.titleMedium)
-                    .foregroundStyle(FlashColors.label)
+                    .foregroundStyle(FlashColors.onSurface)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
-                    .frame(height: slotHeight)
+                    .frame(height: Self.slotHeight)
                     .id(text)
                     .onAppear {
                         OperationTrace.event(
@@ -79,7 +77,7 @@ struct ShowerStatusCardView: View {
                     onDoorClick: { door in viewModel.commandCoordinator.onDoorClick(door) },
                     onDoorLongClick: { door in viewModel.commandCoordinator.onDoorLongClick(door) }
                 )
-                .frame(height: slotHeight)
+                .frame(height: Self.slotHeight)
             }
         }
         .animation(.easeInOut(duration: 0.25), value: uiState.phase)
@@ -147,7 +145,7 @@ private struct ShowerDoorCellView: View {
             isMine: visual.isMine,
             waterStroke: visual.showWaterStroke,
             showIndeterminate: visual.showIndeterminate,
-            doorNumberColor: FlashColors.label,
+            doorNumberColor: FlashColors.onSurface,
             clickEnabled: visual.clickEnabled,
             contentDescription: visual.contentDescription,
             onClick: onClick,

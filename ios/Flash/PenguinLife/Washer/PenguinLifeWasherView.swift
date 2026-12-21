@@ -1,19 +1,22 @@
 import SwiftUI
 
-/// 洗衣机选程序页：原生分组列表展示设备、洗衣类型与附加商品，底部安全区主按钮。
+/// 洗衣机选程序页：设备、洗衣类型、附加商品分区与底部主按钮。
 struct PenguinLifeWasherView: View {
     let goodsId: String
     let deviceName: String
+    let onNavigateBack: () -> Void
     private let logger = FlashLogger(name: "PenguinLifeWasherScreen")
     @StateObject private var viewModel: PenguinLifeWasherViewModel
 
     init(
         goodsId: String,
         deviceName: String,
+        onNavigateBack: @escaping () -> Void,
         viewModel: @autoclosure @escaping () -> PenguinLifeWasherViewModel
     ) {
         self.goodsId = goodsId
         self.deviceName = deviceName
+        self.onNavigateBack = onNavigateBack
         _viewModel = StateObject(wrappedValue: viewModel())
     }
 
@@ -22,38 +25,47 @@ struct PenguinLifeWasherView: View {
         // 协调器状态跨导航存留：残留另一台设备的状态按未加载处理（空 goodsId 是失败态，不按 stale）。
         let stale = !uiState.goodsId.isEmpty && uiState.goodsId != goodsId
         let primaryAction = penguinLifeWasherPrimaryAction(uiState: uiState)
-        screenContent(uiState: uiState, stale: stale)
-            .navigationTitle("洗衣机")
-            .navigationBarTitleDisplayMode(.inline)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if !stale, let label = primaryAction.label {
-                    primaryButtonBar(
-                        label: label,
-                        enabled: primaryAction.enabled,
-                        loading: primaryAction.loading
-                    ) {
-                        if let action = primaryAction.action {
-                            viewModel.onAction(action)
-                        }
+        VStack(spacing: 0) {
+            FlashTopBar(title: "洗衣机", onBack: onNavigateBack)
+            ScrollView {
+                screenContent(uiState: uiState, stale: stale)
+            }
+            if !stale, let label = primaryAction.label {
+                primaryButtonBar(
+                    label: label,
+                    enabled: primaryAction.enabled,
+                    loading: primaryAction.loading
+                ) {
+                    if let action = primaryAction.action {
+                        viewModel.onAction(action)
                     }
                 }
             }
-            .onAppear { viewModel.start(goodsId: goodsId, deviceName: deviceName) }
-            .onDisappear { viewModel.onDisappear() }
+        }
+        .background(FlashColors.background.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
+        .onAppear { viewModel.start(goodsId: goodsId, deviceName: deviceName) }
+        .onDisappear { viewModel.onDisappear() }
     }
 
     @ViewBuilder
     private func screenContent(uiState: PenguinLifeWasherUiState, stale: Bool) -> some View {
         if stale || uiState.phase == .loading {
-            ProgressView("加载中")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            HStack {
+                Spacer()
+                ProgressView()
+                Spacer()
+            }
+            .padding(.vertical, FlashTokens.spacingLarge)
         } else if uiState.device == nil {
             let message = uiState.errorMessage ?? "设备信息加载失败"
-            ContentUnavailableView {
-                Label(message, systemImage: "exclamationmark.triangle")
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .task(id: message) {
+            Text(message)
+                .font(FlashTypography.bodyMedium)
+                .foregroundStyle(FlashColors.error)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, FlashTokens.spacingLarge)
+                .padding(.vertical, FlashTokens.spacingMedium)
+                .task(id: message) {
                     OperationTrace.event(
                         logger: logger,
                         action: "user-message",
@@ -63,70 +75,89 @@ struct PenguinLifeWasherView: View {
                     )
                 }
         } else {
-            washerList(uiState: uiState)
+            formContent(uiState: uiState)
         }
     }
 
-    private func washerList(uiState: PenguinLifeWasherUiState) -> some View {
+    private func formContent(uiState: PenguinLifeWasherUiState) -> some View {
         // 忙碌相位（取价/建单/支付）整页禁点：行内可点元素全部失效，按钮已是禁用态。
         let interactive = uiState.busyLabel == nil
         let skus = uiState.skus
         let attachGroups = orderedAttachGroups(uiState.attachItems)
         let selectedSku = skus.first { $0.skuId == uiState.selectedSkuId }
-        return List {
-            Section("设备") {
-                deviceRow(uiState: uiState)
-            }
+        return VStack(spacing: 0) {
+            deviceSection(uiState: uiState)
+            Divider().overlay(FlashColors.outlineVariant)
             if !skus.isEmpty {
-                Section("洗衣类型") {
-                    ForEach(skus, id: \.skuId) { sku in
-                        skuRow(sku: sku, selected: uiState.selectedSkuId == sku.skuId, enabled: interactive)
-                    }
-                }
+                skuSection(skus: skus, selectedSkuId: uiState.selectedSkuId, enabled: interactive)
+                Divider().overlay(FlashColors.outlineVariant)
             }
             if let attach = selectedSku?.attach, attach != 0, !attachGroups.isEmpty {
-                Section("附加商品") {
-                    ForEach(attachGroups, id: \.key) { group in
-                        attachRow(
-                            items: group.items,
-                            selectedSkuIds: uiState.selectedAttachSkuIds,
-                            enabled: interactive
-                        )
-                    }
-                }
+                attachSection(
+                    groups: attachGroups,
+                    selectedSkuIds: uiState.selectedAttachSkuIds,
+                    enabled: interactive
+                )
             }
         }
-        .listStyle(.insetGrouped)
     }
 
-    private func deviceRow(uiState: PenguinLifeWasherUiState) -> some View {
-        let statusLabel = penguinLifeDeviceStatusLabel(uiState.device?.deviceErrorCode)
-        return VStack(alignment: .leading, spacing: 2) {
-            Text(uiState.deviceName.trimmedNonBlank ?? "洗衣机")
-                .font(FlashTypography.bodyLarge)
-                .foregroundStyle(FlashColors.label)
-            Text(statusLabel)
-                .font(FlashTypography.bodyMedium)
-                .foregroundStyle(deviceStatusColor(statusLabel))
-            if !uiState.announcement.isEmpty {
-                Text(uiState.announcement)
-                    .font(FlashTypography.bodySmall)
-                    .foregroundStyle(FlashColors.secondaryLabel)
+    private func deviceSection(uiState: PenguinLifeWasherUiState) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            sectionTitle("设备")
+            VStack(alignment: .leading, spacing: 2) {
+                Text(uiState.deviceName.trimmedNonBlank ?? "洗衣机")
+                    .font(FlashTypography.bodyLarge)
+                    .foregroundStyle(FlashColors.onSurface)
+                let statusLabel = penguinLifeDeviceStatusLabel(uiState.device?.deviceErrorCode)
+                Text(statusLabel)
+                    .font(FlashTypography.bodyMedium)
+                    .foregroundStyle(deviceStatusColor(statusLabel))
+                if !uiState.announcement.isEmpty {
+                    Text(uiState.announcement)
+                        .font(FlashTypography.bodySmall)
+                        .foregroundStyle(FlashColors.onSurfaceVariant)
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, FlashTokens.spacingLarge)
+            .padding(.vertical, FlashTokens.spacingMedium)
         }
-        .padding(.vertical, 2)
     }
 
     /// 设备状态色：可用/占用为中性色，故障族（超时/未绑定/已停用/离线/故障/异常）用警示色。
     private func deviceStatusColor(_ statusLabel: String) -> Color {
         switch statusLabel {
         case penguinLifeLabelIdle, penguinLifeLabelInUse, penguinLifeLabelReserved:
-            return FlashColors.secondaryLabel
+            return FlashColors.onSurfaceVariant
         default:
             return FlashColors.error
         }
     }
 
+    private func sectionTitle(_ title: String) -> some View {
+        Text(title)
+            .font(FlashTypography.titleSmall)
+            .foregroundStyle(FlashColors.primary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, FlashTokens.spacingLarge)
+            .padding(.vertical, FlashTokens.spacingXSmall)
+    }
+
+    private func skuSection(
+        skus: [PenguinLifeWasherSku],
+        selectedSkuId: String?,
+        enabled: Bool
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            sectionTitle("洗衣类型")
+            ForEach(skus, id: \.skuId) { sku in
+                skuRow(sku: sku, selected: selectedSkuId == sku.skuId, enabled: enabled)
+            }
+        }
+    }
+
+    /// 洗衣程序行：名称/副标题 + 行尾价格 + 行尾单选框；不可选整行置灰。
     private func skuRow(
         sku: PenguinLifeWasherSku,
         selected: Bool,
@@ -137,13 +168,13 @@ struct PenguinLifeWasherView: View {
             sku.feature?.trimmedNonBlank,
         ].compactMap { $0 }
         let subtitle = subtitleParts.joined(separator: " · ")
-        let contentColor = sku.scanAvailable ? FlashColors.label : FlashColors.secondaryLabel
+        let contentColor = sku.scanAvailable ? FlashColors.onSurface : FlashColors.onSurfaceVariant
         let priceText =
             sku.discountPrice?.trimmedNonBlank ?? sku.price?.trimmedNonBlank
         return Button {
             viewModel.onAction(.selectSku(skuId: sku.skuId))
         } label: {
-            HStack(spacing: FlashTokens.spacingXSmall) {
+            HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(sku.name ?? "")
                         .font(FlashTypography.bodyLarge)
@@ -151,21 +182,20 @@ struct PenguinLifeWasherView: View {
                     if !subtitle.isEmpty {
                         Text(subtitle)
                             .font(FlashTypography.bodySmall)
-                            .foregroundStyle(FlashColors.secondaryLabel)
+                            .foregroundStyle(FlashColors.onSurfaceVariant)
                     }
                 }
                 Spacer(minLength: FlashTokens.spacingXSmall)
                 Text(priceText.map { "¥\($0)" } ?? "¥")
                     .font(FlashTypography.bodyMedium)
                     .foregroundStyle(contentColor)
-                    .monospacedDigit()
-                Image(systemName: "checkmark")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(FlashColors.accent)
-                    .opacity(selected ? 1 : 0)
-                    .accessibilityHidden(true)
+                    .padding(.trailing, FlashTokens.spacingXSmall)
+                Image(systemName: selected ? "largecircle.fill.circle" : "circle")
+                    .font(.system(size: 20))
+                    .foregroundStyle(selected ? FlashColors.primary : FlashColors.outline)
             }
-            .padding(.vertical, 2)
+            .padding(.horizontal, FlashTokens.spacingLarge)
+            .frame(minHeight: FlashTokens.listRowMinHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -174,7 +204,20 @@ struct PenguinLifeWasherView: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    /// 附加商品行：与洗衣类型行同结构，行尾选择控件为勾选方框。
+    private func attachSection(
+        groups: [(key: String, items: [PenguinLifeWasherAttachItem])],
+        selectedSkuIds: Set<String>,
+        enabled: Bool
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            sectionTitle("附加商品")
+            ForEach(groups, id: \.key) { group in
+                attachRow(items: group.items, selectedSkuIds: selectedSkuIds, enabled: enabled)
+            }
+        }
+    }
+
+    /// 附加商品行：与洗衣类型行同结构，行尾选择控件换成复选框。
     private func attachRow(
         items: [PenguinLifeWasherAttachItem],
         selectedSkuIds: Set<String>,
@@ -189,33 +232,33 @@ struct PenguinLifeWasherView: View {
         return Button {
             viewModel.onAction(.toggleAttach(attachSkuId: targetSkuId))
         } label: {
-            HStack(spacing: FlashTokens.spacingXSmall) {
+            HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
                         .font(FlashTypography.bodyLarge)
-                        .foregroundStyle(FlashColors.label)
+                        .foregroundStyle(FlashColors.onSurface)
                     if let description = display.description?.trimmedNonBlank {
                         Text(description)
                             .font(FlashTypography.bodySmall)
-                            .foregroundStyle(FlashColors.secondaryLabel)
+                            .foregroundStyle(FlashColors.onSurfaceVariant)
                     }
                 }
                 Spacer(minLength: FlashTokens.spacingXSmall)
                 Text("¥\(display.price ?? "") / 份")
                     .font(FlashTypography.bodyMedium)
-                    .foregroundStyle(FlashColors.label)
-                    .monospacedDigit()
+                    .foregroundStyle(FlashColors.onSurface)
+                    .padding(.trailing, FlashTokens.spacingXSmall)
                 Image(systemName: checked ? "checkmark.square.fill" : "square")
-                    .font(.body)
-                    .foregroundStyle(checked ? FlashColors.accent : FlashColors.tertiaryLabel)
+                    .font(.system(size: 20))
+                    .foregroundStyle(checked ? FlashColors.primary : FlashColors.outline)
             }
-            .padding(.vertical, 2)
+            .padding(.horizontal, FlashTokens.spacingLarge)
+            .frame(minHeight: FlashTokens.listRowMinHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.38)
-        .accessibilityAddTraits(checked ? .isSelected : [])
     }
 
     private func primaryButtonBar(
@@ -224,27 +267,36 @@ struct PenguinLifeWasherView: View {
         loading: Bool,
         onClick: @escaping () -> Void
     ) -> some View {
-        Button(action: onClick) {
-            HStack(spacing: FlashTokens.spacingXSmall) {
-                if loading {
-                    ProgressView()
-                        .controlSize(.small)
-                        .tint(FlashColors.onAccent)
+        VStack(spacing: 0) {
+            Button(action: onClick) {
+                HStack(spacing: FlashTokens.spacingTiny) {
+                    Text(label)
+                        .font(FlashTypography.labelLarge)
+                    // 转圈槽位恒定占位：loading 增减不改变文字位置。
+                    ZStack {
+                        if loading {
+                            ProgressView()
+                                .progressViewStyle(.circular)
+                                .tint(FlashColors.onPrimary)
+                                .scaleEffect(0.7)
+                        }
+                    }
+                    .frame(width: FlashTokens.buttonProgressSize, height: FlashTokens.buttonProgressSize)
                 }
-                Text(label)
-                    .font(FlashTypography.labelLarge)
+                .foregroundStyle(enabled ? FlashColors.onPrimary : FlashColors.onSurface.opacity(0.38))
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .background(
+                    enabled ? FlashColors.primary : FlashColors.onSurface.opacity(0.12),
+                    in: Capsule()
+                )
+                .contentShape(Rectangle())
             }
-            .foregroundStyle(FlashColors.onAccent)
-            .frame(maxWidth: .infinity)
+            .buttonStyle(.plain)
+            .disabled(!enabled)
         }
-        .buttonStyle(.borderedProminent)
-        .controlSize(.large)
-        .buttonBorderShape(.capsule)
-        .tint(FlashColors.accent)
-        .disabled(!enabled)
         .padding(.horizontal, FlashTokens.spacingLarge)
         .padding(.vertical, FlashTokens.spacingMedium)
-        .background(.bar)
+        .background(FlashColors.background)
     }
 
     /// 附加商品按分类分组，保持服务端返回顺序。

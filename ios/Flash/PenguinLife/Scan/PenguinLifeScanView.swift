@@ -90,6 +90,7 @@ final class PenguinLifeScanPermissionModel: ObservableObject {
 
 /// 扫码页：相机取景 + 权限引导 + 识别放行（洗衣机进选程序页，饮水机回首页开阀）。
 struct PenguinLifeScanView: View {
+    let onBack: () -> Void
     let onOpenWasher: (String, String) -> Void
     let onNavigateHome: () -> Void
     private let logger = FlashLogger(name: "PenguinLifeScanScreen")
@@ -98,10 +99,12 @@ struct PenguinLifeScanView: View {
     @StateObject private var camera = PenguinLifeScanCameraController()
 
     init(
+        onBack: @escaping () -> Void,
         onOpenWasher: @escaping (_ goodsId: String, _ deviceName: String) -> Void,
         onNavigateHome: @escaping () -> Void,
         viewModel: @autoclosure @escaping () -> PenguinLifeScanViewModel
     ) {
+        self.onBack = onBack
         self.onOpenWasher = onOpenWasher
         self.onNavigateHome = onNavigateHome
         _viewModel = StateObject(wrappedValue: viewModel())
@@ -121,31 +124,73 @@ struct PenguinLifeScanView: View {
     }
 
     var body: some View {
-        Group {
-            if permission.granted {
-                cameraContent
-            } else {
-                permissionContent
-            }
-        }
-        .navigationTitle("扫一扫")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                if permission.granted && camera.hasFlashUnit {
-                    Button {
-                        camera.toggleTorch()
-                    } label: {
-                        Image(systemName: camera.torchOn ? "flashlight.on.fill" : "flashlight.off.fill")
+        VStack(spacing: 0) {
+            FlashTopBar(title: "扫一扫", onBack: onBack)
+            ZStack {
+                FlashColors.surfaceContainer
+                if permission.granted {
+                    PenguinLifeScanCameraPreviewView(controller: camera)
+                    if !camera.streaming {
+                        ProgressView()
+                            .tint(.white)
                     }
-                    .accessibilityLabel(
-                        camera.torchOn
-                            ? PenguinLifeScanScreenCopy.torchOnContentDescription
-                            : PenguinLifeScanScreenCopy.torchOffContentDescription
-                    )
+                    VStack {
+                        HStack {
+                            Spacer()
+                            if camera.hasFlashUnit {
+                                Button {
+                                    camera.toggleTorch()
+                                } label: {
+                                    Image(systemName: camera.torchOn ? "flashlight.on.fill" : "flashlight.off.fill")
+                                        .font(.system(size: 22))
+                                        .foregroundStyle(Color.white)
+                                        .frame(width: 44, height: 44)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(
+                                    camera.torchOn
+                                        ? PenguinLifeScanScreenCopy.torchOnContentDescription
+                                        : PenguinLifeScanScreenCopy.torchOffContentDescription
+                                )
+                            }
+                        }
+                        Spacer()
+                    }
+                    .padding(FlashTokens.spacingLarge)
+                    VStack {
+                        Spacer()
+                        Text(overlayMessage)
+                            .font(FlashTypography.titleMedium)
+                            .foregroundStyle(Color.white)
+                            .multilineTextAlignment(.center)
+                            .padding(FlashTokens.spacingLarge)
+                            .frame(maxWidth: .infinity)
+                            .accessibilityLabel(overlayMessage)
+                    }
+                } else {
+                    Button {
+                        if permission.needsSettings {
+                            permission.openAppSettings()
+                        } else {
+                            permission.requestPermission()
+                        }
+                    } label: {
+                        Text(overlayMessage)
+                            .font(FlashTypography.titleMedium)
+                            .foregroundStyle(FlashColors.onSurface)
+                            .multilineTextAlignment(.center)
+                            .padding(FlashTokens.spacingLarge)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(overlayMessage)
                 }
             }
         }
+        .background(FlashColors.surfaceContainer.ignoresSafeArea(edges: .bottom))
+        .toolbar(.hidden, for: .navigationBar)
         .task(id: overlayMessage) {
             if promptShown {
                 OperationTrace.event(
@@ -180,54 +225,5 @@ struct PenguinLifeScanView: View {
                 onNavigateHome()
             }
         }
-    }
-
-    private var cameraContent: some View {
-        ZStack {
-            Color.black
-            PenguinLifeScanCameraPreviewView(controller: camera)
-            if !camera.streaming {
-                ProgressView()
-                    .tint(.white)
-            }
-            VStack {
-                Spacer()
-                Text(overlayMessage)
-                    .font(FlashTypography.bodyMedium)
-                    .foregroundStyle(.primary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, FlashTokens.spacingLarge)
-                    .padding(.vertical, 10)
-                    .background(
-                        .regularMaterial,
-                        in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    )
-                    .padding(.horizontal, FlashTokens.spacingXLarge)
-                    .padding(.bottom, 32)
-                    .accessibilityLabel(overlayMessage)
-            }
-        }
-        .ignoresSafeArea(edges: .bottom)
-    }
-
-    private var permissionContent: some View {
-        ContentUnavailableView {
-            Label("需要相机权限", systemImage: "camera")
-        } description: {
-            Text(overlayMessage)
-        } actions: {
-            Button(permission.needsSettings ? "前往设置" : "允许访问相机") {
-                if permission.needsSettings {
-                    permission.openAppSettings()
-                } else {
-                    permission.requestPermission()
-                }
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(FlashColors.accent)
-            .foregroundStyle(FlashColors.onAccent)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(FlashColors.background.ignoresSafeArea())
     }
 }
